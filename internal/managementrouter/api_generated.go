@@ -121,7 +121,7 @@ type AlertRuleSpec struct {
 	// For Duration the condition must be true before firing (e.g. "5m").
 	For *string `json:"for,omitempty"`
 
-	// KeepFiringFor Duration to keep alert firing after the condition is no longer true.
+	// KeepFiringFor Duration to keep alert firing after the condition is no longer true. Supported for user-defined alert rules only; platform alert rule creates reject it with 400.
 	KeepFiringFor *string `json:"keepFiringFor,omitempty"`
 
 	// Labels Labels to attach to alerts produced by the rule.

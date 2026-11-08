@@ -123,8 +123,10 @@ func TestPlatformUpdatePreviewExecuteWritableParity(t *testing.T) {
 			},
 		},
 		{
-			name:         "gitops_alerting_rule_blocks_arc_label_path",
-			relabeled:    copyRuleWithLabels(upPlatformRule, managementlabels.RuleManagedByLabel, managementlabels.ManagedByOperator),
+			name: "gitops_alerting_rule_blocks_arc_label_path",
+			relabeled: copyRuleWithLabels(
+				copyRuleWithLabels(upPlatformRule, managementlabels.AlertingRuleLabelName, "platform-alert-rules"),
+				managementlabels.RuleManagedByLabel, managementlabels.ManagedByOperator),
 			ruleID:       upPlatformRuleId,
 			wantWritable: false,
 			wantManaged:  management.ManagedByGitOps,
@@ -265,7 +267,7 @@ func TestPlatformUpdatePreviewExecuteWritableParity(t *testing.T) {
 		},
 		{
 			name:         "writable_alerting_rule_allows_direct_label_path",
-			relabeled:    upPlatformRule,
+			relabeled:    copyRuleWithLabels(upPlatformRule, managementlabels.AlertingRuleLabelName, "platform-alert-rules"),
 			ruleID:       upPlatformRuleId,
 			wantWritable: true,
 			setup: func(t *testing.T, mockK8s *testutils.MockClient) {
@@ -306,7 +308,7 @@ func TestPlatformUpdatePreviewExecuteWritableParity(t *testing.T) {
 		},
 		{
 			name:         "gitops_alerting_rule_blocks_direct_label_path",
-			relabeled:    upPlatformRule,
+			relabeled:    copyRuleWithLabels(upPlatformRule, managementlabels.AlertingRuleLabelName, "platform-alert-rules"),
 			ruleID:       upPlatformRuleId,
 			wantWritable: false,
 			wantManaged:  management.ManagedByGitOps,
@@ -350,7 +352,7 @@ func TestPlatformUpdatePreviewExecuteWritableParity(t *testing.T) {
 		},
 		{
 			name:         "combined_classification_and_labels_requires_both_targets_writable",
-			relabeled:    upPlatformRule,
+			relabeled:    copyRuleWithLabels(upPlatformRule, managementlabels.AlertingRuleLabelName, "platform-alert-rules"),
 			ruleID:       upPlatformRuleId,
 			wantWritable: true,
 			setup: func(t *testing.T, mockK8s *testutils.MockClient) {

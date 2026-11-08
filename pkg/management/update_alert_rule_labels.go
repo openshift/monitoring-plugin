@@ -41,12 +41,9 @@ func (c *client) updatePlatformRuleLabels(ctx context.Context, alertRuleId strin
 		}
 	}
 
-	filtered, err := filterAndValidatePlatformLabelChanges(platformLabels)
-	if err != nil {
-		return "", err
-	}
-
-	updatedRule := monitoringv1.Rule{Labels: filtered}
+	// UpdatePlatformAlertRule filters protected/provenance labels and
+	// no-ops when no writable label remains.
+	updatedRule := monitoringv1.Rule{Labels: platformLabels}
 	if err := c.UpdatePlatformAlertRule(ctx, alertRuleId, updatedRule); err != nil {
 		return "", err
 	}
@@ -76,28 +73,9 @@ func (c *client) updateUserRuleLabels(ctx context.Context, alertRuleId string, r
 		return alertRuleId, nil
 	}
 
-	namespace := relabeled.Labels[k8s.PrometheusRuleLabelNamespace]
-	name := relabeled.Labels[k8s.PrometheusRuleLabelName]
-
-	pr, prFound, err := c.k8sClient.PrometheusRules().Get(ctx, namespace, name)
-	if err != nil {
-		return "", err
-	}
-	if !prFound {
-		return "", &NotFoundError{Resource: "PrometheusRule", Id: alertRuleId}
-	}
-
-	sourceRule, err := getOriginalPlatformRuleFromPR(pr, namespace, name, alertRuleId)
-	if err != nil {
-		return "", err
-	}
-
-	mergedLabels := copyStringMap(sourceRule.Labels)
-	if err := applyUserDefinedLabelMap(mergedLabels, userLabels); err != nil {
-		return "", err
-	}
-
-	updatedRule := *sourceRule
-	updatedRule.Labels = mergedLabels
-	return c.UpdateUserDefinedAlertRule(ctx, alertRuleId, updatedRule)
+	// The plan already read the PrometheusRule and merged the labels into
+	// its desired rule; pass it straight through instead of re-reading and
+	// re-deriving the same rule here. UpdateUserDefinedAlertRule locates
+	// the rule by the original alertRuleId and re-stamps the computed ID.
+	return c.UpdateUserDefinedAlertRule(ctx, alertRuleId, plan.DesiredRule)
 }

@@ -35,12 +35,15 @@ func (c *client) planCreatePlatformAlertRule(ctx context.Context, alertRule moni
 	if err := validateAlertRuleInputs(alertRule); err != nil {
 		return nil, err
 	}
-
-	computedRuleID := alertrule.GetAlertingRuleId(&alertRule)
-	if _, found := c.k8sClient.RelabeledRules().Get(ctx, computedRuleID); found {
-		return nil, &ConflictError{Message: "alert rule with exact config already exists"}
+	// The platform AlertingRule API has no keepFiringFor field, so a set
+	// value would be silently dropped by toOSMRule; reject it instead.
+	if alertRule.KeepFiringFor != nil {
+		return nil, &ValidationError{
+			Message: "keepFiringFor is not supported for platform alert rules",
+		}
 	}
 
+	computedRuleID := alertrule.GetAlertingRuleId(&alertRule)
 	osmRule := toOSMRule(ruleWithStampedID(alertRule, computedRuleID))
 
 	existing, found, err := c.k8sClient.AlertingRules().Get(ctx, defaultAlertingRuleName)
@@ -51,6 +54,7 @@ func (c *client) planCreatePlatformAlertRule(ctx context.Context, alertRule moni
 	managedBy := (*ManagementSource)(nil)
 	writable := true
 	groupIdx := 0
+	duplicateName := false
 	if found && existing != nil {
 		managedBy = managedByFromObject(existing)
 		writable = managedBy == nil
@@ -63,15 +67,29 @@ func (c *client) planCreatePlatformAlertRule(ctx context.Context, alertRule moni
 			groupFound = true
 			for _, r := range g.Rules {
 				if r.Alert == osmRule.Alert {
-					return nil, &ConflictError{
-						Message: fmt.Sprintf("alert rule %q already exists in group %q", osmRule.Alert, defaultPlatformGroupName),
-					}
+					duplicateName = true
 				}
 			}
 			break
 		}
 		if !groupFound {
 			groupIdx = len(existing.Spec.Groups)
+		}
+	}
+
+	// Duplicate conflicts are only meaningful when the create can proceed:
+	// for a managed AlertingRule, previews report writable=false with
+	// managedBy and execute rejects with NotAllowed, matching the behavior
+	// the ownership model promises. addRuleToGroup still enforces the
+	// in-group name conflict at execution time.
+	if writable {
+		if _, found := c.k8sClient.RelabeledRules().Get(ctx, computedRuleID); found {
+			return nil, &ConflictError{Message: "alert rule with exact config already exists"}
+		}
+		if duplicateName {
+			return nil, &ConflictError{
+				Message: fmt.Sprintf("alert rule %q already exists in group %q", osmRule.Alert, defaultPlatformGroupName),
+			}
 		}
 	}
 
