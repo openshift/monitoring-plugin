@@ -447,7 +447,7 @@ func TestCreateUserDefinedAlertRule_DuplicateCheckPropagatesGetError(t *testing.
 	existing.Labels = map[string]string{
 		"severity":                       "warning",
 		k8s.PrometheusRuleLabelNamespace: "user-namespace",
-		k8s.PrometheusRuleLabelName:      "user-rule",
+		k8s.PrometheusRuleLabelName:      "source-rule",
 	}
 
 	mockK8s := &testutils.MockClient{
@@ -469,6 +469,9 @@ func TestCreateUserDefinedAlertRule_DuplicateCheckPropagatesGetError(t *testing.
 		PrometheusRulesFunc: func() k8s.PrometheusRuleInterface {
 			return &testutils.MockPrometheusRuleInterface{
 				GetFunc: func(_ context.Context, namespace, name string) (*monitoringv1.PrometheusRule, bool, error) {
+					if namespace == "user-namespace" && name == "user-rule" {
+						return nil, false, nil
+					}
 					return nil, false, errors.New("apiserver down")
 				},
 			}
@@ -476,7 +479,7 @@ func TestCreateUserDefinedAlertRule_DuplicateCheckPropagatesGetError(t *testing.
 	}
 	client := management.New(context.Background(), mockK8s)
 	_, err := client.CreateUserDefinedAlertRule(context.Background(), testRule, management.PrometheusRuleOptions{Name: "user-rule", Namespace: "user-namespace"})
-	if err == nil || !containsString(err.Error(), "failed to get PrometheusRule user-namespace/user-rule") {
+	if err == nil || !containsString(err.Error(), "failed to get PrometheusRule user-namespace/source-rule") {
 		t.Fatalf("expected source PrometheusRule get error, got %v", err)
 	}
 }

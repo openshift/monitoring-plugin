@@ -62,6 +62,9 @@ type RuleChangePlan struct {
 	ManagedBy   *ManagementSource    `json:"managedBy,omitempty"`
 	Resources   []ResourceChangePlan `json:"resources"`
 	DesiredRule monitoringv1.Rule    `json:"desiredRule"`
+
+	// executionRule preserves stored labels omitted from the preview output.
+	executionRule monitoringv1.Rule
 }
 
 func prometheusRuleRef(namespace, name string) ResourceRef {

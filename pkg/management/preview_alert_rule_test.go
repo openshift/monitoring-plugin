@@ -204,6 +204,118 @@ func TestPreviewCreateUserDefined_OperatorManaged(t *testing.T) {
 	}
 }
 
+func TestPreviewCreateUserDefined_DuplicateOwnershipPrecedence(t *testing.T) {
+	for _, ownership := range []struct {
+		name      string
+		managedBy management.ManagementSource
+		wantError string
+	}{
+		{
+			name:      "gitops",
+			managedBy: management.ManagedByGitOps,
+			wantError: "This PrometheusRule is managed by GitOps; create the alert in Git.",
+		},
+		{
+			name:      "operator",
+			managedBy: management.ManagedByOperator,
+			wantError: "This PrometheusRule is managed by an operator; you cannot add alerts to it.",
+		},
+		{name: "writable"},
+	} {
+		for _, duplicate := range []struct {
+			name       string
+			cached     bool
+			equivalent bool
+			wantError  string
+		}{
+			{name: "uncached", wantError: "alert rule with exact config already exists"},
+			{name: "cached_exact", cached: true, wantError: "alert rule with exact config already exists"},
+			{name: "cached_equivalent", cached: true, equivalent: true, wantError: "alert rule with equivalent spec already exists"},
+		} {
+			t.Run(ownership.name+"/"+duplicate.name, func(t *testing.T) {
+				existingRule := copyRule(testRule)
+				if duplicate.equivalent {
+					existingRule.Alert = "ExistingAlert"
+				}
+				existing := &monitoringv1.PrometheusRule{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "user-ns", Name: "user-pr"},
+					Spec: monitoringv1.PrometheusRuleSpec{
+						Groups: []monitoringv1.RuleGroup{{
+							Name:  management.DefaultGroupName,
+							Rules: []monitoringv1.Rule{existingRule},
+						}},
+					},
+				}
+				switch ownership.managedBy {
+				case management.ManagedByGitOps:
+					existing.Annotations = map[string]string{"argocd.argoproj.io/tracking-id": "gitops"}
+				case management.ManagedByOperator:
+					existing.OwnerReferences = []metav1.OwnerReference{{Kind: "Deployment", Name: "operator"}}
+				}
+				cachedRule := copyRule(existingRule)
+				cachedRule.Labels[k8s.PrometheusRuleLabelNamespace] = existing.Namespace
+				cachedRule.Labels[k8s.PrometheusRuleLabelName] = existing.Name
+				ruleID := alertrule.GetAlertingRuleId(&testRule)
+				mockK8s := &testutils.MockClient{
+					RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+						return &testutils.MockRelabeledRulesInterface{
+							GetFunc: func(_ context.Context, id string) (monitoringv1.Rule, bool) {
+								return cachedRule, duplicate.cached && !duplicate.equivalent && id == ruleID
+							},
+							ListFunc: func(context.Context) []monitoringv1.Rule {
+								if duplicate.cached {
+									return []monitoringv1.Rule{cachedRule}
+								}
+								return nil
+							},
+						}
+					},
+					PrometheusRulesFunc: func() k8s.PrometheusRuleInterface {
+						return &testutils.MockPrometheusRuleInterface{
+							PrometheusRules: map[string]*monitoringv1.PrometheusRule{"user-ns/user-pr": existing},
+							AddRuleFunc: func(context.Context, types.NamespacedName, string, monitoringv1.Rule, func(*monitoringv1.PrometheusRule) error) error {
+								t.Fatal("duplicate create must not write to PrometheusRule")
+								return nil
+							},
+						}
+					},
+				}
+				client := management.New(context.Background(), mockK8s)
+				options := management.PrometheusRuleOptions{Name: existing.Name, Namespace: existing.Namespace}
+				request := management.PreviewCreateRequest{AlertRule: testRule, PROptions: &options}
+
+				plan, err := client.PreviewAlertRuleCreate(context.Background(), request)
+				wantError := ownership.wantError
+				if ownership.managedBy == "" {
+					wantError = duplicate.wantError
+					var conflict *management.ConflictError
+					if !errors.As(err, &conflict) || err.Error() != wantError {
+						t.Fatalf("expected preview ConflictError %q, got %v", wantError, err)
+					}
+				} else {
+					if err != nil {
+						t.Fatalf("preview must report ownership instead of a conflict: %v", err)
+					}
+					if plan.Writable || plan.ManagedBy == nil || *plan.ManagedBy != ownership.managedBy {
+						t.Fatalf("expected writable=false, managedBy=%s, got %+v", ownership.managedBy, plan)
+					}
+				}
+
+				_, err = client.CreateUserDefinedAlertRule(context.Background(), testRule, options)
+				if err == nil || err.Error() != wantError {
+					t.Fatalf("expected create error %q, got %v", wantError, err)
+				}
+				if ownership.managedBy != "" {
+					var notAllowed *management.NotAllowedError
+					if !errors.As(err, &notAllowed) {
+						t.Fatalf("expected create NotAllowedError, got %T: %v", err, err)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestPreviewCreateUserDefined_InvalidRequest(t *testing.T) {
 	client := management.New(context.Background(), &testutils.MockClient{})
 	_, err := client.PreviewAlertRuleCreate(context.Background(), management.PreviewCreateRequest{
@@ -212,6 +324,192 @@ func TestPreviewCreateUserDefined_InvalidRequest(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected validation error")
+	}
+}
+
+func TestPreviewCreatePlatform_GitOpsManagedDuplicateNotWritable(t *testing.T) {
+	rule := newPlatformBaseRule()
+	ruleID := alertrule.GetAlertingRuleId(&rule)
+
+	mockK8s := &testutils.MockClient{
+		RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+			return &testutils.MockRelabeledRulesInterface{
+				GetFunc: func(_ context.Context, id string) (monitoringv1.Rule, bool) {
+					if id == ruleID {
+						// Exact-config duplicate of the request.
+						return rule, true
+					}
+					return monitoringv1.Rule{}, false
+				},
+			}
+		},
+		AlertingRulesFunc: func() k8s.AlertingRuleInterface {
+			return &testutils.MockAlertingRuleInterface{
+				GetFunc: func(_ context.Context, name string) (*osmv1.AlertingRule, bool, error) {
+					return &osmv1.AlertingRule{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:        name,
+							Namespace:   k8s.ClusterMonitoringNamespace,
+							Annotations: map[string]string{"argocd.argoproj.io/tracking-id": "abc"},
+						},
+					}, true, nil
+				},
+			}
+		},
+	}
+	client := management.New(context.Background(), mockK8s)
+
+	plan, err := client.PreviewAlertRuleCreate(context.Background(), management.PreviewCreateRequest{
+		AlertRule: rule,
+	})
+	if err != nil {
+		t.Fatalf("PreviewAlertRuleCreate must report ownership on the plan, not fail: %v", err)
+	}
+	if plan.Writable {
+		t.Fatal("expected writable=false for GitOps-managed AlertingRule")
+	}
+	if plan.ManagedBy == nil || *plan.ManagedBy != management.ManagedByGitOps {
+		t.Fatalf("expected managedBy=gitops, got %+v", plan.ManagedBy)
+	}
+}
+
+func TestPreviewCreatePlatform_KeepFiringForRejected(t *testing.T) {
+	rule := newPlatformBaseRule()
+	keepFiringFor := monitoringv1.NonEmptyDuration("1m")
+	rule.KeepFiringFor = &keepFiringFor
+
+	client := management.New(context.Background(), &testutils.MockClient{})
+
+	_, err := client.PreviewAlertRuleCreate(context.Background(), management.PreviewCreateRequest{
+		AlertRule: rule,
+	})
+	var ve *management.ValidationError
+	if !errors.As(err, &ve) || !strings.Contains(err.Error(), "keepFiringFor") {
+		t.Fatalf("expected keepFiringFor ValidationError, got %v", err)
+	}
+}
+
+func TestPreviewUpdatePlatform_AllProtectedLabelsWritableNoOp(t *testing.T) {
+	client, mockK8s := newUpdatePlatformClient(t)
+	setupPreviewPlatformMocks(t, mockK8s, false)
+	// No AlertingRulesFunc is installed: reading the AlertingRule for this
+	// request would panic the mock and fail the test.
+	mockK8s.AlertingRulesFunc = func() k8s.AlertingRuleInterface {
+		return &testutils.MockAlertingRuleInterface{
+			GetFunc: func(_ context.Context, _ string) (*osmv1.AlertingRule, bool, error) {
+				t.Fatal("no-op label request must not read the AlertingRule")
+				return nil, false, nil
+			},
+		}
+	}
+
+	alertName := "Renamed"
+	ruleID := "fake"
+	plan, err := client.PreviewAlertRuleUpdate(context.Background(), management.PreviewUpdateRequest{
+		RuleID: upPlatformRuleId,
+		Labels: map[string]*string{
+			managementlabels.AlertNameLabel: &alertName,
+			k8s.AlertRuleLabelId:            &ruleID,
+		},
+	})
+	if err != nil {
+		t.Fatalf("PreviewAlertRuleUpdate: %v", err)
+	}
+	if !plan.Writable {
+		t.Fatalf("all-protected label request is a no-op and must stay writable, got managedBy=%v", plan.ManagedBy)
+	}
+}
+
+func TestPreviewUpdatePlatform_NoARLabelSkipsAlertingRuleRead(t *testing.T) {
+	client, mockK8s := newUpdatePlatformClient(t)
+	// upPlatformRule carries no AlertingRule label: it is a built-in
+	// platform rule whose labels route through the AlertRelabelConfig.
+	setupPreviewPlatformMocks(t, mockK8s, false)
+	mockK8s.AlertingRulesFunc = func() k8s.AlertingRuleInterface {
+		return &testutils.MockAlertingRuleInterface{
+			GetFunc: func(_ context.Context, _ string) (*osmv1.AlertingRule, bool, error) {
+				t.Fatal("rules without an AlertingRule label must not read the AlertingRule")
+				return nil, false, nil
+			},
+		}
+	}
+
+	team := "sre"
+	plan, err := client.PreviewAlertRuleUpdate(context.Background(), management.PreviewUpdateRequest{
+		RuleID: upPlatformRuleId,
+		Labels: map[string]*string{"team": &team},
+	})
+	if err != nil {
+		t.Fatalf("PreviewAlertRuleUpdate: %v", err)
+	}
+	if !plan.Writable {
+		t.Fatalf("expected writable label preview, got managedBy=%v", plan.ManagedBy)
+	}
+}
+
+func TestPreviewRestoreDroppedRule_MissingSourcePRStillPlans(t *testing.T) {
+	client, mockK8s := newDropRestoreClient(t)
+	mockK8s.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {
+		return &testutils.MockRelabeledRulesInterface{}
+	}
+	// The source PrometheusRule is gone: nothing lists as a candidate.
+	mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+		return &testutils.MockPrometheusRuleInterface{
+			ListFunc: func() ([]monitoringv1.PrometheusRule, error) {
+				return nil, nil
+			},
+		}
+	}
+	droppedARC := osmv1.AlertRelabelConfig{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "arc-platform-rule-drop",
+			Namespace: k8s.ClusterMonitoringNamespace,
+			Labels: map[string]string{
+				managementlabels.ARCLabelPrometheusRuleNameKey: "platform-rule-drop",
+				managementlabels.ARCLabelAlertNameKey:          drOriginalPlatformRule.Alert,
+			},
+			Annotations: map[string]string{
+				managementlabels.ARCAnnotationAlertRuleIDKey: drPlatformRuleId,
+			},
+		},
+		Spec: osmv1.AlertRelabelConfigSpec{Configs: []osmv1.RelabelConfig{
+			{SourceLabels: []osmv1.LabelName{k8s.AlertRuleLabelId}, Regex: drPlatformRuleId, Action: "Drop"},
+		}},
+	}
+	mockK8s.AlertRelabelConfigsFunc = func() k8s.AlertRelabelConfigInterface {
+		return &testutils.MockAlertRelabelConfigInterface{
+			ListFunc: func(_ context.Context, namespace string) ([]osmv1.AlertRelabelConfig, error) {
+				return []osmv1.AlertRelabelConfig{droppedARC}, nil
+			},
+			GetFunc: func(_ context.Context, namespace, name string) (*osmv1.AlertRelabelConfig, bool, error) {
+				if namespace != k8s.ClusterMonitoringNamespace || name != droppedARC.Name {
+					return nil, false, nil
+				}
+				return droppedARC.DeepCopy(), true, nil
+			},
+		}
+	}
+
+	enabled := true
+	plan, err := client.PreviewAlertRuleUpdate(context.Background(), management.PreviewUpdateRequest{
+		RuleID:              drPlatformRuleId,
+		AlertingRuleEnabled: &enabled,
+	})
+	if err != nil {
+		t.Fatalf("PreviewAlertRuleUpdate restore with missing source PrometheusRule: %v", err)
+	}
+	res, ok := findPreviewResource(plan, "AlertRelabelConfig")
+	if !ok {
+		t.Fatalf("expected AlertRelabelConfig resource, got %+v", plan.Resources)
+	}
+	foundRemoval := false
+	for _, change := range res.Changes {
+		if change.Field == "resource" && change.Operation == management.RuleChangeOpRemove {
+			foundRemoval = true
+		}
+	}
+	if !foundRemoval {
+		t.Fatalf("expected ARC resource removal, got %+v", res.Changes)
 	}
 }
 
@@ -272,36 +570,98 @@ func TestPreviewUpdateUserDefined_WritableSeverityChange(t *testing.T) {
 	}
 }
 
-func TestPreviewUpdateUserDefined_RejectsRuleIDCollision(t *testing.T) {
-	client, mockK8s := newUpdateUserDefinedClient(t)
-	mockK8s.RelabeledRulesFunc = mockUDRelabeledGet(originalUserRuleId, udUserRule)
-
-	duplicate := copyRule(originalUserRule)
-	duplicate.Labels["severity"] = "critical"
-	mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
-		return &testutils.MockPrometheusRuleInterface{
-			GetFunc: func(_ context.Context, namespace, name string) (*monitoringv1.PrometheusRule, bool, error) {
-				return &monitoringv1.PrometheusRule{
-					ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+func TestPreviewUpdateUserDefined_CollisionOwnershipPrecedence(t *testing.T) {
+	for _, ownership := range []struct {
+		name      string
+		managedBy management.ManagementSource
+	}{
+		{name: "gitops", managedBy: management.ManagedByGitOps},
+		{name: "operator", managedBy: management.ManagedByOperator},
+		{name: "writable"},
+	} {
+		for _, duplicateLocation := range []string{"stored", "cached"} {
+			t.Run(ownership.name+"/"+duplicateLocation, func(t *testing.T) {
+				client, mockK8s := newUpdateUserDefinedClient(t)
+				duplicate := copyRule(originalUserRule)
+				duplicate.Labels["severity"] = "critical"
+				duplicateID := alertrule.GetAlertingRuleId(&duplicate)
+				mockK8s.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {
+					return &testutils.MockRelabeledRulesInterface{
+						GetFunc: func(_ context.Context, id string) (monitoringv1.Rule, bool) {
+							if id == originalUserRuleId {
+								return udUserRule, true
+							}
+							return duplicate, duplicateLocation == "cached" && id == duplicateID
+						},
+					}
+				}
+				pr := &monitoringv1.PrometheusRule{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "user-namespace", Name: "user-rule"},
 					Spec: monitoringv1.PrometheusRuleSpec{
 						Groups: []monitoringv1.RuleGroup{{
 							Name:  "test-group",
-							Rules: []monitoringv1.Rule{originalUserRule, duplicate},
+							Rules: []monitoringv1.Rule{originalUserRule},
 						}},
 					},
-				}, true, nil
-			},
-		}
-	}
+				}
+				if duplicateLocation == "stored" {
+					pr.Spec.Groups[0].Rules = append(pr.Spec.Groups[0].Rules, duplicate)
+				}
+				switch ownership.managedBy {
+				case management.ManagedByGitOps:
+					pr.Annotations = map[string]string{"argocd.argoproj.io/tracking-id": "gitops"}
+				case management.ManagedByOperator:
+					pr.OwnerReferences = []metav1.OwnerReference{{Kind: "Deployment", Name: "operator"}}
+				}
+				mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+					return &testutils.MockPrometheusRuleInterface{
+						PrometheusRules: map[string]*monitoringv1.PrometheusRule{"user-namespace/user-rule": pr},
+						UpdateFunc: func(context.Context, monitoringv1.PrometheusRule) error {
+							t.Fatal("colliding update must not write to PrometheusRule")
+							return nil
+						},
+					}
+				}
 
-	sev := "critical"
-	_, err := client.PreviewAlertRuleUpdate(context.Background(), management.PreviewUpdateRequest{
-		RuleID: originalUserRuleId,
-		Labels: map[string]*string{"severity": &sev},
-	})
-	var conflict *management.ConflictError
-	if !errors.As(err, &conflict) || conflict.Error() != "alert rule with exact config already exists" {
-		t.Fatalf("expected conflict %q, got %v", "alert rule with exact config already exists", err)
+				severity := "critical"
+				labels := map[string]*string{"severity": &severity}
+				plan, err := client.PreviewAlertRuleUpdate(context.Background(), management.PreviewUpdateRequest{
+					RuleID: originalUserRuleId,
+					Labels: labels,
+				})
+				if ownership.managedBy == "" {
+					var conflict *management.ConflictError
+					if !errors.As(err, &conflict) || err.Error() != "alert rule with exact config already exists" {
+						t.Fatalf("expected preview ConflictError for a writable target, got %v", err)
+					}
+				} else {
+					if err != nil {
+						t.Fatalf("preview must report ownership instead of a conflict: %v", err)
+					}
+					if plan.Writable || plan.ManagedBy == nil || *plan.ManagedBy != ownership.managedBy {
+						t.Fatalf("expected writable=false, managedBy=%s, got %+v", ownership.managedBy, plan)
+					}
+					desiredPR := desiredPrometheusRule(t, firstPreviewResource(t, plan).DesiredObject)
+					desiredRule := desiredPR.Spec.Groups[0].Rules[0]
+					if desiredRule.Labels[k8s.AlertRuleLabelId] != duplicateID || desiredRule.Labels["severity"] != severity {
+						t.Fatalf("expected the desired rule and recomputed ID in the managed preview, got %+v", desiredRule)
+					}
+				}
+
+				_, err = client.UpdateAlertRuleLabels(context.Background(), originalUserRuleId, labels)
+				if ownership.managedBy == "" {
+					var conflict *management.ConflictError
+					if !errors.As(err, &conflict) {
+						t.Fatalf("expected update ConflictError for a writable target, got %v", err)
+					}
+				} else {
+					var notAllowed *management.NotAllowedError
+					if !errors.As(err, &notAllowed) || notAllowed.ManagedBy != ownership.managedBy {
+						t.Fatalf("expected update NotAllowedError managed by %s, got %v", ownership.managedBy, err)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -1299,6 +1659,10 @@ func TestPreviewUpdatePlatform_ClassificationIgnoresGitOpsAlertingRule(t *testin
 func TestPreviewUpdatePlatform_LabelsStillReadAlertingRule(t *testing.T) {
 	client, mockK8s := newUpdatePlatformClient(t)
 	setupPreviewPlatformMocks(t, mockK8s, false)
+	// Only rules produced by an AlertingRule read it; stamp the label so
+	// this fixture covers the AR-backed label path.
+	mockK8s.RelabeledRulesFunc = mockPlatformRelabeledGet(upPlatformRuleId,
+		copyRuleWithLabels(upPlatformRule, managementlabels.AlertingRuleLabelName, "platform-alert-rules"))
 
 	readErr := errors.New("alertingrules.monitoring.openshift.io is forbidden")
 	mockK8s.AlertingRulesFunc = func() k8s.AlertingRuleInterface {

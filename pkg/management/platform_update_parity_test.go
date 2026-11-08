@@ -29,6 +29,63 @@ type platformParityFixture struct {
 	execute      func(management.Client) error
 }
 
+func TestPlatformUpdatePreviewExecuteLabelNameValidation(t *testing.T) {
+	for _, route := range []struct {
+		name             string
+		withAlertingRule bool
+	}{
+		{name: "arc"},
+		{name: "alerting_rule", withAlertingRule: true},
+	} {
+		t.Run(route.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name        string
+				key         string
+				value       string
+				wantInvalid bool
+			}{
+				{name: "empty_name", key: "", value: "value", wantInvalid: true},
+				{name: "invalid_name", key: "bad~name", value: "value", wantInvalid: true},
+				{name: "legacy_name_deletion", key: "app.kubernetes.io/team"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					client, mockK8s := newUpdatePlatformClient(t)
+					setupPreviewPlatformMocks(t, mockK8s, route.withAlertingRule)
+					var arcMutated, arUpdated, prUpdated bool
+					wrapMockPersistFlags(mockK8s, &arcMutated, &arUpdated, &prUpdated)
+
+					labels := map[string]*string{tc.key: &tc.value}
+					_, previewErr := client.PreviewAlertRuleUpdate(context.Background(), management.PreviewUpdateRequest{
+						RuleID: upPlatformRuleId,
+						Labels: labels,
+					})
+					if arcMutated || arUpdated || prUpdated {
+						t.Fatal("preview must not persist changes")
+					}
+					_, executeErr := client.UpdateAlertRuleLabels(context.Background(), upPlatformRuleId, labels)
+					for operation, err := range map[string]error{"preview": previewErr, "execute": executeErr} {
+						if !tc.wantInvalid {
+							if err != nil {
+								t.Errorf("%s must allow legacy label deletion: %v", operation, err)
+							}
+							continue
+						}
+						var validationErr *management.ValidationError
+						if !errors.As(err, &validationErr) {
+							t.Errorf("%s: expected ValidationError, got %T: %v", operation, err, err)
+						} else if !strings.Contains(err.Error(), "invalid label name") {
+							t.Errorf("%s: expected invalid label name error, got %v", operation, err)
+						}
+					}
+					if tc.wantInvalid && (arcMutated || arUpdated || prUpdated) {
+						t.Fatal("invalid labels must not persist changes")
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestPlatformUpdatePreviewExecuteWritableParity(t *testing.T) {
 	info := "info"
 	component := "networking"
@@ -123,8 +180,10 @@ func TestPlatformUpdatePreviewExecuteWritableParity(t *testing.T) {
 			},
 		},
 		{
-			name:         "gitops_alerting_rule_blocks_arc_label_path",
-			relabeled:    copyRuleWithLabels(upPlatformRule, managementlabels.RuleManagedByLabel, managementlabels.ManagedByOperator),
+			name: "gitops_alerting_rule_blocks_arc_label_path",
+			relabeled: copyRuleWithLabels(
+				copyRuleWithLabels(upPlatformRule, managementlabels.AlertingRuleLabelName, "platform-alert-rules"),
+				managementlabels.RuleManagedByLabel, managementlabels.ManagedByOperator),
 			ruleID:       upPlatformRuleId,
 			wantWritable: false,
 			wantManaged:  management.ManagedByGitOps,
@@ -265,7 +324,7 @@ func TestPlatformUpdatePreviewExecuteWritableParity(t *testing.T) {
 		},
 		{
 			name:         "writable_alerting_rule_allows_direct_label_path",
-			relabeled:    upPlatformRule,
+			relabeled:    copyRuleWithLabels(upPlatformRule, managementlabels.AlertingRuleLabelName, "platform-alert-rules"),
 			ruleID:       upPlatformRuleId,
 			wantWritable: true,
 			setup: func(t *testing.T, mockK8s *testutils.MockClient) {
@@ -306,7 +365,7 @@ func TestPlatformUpdatePreviewExecuteWritableParity(t *testing.T) {
 		},
 		{
 			name:         "gitops_alerting_rule_blocks_direct_label_path",
-			relabeled:    upPlatformRule,
+			relabeled:    copyRuleWithLabels(upPlatformRule, managementlabels.AlertingRuleLabelName, "platform-alert-rules"),
 			ruleID:       upPlatformRuleId,
 			wantWritable: false,
 			wantManaged:  management.ManagedByGitOps,
@@ -350,7 +409,7 @@ func TestPlatformUpdatePreviewExecuteWritableParity(t *testing.T) {
 		},
 		{
 			name:         "combined_classification_and_labels_requires_both_targets_writable",
-			relabeled:    upPlatformRule,
+			relabeled:    copyRuleWithLabels(upPlatformRule, managementlabels.AlertingRuleLabelName, "platform-alert-rules"),
 			ruleID:       upPlatformRuleId,
 			wantWritable: true,
 			setup: func(t *testing.T, mockK8s *testutils.MockClient) {

@@ -31,8 +31,10 @@ type platformUpdateAllowance struct {
 	Err       error
 }
 
-// arGitOpsAllowance reports whether the AlertingRule itself is GitOps-managed.
-// Execute checks this before routing, so every label route must honor it.
+// arGitOpsAllowance reports whether an AlertingRule-backed rule's target
+// AlertingRule is GitOps-managed. It is only consulted for rules that carry
+// an AlertingRule label; rules without one never read an AlertingRule, on
+// both the execute and preview paths.
 func arGitOpsAllowance(ar *osmv1.AlertingRule, arFound bool) (platformUpdateAllowance, bool) {
 	if !arFound || ar == nil {
 		return platformUpdateAllowance{}, false
@@ -139,12 +141,9 @@ func evaluatePlatformPreviewAllowance(
 			PlatformUpdateTargetAlertingRule, platformMutationLabel,
 		))
 	}
-	if !hasClass && !hasUser {
-		mergeAllowance(evaluatePlatformUpdateAllowed(
-			relabeled, pr, ar, arFound, arcRef,
-			PlatformUpdateTargetAlertRelabelConfig, platformMutationLabel,
-		))
-	}
+	// A request whose labels are all protected or provenance keys changes
+	// nothing: execute returns before any ownership check, so the preview
+	// reports a writable no-op rather than ownership results.
 	return result
 }
 

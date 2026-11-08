@@ -140,7 +140,9 @@ paths:
         updated independently; per-rule status is returned in the response
         so partial success is visible to the caller.
         Supports label overrides, drop/restore toggles (platform rules only),
-        and classification label updates.
+        and classification label updates. Classification updates are rejected
+        when the source rule or its PrometheusRule is GitOps-managed, or the
+        rule's AlertRelabelConfig is externally managed.
         When both classification and labels are set for a rule, classification
         is applied first, then labels. These steps are not atomic: if the label
         update fails after classification succeeded, the classification change
@@ -361,7 +363,10 @@ paths:
         modifying cluster resources. Provide ruleId plus at least one of
         labels, alertingRuleEnabled, or classification. Works for externally
         managed resources — the response indicates whether the API can persist
-        the change (writable) and lists the required changes.
+        the change (writable) and lists the required changes. Classification
+        updates are rejected when the source rule or its PrometheusRule is
+        GitOps-managed, or the rule's AlertRelabelConfig is externally
+        managed; previews report those cases as writable: false.
       requestBody:
         required: true
         content:
@@ -438,7 +443,10 @@ paths:
       description: >
         Updates one alert rule by its stable ID. Supports label overrides,
         drop/restore toggles (platform rules only), and classification label
-        updates. Same mutation semantics as BulkUpdateAlertRules for a single ID.
+        updates. Classification updates are rejected when the source rule or
+        its PrometheusRule is GitOps-managed, or the rule's AlertRelabelConfig
+        is externally managed. Same mutation semantics as BulkUpdateAlertRules
+        for a single ID.
         When both classification and labels are set, classification is applied
         first, then labels. These steps are not atomic: if the label update
         fails after classification succeeded, the classification change remains
@@ -954,7 +962,9 @@ components:
         keepFiringFor:
           type: string
           description: >
-            Duration to keep alert firing after the condition is no longer true.
+            Duration to keep alert firing after the condition is no longer
+            true. Supported for user-defined alert rules only; platform alert
+            rule creates reject it with 400.
 
     PrometheusRuleTarget:
       type: object

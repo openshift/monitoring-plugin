@@ -44,17 +44,6 @@ func (c *client) planCreateUserDefinedAlertRule(
 	computedRuleID := alertrule.GetAlertingRuleId(&alertRule)
 	preparedRule := ruleWithStampedID(alertRule, computedRuleID)
 
-	if _, found := c.k8sClient.RelabeledRules().Get(ctx, computedRuleID); found {
-		return nil, &ConflictError{Message: "alert rule with exact config already exists"}
-	}
-	duplicate, err := c.existsUserDefinedRuleWithSameSpec(ctx, alertRule)
-	if err != nil {
-		return nil, err
-	}
-	if duplicate {
-		return nil, &ConflictError{Message: "alert rule with equivalent spec already exists"}
-	}
-
 	nn := types.NamespacedName{Name: prOptions.Name, Namespace: prOptions.Namespace}
 	if c.isPlatformManagedPrometheusRule(nn) {
 		return nil, &NotAllowedError{
@@ -78,13 +67,6 @@ func (c *client) planCreateUserDefinedAlertRule(
 	if prFound && pr != nil {
 		managedBy = managedByFromObject(pr)
 		writable = managedBy == nil
-		for _, g := range pr.Spec.Groups {
-			for _, r := range g.Rules {
-				if r.Alert != "" && alertrule.GetAlertingRuleId(&r) == computedRuleID {
-					return nil, &ConflictError{Message: "alert rule with exact config already exists"}
-				}
-			}
-		}
 		groupFound := false
 		for i, g := range pr.Spec.Groups {
 			if g.Name == groupName {
@@ -95,6 +77,29 @@ func (c *client) planCreateUserDefinedAlertRule(
 		}
 		if !groupFound {
 			groupIdx = len(pr.Spec.Groups)
+		}
+	}
+
+	// Match platform creates: managed targets report ownership, not conflicts.
+	if writable {
+		if _, found := c.k8sClient.RelabeledRules().Get(ctx, computedRuleID); found {
+			return nil, &ConflictError{Message: "alert rule with exact config already exists"}
+		}
+		duplicate, err := c.existsUserDefinedRuleWithSameSpec(ctx, alertRule)
+		if err != nil {
+			return nil, err
+		}
+		if duplicate {
+			return nil, &ConflictError{Message: "alert rule with equivalent spec already exists"}
+		}
+		if prFound && pr != nil {
+			for _, g := range pr.Spec.Groups {
+				for _, r := range g.Rules {
+					if r.Alert != "" && alertrule.GetAlertingRuleId(&r) == computedRuleID {
+						return nil, &ConflictError{Message: "alert rule with exact config already exists"}
+					}
+				}
+			}
 		}
 	}
 

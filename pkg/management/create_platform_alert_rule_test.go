@@ -158,6 +158,61 @@ func TestCreatePlatformAlertRule_GitOpsManaged(t *testing.T) {
 	}
 }
 
+func TestCreatePlatformAlertRule_KeepFiringForRejected(t *testing.T) {
+	rule := newPlatformBaseRule()
+	keepFiringFor := monitoringv1.NonEmptyDuration("1m")
+	rule.KeepFiringFor = &keepFiringFor
+
+	client := management.New(context.Background(), &testutils.MockClient{})
+
+	_, err := client.CreatePlatformAlertRule(context.Background(), rule)
+	var ve *management.ValidationError
+	if !errors.As(err, &ve) || !containsString(err.Error(), "keepFiringFor") {
+		t.Fatalf("expected keepFiringFor ValidationError, got %v", err)
+	}
+}
+
+func TestCreatePlatformAlertRule_GitOpsManagedDuplicateReportsOwnershipNotConflict(t *testing.T) {
+	rule := newPlatformBaseRule()
+	ruleID := alertrule.GetAlertingRuleId(&rule)
+
+	mockK8s := &testutils.MockClient{
+		RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+			return &testutils.MockRelabeledRulesInterface{
+				GetFunc: func(_ context.Context, id string) (monitoringv1.Rule, bool) {
+					if id == ruleID {
+						// Exact-config duplicate of the request.
+						return rule, true
+					}
+					return monitoringv1.Rule{}, false
+				},
+			}
+		},
+		AlertingRulesFunc: func() k8s.AlertingRuleInterface {
+			return &testutils.MockAlertingRuleInterface{
+				GetFunc: func(_ context.Context, name string) (*osmv1.AlertingRule, bool, error) {
+					return &osmv1.AlertingRule{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:        name,
+							Namespace:   k8s.ClusterMonitoringNamespace,
+							Annotations: map[string]string{"argocd.argoproj.io/tracking-id": "abc"},
+						},
+					}, true, nil
+				},
+			}
+		},
+	}
+	client := management.New(context.Background(), mockK8s)
+
+	_, err := client.CreatePlatformAlertRule(context.Background(), rule)
+	if err == nil || !containsString(err.Error(), "managed by GitOps") {
+		t.Fatalf("expected GitOps ownership error, got %v", err)
+	}
+	if containsString(err.Error(), "exact config already exists") || containsString(err.Error(), "already exists in group") {
+		t.Fatalf("ownership must be reported before conflicts, got %v", err)
+	}
+}
+
 func TestCreatePlatformAlertRule_UpdateExisting(t *testing.T) {
 	rule := newPlatformBaseRule()
 	var updated osmv1.AlertingRule

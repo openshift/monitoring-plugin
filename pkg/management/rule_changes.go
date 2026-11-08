@@ -246,10 +246,11 @@ func buildRuleChangePlan(
 	desiredRule monitoringv1.Rule,
 ) *RuleChangePlan {
 	return &RuleChangePlan{
-		Writable:    writable,
-		ManagedBy:   managedBy,
-		Resources:   resources,
-		DesiredRule: sanitizeRuleForPreview(desiredRule),
+		Writable:      writable,
+		ManagedBy:     managedBy,
+		Resources:     resources,
+		DesiredRule:   sanitizeRuleForPreview(desiredRule),
+		executionRule: desiredRule,
 	}
 }
 
