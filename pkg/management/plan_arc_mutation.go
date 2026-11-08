@@ -121,8 +121,14 @@ func buildDesiredAlertRelabelConfigObject(
 		if arc.Labels == nil {
 			arc.Labels = map[string]string{}
 		}
-		arc.Labels[managementlabels.ARCLabelPrometheusRuleNameKey] = prName
-		arc.Labels[managementlabels.ARCLabelAlertNameKey] = alertName
+		// An empty name means the source could not be resolved; keep the
+		// ARC's existing label rather than stamping an empty value.
+		if prName != "" {
+			arc.Labels[managementlabels.ARCLabelPrometheusRuleNameKey] = prName
+		}
+		if alertName != "" {
+			arc.Labels[managementlabels.ARCLabelAlertNameKey] = alertName
+		}
 		if arc.Annotations == nil {
 			arc.Annotations = map[string]string{}
 		}

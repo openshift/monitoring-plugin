@@ -2,6 +2,7 @@ package management
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -266,19 +267,17 @@ func (c *client) planPlatformUpdate(
 		return nil, err
 	}
 
+	// Only rules produced by an AlertingRule carry its name, and only label
+	// changes consult the AlertingRule: classification-only and no-op
+	// requests never read it. UpdatePlatformAlertRule skips the read under
+	// the same conditions, so previews must too, both to stay aligned and
+	// because reading the default AlertingRule for rules it does not
+	// contain would 403/404 for callers without AlertingRule read
+	// permissions.
 	arName := relabeled.Labels[managementlabels.AlertingRuleLabelName]
-	if arName == "" {
-		arName = defaultAlertingRuleName
-	}
-	// Classification-only previews must mirror the execute path, which
-	// never reads the AlertingRule (applyClassificationViaARC works from
-	// the PrometheusRule and AlertRelabelConfig alone). Skipping the read
-	// keeps a missing or unreadable AlertingRule from blocking a preview
-	// whose result does not depend on it. Label-bearing requests keep the
-	// read because UpdatePlatformAlertRule consults the AlertingRule.
 	var ar *osmv1.AlertingRule
 	var arFound bool
-	if len(filteredUser) > 0 || len(classLabels) == 0 {
+	if arName != "" && len(filteredUser) > 0 {
 		if fetched, found, err := c.getAlertingRule(ctx, arName); err != nil {
 			return nil, err
 		} else if found {
@@ -546,15 +545,17 @@ func (c *client) planDropRestoreChange(ctx context.Context, alertRuleID string, 
 		return nil, err
 	}
 
-	arName := relabeled.Labels[managementlabels.AlertingRuleLabelName]
-	if arName == "" {
-		arName = defaultAlertingRuleName
-	}
+	// Only rules produced by an AlertingRule carry its name; the drop and
+	// restore preconditions consult the AlertingRule only for such rules,
+	// so skip the read (and the default-name fallback) for built-in rules
+	// like Watchdog that the default AlertingRule does not contain.
 	var ar *osmv1.AlertingRule
-	if fetched, arFound, arErr := c.getAlertingRule(ctx, arName); arErr != nil {
-		return nil, arErr
-	} else if arFound {
-		ar = fetched
+	if arName := relabeled.Labels[managementlabels.AlertingRuleLabelName]; arName != "" {
+		if fetched, arFound, arErr := c.getAlertingRule(ctx, arName); arErr != nil {
+			return nil, arErr
+		} else if arFound {
+			ar = fetched
+		}
 	}
 
 	arcName := k8s.GetAlertRelabelConfigName(name, alertRuleID)
@@ -581,7 +582,7 @@ func (c *client) planDropRestoreChange(ctx context.Context, alertRuleID string, 
 }
 
 func (c *client) planDroppedRuleRestore(ctx context.Context, alertRuleID string) (*RuleChangePlan, error) {
-	arcNamespace, existingARC, arcName, err := c.findARCByAlertRuleID(ctx, alertRuleID)
+	existingARC, arcName, err := c.findARCByAlertRuleID(ctx, alertRuleID)
 	if err != nil {
 		return nil, err
 	}
@@ -590,16 +591,24 @@ func (c *client) planDroppedRuleRestore(ctx context.Context, alertRuleID string)
 	}
 
 	prName := existingARC.Labels[managementlabels.ARCLabelPrometheusRuleNameKey]
-	if prName == "" {
-		return nil, &NotFoundError{
-			Resource:       "PrometheusRule",
-			Id:             alertRuleID,
-			AdditionalInfo: "AlertRelabelConfig does not identify its PrometheusRule",
+	// The source PrometheusRule may be gone (deleted, or its rule was
+	// edited so the ID changed) or unresolvable; those cases are not fatal
+	// here. The restore only rewrites the AlertRelabelConfig, so the plan
+	// falls back to the alert name recorded on the ARC, and ownership is
+	// still checked against the ARC itself below.
+	var sourcePR *monitoringv1.PrometheusRule
+	var originalRule *monitoringv1.Rule
+	if prName != "" {
+		var srcErr error
+		sourcePR, originalRule, srcErr = c.resolveDroppedRuleSource(ctx, prName, alertRuleID)
+		var sourceNotFound *NotFoundError
+		var sourceConflict *ConflictError
+		if srcErr != nil && !errors.As(srcErr, &sourceNotFound) && !errors.As(srcErr, &sourceConflict) {
+			return nil, srcErr
 		}
 	}
-	sourcePR, originalRule, err := c.resolveDroppedRuleSource(ctx, prName, alertRuleID)
-	if err != nil {
-		return nil, err
+	if originalRule == nil {
+		originalRule = stubRuleFromARC(existingARC)
 	}
 
 	// Drop/restore is permitted for operator-managed rules (that is the
@@ -614,9 +623,20 @@ func (c *client) planDroppedRuleRestore(ctx context.Context, alertRuleID string)
 	}
 
 	return buildDropRestorePreviewPlan(
-		writable, managedBy, arcNamespace, arcName, prName, alertRuleID,
+		writable, managedBy, k8s.ClusterMonitoringNamespace, arcName, prName, alertRuleID,
 		*originalRule, existingARC, true, true,
 	)
+}
+
+// stubRuleFromARC renders a dropped rule whose source PrometheusRule cannot
+// be resolved. The restore preview only rewrites the AlertRelabelConfig, so
+// it needs the alert name recorded on the ARC and derives effective labels
+// from the ARC's surviving configs.
+func stubRuleFromARC(arc *osmv1.AlertRelabelConfig) *monitoringv1.Rule {
+	return &monitoringv1.Rule{
+		Alert:  arc.Labels[managementlabels.ARCLabelAlertNameKey],
+		Labels: map[string]string{},
+	}
 }
 
 // resolveDroppedRuleSourcePR locates the platform-managed PrometheusRule that

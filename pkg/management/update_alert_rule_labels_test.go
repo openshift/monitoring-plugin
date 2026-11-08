@@ -47,6 +47,46 @@ func TestUpdateAlertRuleLabels_IgnoresProtectedLabelsOnUserRule(t *testing.T) {
 	}
 }
 
+// TestUpdateAlertRuleLabels_UserRuleReadsPrometheusRuleTwice guards the
+// pass-through from plan to UpdateUserDefinedAlertRule: the plan reads the
+// PrometheusRule once and the update reads it once more, without re-deriving
+// the desired rule from a third read.
+func TestUpdateAlertRuleLabels_UserRuleReadsPrometheusRuleTwice(t *testing.T) {
+	client, mockK8s := newUpdateUserDefinedClient(t)
+	mockK8s.RelabeledRulesFunc = mockUDRelabeledGet(originalUserRuleId, udUserRule)
+
+	var savedPR *monitoringv1.PrometheusRule
+	pr := makePRWithRule("user-namespace", "user-rule", originalUserRule)
+	innerGet := pr.GetFunc
+	getCalls := 0
+	pr.GetFunc = func(ctx context.Context, namespace, name string) (*monitoringv1.PrometheusRule, bool, error) {
+		getCalls++
+		return innerGet(ctx, namespace, name)
+	}
+	pr.UpdateFunc = func(_ context.Context, p monitoringv1.PrometheusRule) error {
+		savedPR = &p
+		return nil
+	}
+	mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface { return pr }
+
+	team := "sre"
+	if _, err := client.UpdateAlertRuleLabels(context.Background(), originalUserRuleId, map[string]*string{
+		"team": &team,
+	}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if getCalls != 2 {
+		t.Fatalf("expected exactly 2 PrometheusRule reads (plan + update), got %d", getCalls)
+	}
+	if savedPR == nil {
+		t.Fatal("expected PR to be updated")
+	}
+	savedLabels := savedPR.Spec.Groups[0].Rules[0].Labels
+	if savedLabels["team"] != "sre" {
+		t.Errorf("expected team=sre, got %q", savedLabels["team"])
+	}
+}
+
 // TestUpdateAlertRuleLabels_IgnoresProvenanceLabelsOnUserRule guards against
 // regressions where a labels update request could overwrite the internal
 // provenance labels (PrometheusRule namespace/name, managed-by markers) that

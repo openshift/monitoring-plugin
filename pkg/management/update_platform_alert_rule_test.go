@@ -204,6 +204,101 @@ func TestUpdatePlatformAlertRule_UserRuleReturnsError(t *testing.T) {
 	}
 }
 
+func TestUpdatePlatformAlertRule_AllProtectedLabelsNoOp(t *testing.T) {
+	client, mockK8s := newUpdatePlatformClient(t)
+	// Only the relabeled rule, namespace check and no-op filtering run; the
+	// PrometheusRule and AlertingRule are never read for a no-op request.
+	setupPlatformWithARC(t, mockK8s, func() k8s.AlertRelabelConfigInterface {
+		return &testutils.MockAlertRelabelConfigInterface{
+			GetFunc: func(_ context.Context, _, _ string) (*osmv1.AlertRelabelConfig, bool, error) {
+				return nil, false, nil
+			},
+			CreateFunc: func(_ context.Context, _ osmv1.AlertRelabelConfig) (*osmv1.AlertRelabelConfig, error) {
+				t.Fatal("no-op label request must not create an AlertRelabelConfig")
+				return nil, nil
+			},
+			UpdateFunc: func(_ context.Context, _ osmv1.AlertRelabelConfig) error {
+				t.Fatal("no-op label request must not update an AlertRelabelConfig")
+				return nil
+			},
+		}
+	})
+	mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+		return &testutils.MockPrometheusRuleInterface{
+			GetFunc: func(_ context.Context, _, _ string) (*monitoringv1.PrometheusRule, bool, error) {
+				t.Fatal("no-op label request must not read the PrometheusRule")
+				return nil, false, nil
+			},
+		}
+	}
+	mockK8s.AlertingRulesFunc = func() k8s.AlertingRuleInterface {
+		return &testutils.MockAlertingRuleInterface{
+			GetFunc: func(_ context.Context, _ string) (*osmv1.AlertingRule, bool, error) {
+				t.Fatal("no-op label request must not read the AlertingRule")
+				return nil, false, nil
+			},
+		}
+	}
+
+	updatedRule := copyRule(upOriginalPlatformRule)
+	renamed := "Renamed"
+	fakeID := "fake"
+	updatedRule.Labels = map[string]string{
+		managementlabels.AlertNameLabel: renamed,
+		k8s.AlertRuleLabelId:            fakeID,
+	}
+
+	if err := client.UpdatePlatformAlertRule(context.Background(), upPlatformRuleId, updatedRule); err != nil {
+		t.Fatalf("all-protected label request must be a no-op, got %v", err)
+	}
+}
+
+func TestUpdatePlatformAlertRule_NoARLabelSkipsAlertingRuleRead(t *testing.T) {
+	client, mockK8s := newUpdatePlatformClient(t)
+	var createdARC *osmv1.AlertRelabelConfig
+	setupPlatformWithARC(t, mockK8s, func() k8s.AlertRelabelConfigInterface {
+		return &testutils.MockAlertRelabelConfigInterface{
+			GetFunc: func(_ context.Context, _, _ string) (*osmv1.AlertRelabelConfig, bool, error) {
+				return nil, false, nil
+			},
+			CreateFunc: func(_ context.Context, arc osmv1.AlertRelabelConfig) (*osmv1.AlertRelabelConfig, error) {
+				createdARC = &arc
+				return &arc, nil
+			},
+		}
+	})
+	// upPlatformRule has no AlertingRule label: built-in platform rules
+	// must not trigger an AlertingRule read (the fallback would 403 for
+	// callers without AlertingRule permissions).
+	mockK8s.AlertingRulesFunc = func() k8s.AlertingRuleInterface {
+		return &testutils.MockAlertingRuleInterface{
+			GetFunc: func(_ context.Context, _ string) (*osmv1.AlertingRule, bool, error) {
+				t.Fatal("rules without an AlertingRule label must not read the AlertingRule")
+				return nil, false, nil
+			},
+		}
+	}
+
+	updatedRule := copyRule(upOriginalPlatformRule)
+	updatedRule.Labels["team"] = "sre"
+
+	if err := client.UpdatePlatformAlertRule(context.Background(), upPlatformRuleId, updatedRule); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if createdARC == nil {
+		t.Fatal("expected label override to be applied via AlertRelabelConfig")
+	}
+	foundOverride := false
+	for _, cfg := range createdARC.Spec.Configs {
+		if string(cfg.TargetLabel) == "team" && cfg.Replacement == "sre" {
+			foundOverride = true
+		}
+	}
+	if !foundOverride {
+		t.Errorf("expected team=sre override in ARC, got %+v", createdARC.Spec.Configs)
+	}
+}
+
 func TestUpdatePlatformAlertRule_PRNotFound(t *testing.T) {
 	client, mockK8s := newUpdatePlatformClient(t)
 	mockK8s.RelabeledRulesFunc = mockPlatformRelabeledGet(upPlatformRuleId, upPlatformRule)
@@ -851,6 +946,90 @@ func TestRestoreAlertRule_KeepsOtherConfigsRemovesDropOnly(t *testing.T) {
 	}
 	if !found {
 		t.Error("expected Replace config for component to be preserved")
+	}
+}
+
+func TestRestoreAlertRule_GitOpsSourceBlocks(t *testing.T) {
+	client, mockK8s := newDropRestoreClient(t)
+	mockK8s.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {
+		return &testutils.MockRelabeledRulesInterface{}
+	}
+	sourceNamespace := "openshift-kube-apiserver"
+	mockK8s.NamespaceFunc = func() k8s.NamespaceInterface {
+		return &testutils.MockNamespaceInterface{
+			IsClusterMonitoringNamespaceFunc: func(namespace string) bool {
+				return namespace == sourceNamespace || namespace == k8s.ClusterMonitoringNamespace
+			},
+		}
+	}
+	// The source PrometheusRule became GitOps-managed after the rule was
+	// dropped: the restore must be blocked even though the rule is absent
+	// from the relabeled rules cache.
+	sourcePR := monitoringv1.PrometheusRule{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "platform-rule-drop",
+			Namespace:   sourceNamespace,
+			Annotations: map[string]string{"argocd.argoproj.io/tracking-id": "gitops"},
+		},
+		Spec: monitoringv1.PrometheusRuleSpec{
+			Groups: []monitoringv1.RuleGroup{{Name: "test-group", Rules: []monitoringv1.Rule{drOriginalPlatformRule}}},
+		},
+	}
+	mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+		return &testutils.MockPrometheusRuleInterface{
+			ListFunc: func() ([]monitoringv1.PrometheusRule, error) {
+				return []monitoringv1.PrometheusRule{sourcePR}, nil
+			},
+			GetFunc: func(_ context.Context, namespace, name string) (*monitoringv1.PrometheusRule, bool, error) {
+				if namespace != sourceNamespace || name != sourcePR.Name {
+					t.Fatalf(
+						"expected PrometheusRule lookup %s/%s, got %s/%s",
+						sourceNamespace, sourcePR.Name, namespace, name,
+					)
+				}
+				return sourcePR.DeepCopy(), true, nil
+			},
+		}
+	}
+	droppedARC := osmv1.AlertRelabelConfig{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "arc-platform-rule-drop",
+			Namespace: k8s.ClusterMonitoringNamespace,
+			Labels: map[string]string{
+				managementlabels.ARCLabelPrometheusRuleNameKey: "platform-rule-drop",
+			},
+			Annotations: map[string]string{
+				managementlabels.ARCAnnotationAlertRuleIDKey: drPlatformRuleId,
+			},
+		},
+		Spec: osmv1.AlertRelabelConfigSpec{Configs: []osmv1.RelabelConfig{
+			{SourceLabels: []osmv1.LabelName{k8s.AlertRuleLabelId}, Regex: drPlatformRuleId, Action: "Drop"},
+		}},
+	}
+	mockK8s.AlertRelabelConfigsFunc = func() k8s.AlertRelabelConfigInterface {
+		return &testutils.MockAlertRelabelConfigInterface{
+			ListFunc: func(_ context.Context, namespace string) ([]osmv1.AlertRelabelConfig, error) {
+				return []osmv1.AlertRelabelConfig{droppedARC}, nil
+			},
+			GetFunc: func(_ context.Context, namespace, name string) (*osmv1.AlertRelabelConfig, bool, error) {
+				if namespace != k8s.ClusterMonitoringNamespace || name != droppedARC.Name {
+					return nil, false, nil
+				}
+				return droppedARC.DeepCopy(), true, nil
+			},
+		}
+	}
+
+	err := client.RestoreAlertRule(context.Background(), drPlatformRuleId)
+	if err == nil {
+		t.Fatal("expected restore of a GitOps-managed source PrometheusRule to be blocked")
+	}
+	var na *management.NotAllowedError
+	if !errors.As(err, &na) {
+		t.Fatalf("expected NotAllowedError, got %T: %v", err, err)
+	}
+	if !strings.Contains(err.Error(), "GitOps") {
+		t.Fatalf("expected error mentioning GitOps, got %v", err)
 	}
 }
 

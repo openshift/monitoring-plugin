@@ -215,6 +215,192 @@ func TestPreviewCreateUserDefined_InvalidRequest(t *testing.T) {
 	}
 }
 
+func TestPreviewCreatePlatform_GitOpsManagedDuplicateNotWritable(t *testing.T) {
+	rule := newPlatformBaseRule()
+	ruleID := alertrule.GetAlertingRuleId(&rule)
+
+	mockK8s := &testutils.MockClient{
+		RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+			return &testutils.MockRelabeledRulesInterface{
+				GetFunc: func(_ context.Context, id string) (monitoringv1.Rule, bool) {
+					if id == ruleID {
+						// Exact-config duplicate of the request.
+						return rule, true
+					}
+					return monitoringv1.Rule{}, false
+				},
+			}
+		},
+		AlertingRulesFunc: func() k8s.AlertingRuleInterface {
+			return &testutils.MockAlertingRuleInterface{
+				GetFunc: func(_ context.Context, name string) (*osmv1.AlertingRule, bool, error) {
+					return &osmv1.AlertingRule{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:        name,
+							Namespace:   k8s.ClusterMonitoringNamespace,
+							Annotations: map[string]string{"argocd.argoproj.io/tracking-id": "abc"},
+						},
+					}, true, nil
+				},
+			}
+		},
+	}
+	client := management.New(context.Background(), mockK8s)
+
+	plan, err := client.PreviewAlertRuleCreate(context.Background(), management.PreviewCreateRequest{
+		AlertRule: rule,
+	})
+	if err != nil {
+		t.Fatalf("PreviewAlertRuleCreate must report ownership on the plan, not fail: %v", err)
+	}
+	if plan.Writable {
+		t.Fatal("expected writable=false for GitOps-managed AlertingRule")
+	}
+	if plan.ManagedBy == nil || *plan.ManagedBy != management.ManagedByGitOps {
+		t.Fatalf("expected managedBy=gitops, got %+v", plan.ManagedBy)
+	}
+}
+
+func TestPreviewCreatePlatform_KeepFiringForRejected(t *testing.T) {
+	rule := newPlatformBaseRule()
+	keepFiringFor := monitoringv1.NonEmptyDuration("1m")
+	rule.KeepFiringFor = &keepFiringFor
+
+	client := management.New(context.Background(), &testutils.MockClient{})
+
+	_, err := client.PreviewAlertRuleCreate(context.Background(), management.PreviewCreateRequest{
+		AlertRule: rule,
+	})
+	var ve *management.ValidationError
+	if !errors.As(err, &ve) || !strings.Contains(err.Error(), "keepFiringFor") {
+		t.Fatalf("expected keepFiringFor ValidationError, got %v", err)
+	}
+}
+
+func TestPreviewUpdatePlatform_AllProtectedLabelsWritableNoOp(t *testing.T) {
+	client, mockK8s := newUpdatePlatformClient(t)
+	setupPreviewPlatformMocks(t, mockK8s, false)
+	// No AlertingRulesFunc is installed: reading the AlertingRule for this
+	// request would panic the mock and fail the test.
+	mockK8s.AlertingRulesFunc = func() k8s.AlertingRuleInterface {
+		return &testutils.MockAlertingRuleInterface{
+			GetFunc: func(_ context.Context, _ string) (*osmv1.AlertingRule, bool, error) {
+				t.Fatal("no-op label request must not read the AlertingRule")
+				return nil, false, nil
+			},
+		}
+	}
+
+	alertName := "Renamed"
+	ruleID := "fake"
+	plan, err := client.PreviewAlertRuleUpdate(context.Background(), management.PreviewUpdateRequest{
+		RuleID: upPlatformRuleId,
+		Labels: map[string]*string{
+			managementlabels.AlertNameLabel: &alertName,
+			k8s.AlertRuleLabelId:            &ruleID,
+		},
+	})
+	if err != nil {
+		t.Fatalf("PreviewAlertRuleUpdate: %v", err)
+	}
+	if !plan.Writable {
+		t.Fatalf("all-protected label request is a no-op and must stay writable, got managedBy=%v", plan.ManagedBy)
+	}
+}
+
+func TestPreviewUpdatePlatform_NoARLabelSkipsAlertingRuleRead(t *testing.T) {
+	client, mockK8s := newUpdatePlatformClient(t)
+	// upPlatformRule carries no AlertingRule label: it is a built-in
+	// platform rule whose labels route through the AlertRelabelConfig.
+	setupPreviewPlatformMocks(t, mockK8s, false)
+	mockK8s.AlertingRulesFunc = func() k8s.AlertingRuleInterface {
+		return &testutils.MockAlertingRuleInterface{
+			GetFunc: func(_ context.Context, _ string) (*osmv1.AlertingRule, bool, error) {
+				t.Fatal("rules without an AlertingRule label must not read the AlertingRule")
+				return nil, false, nil
+			},
+		}
+	}
+
+	team := "sre"
+	plan, err := client.PreviewAlertRuleUpdate(context.Background(), management.PreviewUpdateRequest{
+		RuleID: upPlatformRuleId,
+		Labels: map[string]*string{"team": &team},
+	})
+	if err != nil {
+		t.Fatalf("PreviewAlertRuleUpdate: %v", err)
+	}
+	if !plan.Writable {
+		t.Fatalf("expected writable label preview, got managedBy=%v", plan.ManagedBy)
+	}
+}
+
+func TestPreviewRestoreDroppedRule_MissingSourcePRStillPlans(t *testing.T) {
+	client, mockK8s := newDropRestoreClient(t)
+	mockK8s.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {
+		return &testutils.MockRelabeledRulesInterface{}
+	}
+	// The source PrometheusRule is gone: nothing lists as a candidate.
+	mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+		return &testutils.MockPrometheusRuleInterface{
+			ListFunc: func() ([]monitoringv1.PrometheusRule, error) {
+				return nil, nil
+			},
+		}
+	}
+	droppedARC := osmv1.AlertRelabelConfig{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "arc-platform-rule-drop",
+			Namespace: k8s.ClusterMonitoringNamespace,
+			Labels: map[string]string{
+				managementlabels.ARCLabelPrometheusRuleNameKey: "platform-rule-drop",
+				managementlabels.ARCLabelAlertNameKey:          drOriginalPlatformRule.Alert,
+			},
+			Annotations: map[string]string{
+				managementlabels.ARCAnnotationAlertRuleIDKey: drPlatformRuleId,
+			},
+		},
+		Spec: osmv1.AlertRelabelConfigSpec{Configs: []osmv1.RelabelConfig{
+			{SourceLabels: []osmv1.LabelName{k8s.AlertRuleLabelId}, Regex: drPlatformRuleId, Action: "Drop"},
+		}},
+	}
+	mockK8s.AlertRelabelConfigsFunc = func() k8s.AlertRelabelConfigInterface {
+		return &testutils.MockAlertRelabelConfigInterface{
+			ListFunc: func(_ context.Context, namespace string) ([]osmv1.AlertRelabelConfig, error) {
+				return []osmv1.AlertRelabelConfig{droppedARC}, nil
+			},
+			GetFunc: func(_ context.Context, namespace, name string) (*osmv1.AlertRelabelConfig, bool, error) {
+				if namespace != k8s.ClusterMonitoringNamespace || name != droppedARC.Name {
+					return nil, false, nil
+				}
+				return droppedARC.DeepCopy(), true, nil
+			},
+		}
+	}
+
+	enabled := true
+	plan, err := client.PreviewAlertRuleUpdate(context.Background(), management.PreviewUpdateRequest{
+		RuleID:              drPlatformRuleId,
+		AlertingRuleEnabled: &enabled,
+	})
+	if err != nil {
+		t.Fatalf("PreviewAlertRuleUpdate restore with missing source PrometheusRule: %v", err)
+	}
+	res, ok := findPreviewResource(plan, "AlertRelabelConfig")
+	if !ok {
+		t.Fatalf("expected AlertRelabelConfig resource, got %+v", plan.Resources)
+	}
+	foundRemoval := false
+	for _, change := range res.Changes {
+		if change.Field == "resource" && change.Operation == management.RuleChangeOpRemove {
+			foundRemoval = true
+		}
+	}
+	if !foundRemoval {
+		t.Fatalf("expected ARC resource removal, got %+v", res.Changes)
+	}
+}
+
 func TestPreviewUpdateUserDefined_WritableSeverityChange(t *testing.T) {
 	client, mockK8s := newUpdateUserDefinedClient(t)
 	mockK8s.RelabeledRulesFunc = mockUDRelabeledGet(originalUserRuleId, udUserRule)
@@ -1299,6 +1485,10 @@ func TestPreviewUpdatePlatform_ClassificationIgnoresGitOpsAlertingRule(t *testin
 func TestPreviewUpdatePlatform_LabelsStillReadAlertingRule(t *testing.T) {
 	client, mockK8s := newUpdatePlatformClient(t)
 	setupPreviewPlatformMocks(t, mockK8s, false)
+	// Only rules produced by an AlertingRule read it; stamp the label so
+	// this fixture covers the AR-backed label path.
+	mockK8s.RelabeledRulesFunc = mockPlatformRelabeledGet(upPlatformRuleId,
+		copyRuleWithLabels(upPlatformRule, managementlabels.AlertingRuleLabelName, "platform-alert-rules"))
 
 	readErr := errors.New("alertingrules.monitoring.openshift.io is forbidden")
 	mockK8s.AlertingRulesFunc = func() k8s.AlertingRuleInterface {

@@ -68,6 +68,18 @@ The plugin intentionally reads from only the in-cluster Alertmanager endpoints. 
 - Externally managed rules return `writable: false` with `managedBy` set
   so UIs can show the plan without implying the API will apply it.
 
+**Ownership checks**:
+- Updates are rejected with `405 Not Allowed` when the rule, its
+  PrometheusRule, or its AlertingRule is GitOps-managed, or when the
+  per-rule AlertRelabelConfig is externally managed. Previews report the
+  same cases as `writable: false` with `managedBy` set.
+- Classification is written through the per-rule AlertRelabelConfig, so it
+  is additionally rejected when the source rule or its PrometheusRule is
+  GitOps-managed; the ARC path never edits a GitOps-owned source.
+- A request whose labels are all protected or provenance keys is a no-op:
+  the preview reports `writable: true` with no changes, and the update
+  succeeds without touching any resource.
+
 **Single update** (`PATCH /rules/{ruleId}`):
 - Request body uses `UpdateAlertRuleRequest` (labels and/or classification, or
   `alertingRuleEnabled` alone for drop/restore).
