@@ -3,12 +3,18 @@ package management
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"regexp"
+	"slices"
+	"strings"
 
 	osmv1 "github.com/openshift/api/monitoring/v1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
+	"github.com/prometheus/prometheus/model/labels"
+	"github.com/prometheus/prometheus/model/relabel"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/openshift/monitoring-plugin/pkg/alert_rule"
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
 	"github.com/openshift/monitoring-plugin/pkg/managementlabels"
 )
@@ -70,12 +76,12 @@ func (c *client) UpdatePlatformAlertRule(ctx context.Context, alertRuleId string
 		if gitOpsManaged, operatorManaged := k8s.IsExternallyManagedObject(ar); gitOpsManaged {
 			return notAllowedGitOpsEdit()
 		} else if operatorManaged {
-			return c.applyLabelChangesViaAlertRelabelConfig(ctx, arcNamespace, alertRuleId, *originalRule, alertRule.Labels)
+			return c.applyLabelChangesViaAlertRelabelConfig(ctx, arcNamespace, alertRuleId, *originalRule, ruleGroupLabels(prMeta, originalRule), alertRule.Labels)
 		}
 		return c.updateAlertingRuleLabels(ctx, ar, originalRule.Alert, alertRuleId, alertRule.Labels, arName)
 	}
 
-	return c.applyLabelChangesViaAlertRelabelConfig(ctx, arcNamespace, alertRuleId, *originalRule, alertRule.Labels)
+	return c.applyLabelChangesViaAlertRelabelConfig(ctx, arcNamespace, alertRuleId, *originalRule, ruleGroupLabels(prMeta, originalRule), alertRule.Labels)
 }
 
 func filterAndValidatePlatformLabelChanges(labels map[string]string) (map[string]string, error) {
@@ -154,7 +160,7 @@ func findAlertByNameInAlertingRule(ar *osmv1.AlertingRule, alertName string) (*o
 	return nil, false
 }
 
-func (c *client) applyLabelChangesViaAlertRelabelConfig(ctx context.Context, namespace string, alertRuleId string, originalRule monitoringv1.Rule, rawLabels map[string]string) error {
+func (c *client) applyLabelChangesViaAlertRelabelConfig(ctx context.Context, namespace string, alertRuleId string, originalRule monitoringv1.Rule, groupLabels map[string]string, rawLabels map[string]string) error {
 	filtered, err := filterAndValidatePlatformLabelChanges(rawLabels)
 	if err != nil {
 		return err
@@ -190,22 +196,30 @@ func (c *client) applyLabelChangesViaAlertRelabelConfig(ctx context.Context, nam
 	desired := buildDesiredLabels(effective, filtered)
 	nextChanges := buildNextLabelChanges(original, desired)
 
-	if len(nextChanges) == 0 {
-		if !found {
-			return nil
-		}
-		if len(existingRuleDrops) > 0 {
-			relabelConfigs := buildRelabelConfigs(originalRule.Alert, original, alertRuleId, nil)
-			relabelConfigs = appendPreservedRuleDrops(relabelConfigs, existingRuleDrops)
-			return upsertAlertRelabelConfig(c.k8sClient, ctx, namespace, arcName, prName, originalRule.Alert, alertRuleId, found, existingArc, relabelConfigs)
-		}
-		if err := c.k8sClient.AlertRelabelConfigs().Delete(ctx, namespace, arcName); err != nil {
-			return fmt.Errorf("failed to delete AlertRelabelConfig %s/%s: %w", namespace, arcName, err)
+	if len(nextChanges) == 0 && len(existingRuleDrops) == 0 {
+		// No-op or pure override removal: no ARC content would be written,
+		// so stamp validation must not block it. Otherwise a same-alertname
+		// peer appearing after the override was created would make the
+		// override impossible to remove and the stale ARC impossible to
+		// delete.
+		if found {
+			if err := c.k8sClient.AlertRelabelConfigs().Delete(ctx, namespace, arcName); err != nil {
+				return fmt.Errorf("failed to delete AlertRelabelConfig %s/%s: %w", namespace, arcName, err)
+			}
 		}
 		return nil
 	}
 
-	relabelConfigs := buildRelabelConfigs(originalRule.Alert, original, alertRuleId, nextChanges)
+	// The stamp must pin the ID to the alerts Prometheus actually fires,
+	// which carry group defaults merged into the rule labels. Building it
+	// from rule-level labels alone could widen it to same-alertname peers.
+	stampLabels := k8s.StampEligibleLabels(k8s.EffectiveRuleLabels(groupLabels, originalRule.Labels))
+	stamp := k8s.BuildRuleStamp(originalRule.Alert, stampLabels, alertRuleId)
+	if err := c.validateStampAgainstPeers(ctx, stamp, originalRule.Alert, alertRuleId); err != nil {
+		return err
+	}
+
+	relabelConfigs := append([]osmv1.RelabelConfig{stamp}, buildLabelChangeConfigs(alertRuleId, nextChanges)...)
 	relabelConfigs = appendPreservedRuleDrops(relabelConfigs, existingRuleDrops)
 
 	return upsertAlertRelabelConfig(c.k8sClient, ctx, namespace, arcName, prName, originalRule.Alert, alertRuleId, found, existingArc, relabelConfigs)
@@ -219,27 +233,21 @@ func relabelConfigIfFound(found bool, arc *osmv1.AlertRelabelConfig) *osmv1.Aler
 }
 
 func ensureStampAndDrop(next *[]osmv1.RelabelConfig, stamp osmv1.RelabelConfig, dropCfg osmv1.RelabelConfig, alertRuleId string) bool {
-	stampExists := false
-	dropExists := false
+	// Replace prior stamps rather than leaving a broader matcher active.
+	configs := []osmv1.RelabelConfig{stamp}
 	for _, rc := range *next {
-		if rc.Action == "Replace" && rc.TargetLabel == k8s.AlertRuleLabelId &&
-			rc.Regex == stamp.Regex && rc.Replacement == alertRuleId {
-			stampExists = true
+		if rc.Action == "Replace" && rc.TargetLabel == k8s.AlertRuleLabelId && rc.Replacement == alertRuleId {
+			continue
 		}
 		if rc.Action == "Drop" && rc.Regex == dropCfg.Regex &&
 			len(rc.SourceLabels) == 1 && rc.SourceLabels[0] == k8s.AlertRuleLabelId {
-			dropExists = true
+			continue
 		}
+		configs = append(configs, rc)
 	}
-	changed := false
-	if !stampExists {
-		*next = append(*next, stamp)
-		changed = true
-	}
-	if !dropExists {
-		*next = append(*next, dropCfg)
-		changed = true
-	}
+	configs = append(configs, dropCfg)
+	changed := !reflect.DeepEqual(configs, *next)
+	*next = configs
 	return changed
 }
 
@@ -321,11 +329,9 @@ func (c *client) DropAlertRule(ctx context.Context, alertRuleId string) error {
 		return err
 	}
 
-	original := copyStringMap(originalRule.Labels)
-	stampOnly := buildRelabelConfigs(originalRule.Alert, original, alertRuleId, nil)
-	var stamp osmv1.RelabelConfig
-	if len(stampOnly) > 0 {
-		stamp = stampOnly[0]
+	stamp, err := c.platformDropStamp(ctx, pr, originalRule, alertRuleId, arcNamespace, arcName)
+	if err != nil {
+		return err
 	}
 
 	dropCfg := osmv1.RelabelConfig{
@@ -338,14 +344,328 @@ func (c *client) DropAlertRule(ctx context.Context, alertRuleId string) error {
 	if arcExists && existingArc != nil {
 		next = append(next, existingArc.Spec.Configs...)
 	}
-
-	changed := ensureStampAndDrop(&next, stamp, dropCfg, alertRuleId)
-
-	if !changed {
+	if !ensureStampAndDrop(&next, stamp, dropCfg, alertRuleId) {
 		return nil
 	}
-
 	return upsertAlertRelabelConfig(c.k8sClient, ctx, arcNamespace, arcName, name, originalRule.Alert, alertRuleId, arcExists, existingArc, next)
+}
+
+// platformDropStamp verifies the selector against the full platform inventory,
+// not the ID-indexed cache (which deliberately omits duplicate IDs).
+func (c *client) platformDropStamp(ctx context.Context, pr *monitoringv1.PrometheusRule, target *monitoringv1.Rule, id, arcNamespace, arcName string) (osmv1.RelabelConfig, error) {
+	// Templates are expanded on firing alerts, and ";" separates matcher
+	// fields. Use only literal, unambiguous fields in the stamp.
+	original := k8s.StampEligibleLabels(k8s.EffectiveRuleLabels(ruleGroupLabels(pr, target), target.Labels))
+	stamp := k8s.BuildRuleStamp(target.Alert, original, id)
+	inventory, err := c.k8sClient.PrometheusRules().List()
+	if err != nil {
+		return osmv1.RelabelConfig{}, fmt.Errorf("list platform rules before drop: %w", err)
+	}
+	// Use the authorized, freshly fetched target CR, including its siblings.
+	inventory = slices.DeleteFunc(inventory, func(other monitoringv1.PrometheusRule) bool {
+		return other.Namespace == pr.Namespace && other.Name == pr.Name
+	})
+	inventory = append(inventory, *pr)
+	// The relabeled-rule cache keeps one entry per computed ID, and the ID
+	// excludes group labels, so several platform rules can share an ID. A
+	// shared entry cannot be tied to one peer, which would make the peer's
+	// post-relabel labels unverifiable.
+	sharedIDs := make(map[string]int)
+	for _, other := range inventory {
+		if !c.k8sClient.Namespace().IsClusterMonitoringNamespace(other.Namespace) {
+			continue
+		}
+		for _, group := range other.Spec.Groups {
+			for i := range group.Rules {
+				sharedIDs[alertrule.GetAlertingRuleId(&group.Rules[i])]++
+			}
+		}
+	}
+	for _, other := range inventory {
+		if !c.k8sClient.Namespace().IsClusterMonitoringNamespace(other.Namespace) {
+			continue
+		}
+		for _, group := range other.Spec.Groups {
+			for i := range group.Rules {
+				peer := &group.Rules[i]
+				if peer == target || peer.Alert != target.Alert {
+					continue
+				}
+				peerLabels := k8s.EffectiveRuleLabels(group.Labels, peer.Labels)
+				// The peer's own AlertRelabelConfig may already have run where
+				// this stamp lands in the merged secret, so the stamp must stay
+				// distinct from the peer's post-relabel labels too, not only
+				// its CR labels.
+				peerID := alertrule.GetAlertingRuleId(peer)
+				if sharedIDs[peerID] > 1 {
+					return osmv1.RelabelConfig{}, &ConflictError{Message: "cannot drop: another platform rule shares its alert-rule ID with a different rule"}
+				}
+				cachedPeer, peerCached := c.k8sClient.RelabeledRules().Get(ctx, peerID)
+				if !peerCached {
+					return osmv1.RelabelConfig{}, &ConflictError{Message: "cannot drop: another platform rule is not in the relabeled-rule cache"}
+				}
+				// The entry may also be stale or belong to a same-ID user
+				// workload rule; either way it does not describe this peer.
+				if cachedPeer.Labels[k8s.PrometheusRuleLabelNamespace] != other.Namespace ||
+					cachedPeer.Labels[k8s.PrometheusRuleLabelName] != other.Name {
+					return osmv1.RelabelConfig{}, &ConflictError{Message: "cannot drop: relabeled-rule cache entry for another platform rule belongs to a different PrometheusRule"}
+				}
+				if k8s.IsDroppedRule(cachedPeer.Labels) {
+					// The cache holds the peer's pre-relabel labels. If the
+					// peer carries persisted ID-scoped Replace overrides they
+					// reapply once it is restored, so its post-relabel labels
+					// cannot be verified here.
+					overrides, err := c.peerHasIDScopedOverrides(ctx, peerID)
+					if err != nil {
+						return osmv1.RelabelConfig{}, err
+					}
+					if overrides {
+						return osmv1.RelabelConfig{}, &ConflictError{Message: "cannot drop: another platform rule is dropped with label overrides; restore it first"}
+					}
+				}
+				peerPost := filterBusinessLabels(cachedPeer.Labels)
+				distinct := slices.ContainsFunc(stamp.SourceLabels[1:], func(label osmv1.LabelName) bool {
+					l := string(label)
+					v, ok := peerLabels[l]
+					// A missing label could come from the peer's expression.
+					if !ok || strings.Contains(v, "{{") || v == original[l] {
+						return false
+					}
+					// The label must differ at both ends of the peer's own
+					// relabeling: an override that equalizes it in the merged
+					// secret would let the stamp hit the peer.
+					pv, pok := peerPost[l]
+					return pok && !strings.Contains(pv, "{{") && pv != original[l]
+				})
+				if !distinct || ruleMatchesAlertRuleID(*peer, id) {
+					return osmv1.RelabelConfig{}, &ConflictError{Message: "cannot drop: another platform rule cannot be distinguished by its ID or alert labels"}
+				}
+			}
+		}
+	}
+	// Foreign configs can stamp this ID onto a peer even when the peer is
+	// label-distinct; the checks above cannot see that.
+	if err := c.checkForeignIDStamps(ctx, inventory, target, id, arcNamespace, arcName); err != nil {
+		return osmv1.RelabelConfig{}, err
+	}
+	return stamp, nil
+}
+
+// checkForeignIDStamps rejects the drop when an AlertRelabelConfig other than
+// the target's own would stamp the target's ID onto a different platform
+// rule's alerts. Such configs survive rule edits: an orphan left by a rule
+// that moved PrometheusRules is never garbage-collected while the rule ID
+// stays live, and GitOps-managed configs are never touched. The drop's Drop
+// action would suppress every alert they stamp. The target's own
+// AlertRelabelConfig is excluded because this drop rewrites its stamps.
+// The relabeled-rule cache cannot reveal the overlap: collectAlerts
+// overwrites each cached rule's ID label with its computed ID.
+//
+// A foreign stamp is evaluated against every state the peer's labels pass
+// through in the merged pipeline, not only the peer's pre-relabel labels:
+// an earlier config (for example the peer's own ID-scoped override) can
+// transform the peer's labels so a later foreign stamp starts matching it.
+// When a config halts the peer (Drop/Keep), the walk stops: the peer's
+// alerts no longer reach the later configs. As a final state, the stamps
+// are also tested against the peer's cached post-relabel labels when the
+// cache entry is verifiably the peer's own, which also covers transforms
+// from configs the walk cannot see. Peers verifiably dropped by the
+// pipeline are skipped entirely: their alerts never reach any config.
+func (c *client) checkForeignIDStamps(ctx context.Context, inventory []monitoringv1.PrometheusRule, target *monitoringv1.Rule, id, arcNamespace, arcName string) error {
+	arcs, err := c.k8sClient.AlertRelabelConfigs().List(ctx, "")
+	if err != nil {
+		return fmt.Errorf("list AlertRelabelConfigs before drop: %w", err)
+	}
+	type foreignStamp struct {
+		cfg *relabel.Config
+		arc string
+	}
+	var stamps []foreignStamp
+	// The merged secret applies the configs of all AlertRelabelConfigs in
+	// one ordered pipeline. Its exact order is not observable here, so the
+	// walk uses a deterministic namespace/name order; testing the stamps at
+	// every step makes the result robust to order permutations.
+	slices.SortFunc(arcs, func(a, b osmv1.AlertRelabelConfig) int {
+		if c := strings.Compare(a.Namespace, b.Namespace); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	var walk []*relabel.Config
+	for i := range arcs {
+		arc := &arcs[i]
+		if arc.Namespace == arcNamespace && arc.Name == arcName {
+			continue
+		}
+		for _, cfg := range arc.Spec.Configs {
+			promCfg, err := k8s.ToPromRelabelConfig(cfg)
+			if err != nil {
+				return fmt.Errorf("invalid relabel config in AlertRelabelConfig %s/%s: %w", arc.Namespace, arc.Name, err)
+			}
+			walk = append(walk, promCfg)
+			if cfg.Action != "Replace" || cfg.TargetLabel != k8s.AlertRuleLabelId || cfg.Replacement != id {
+				continue
+			}
+			stamps = append(stamps, foreignStamp{cfg: promCfg, arc: arc.Namespace + "/" + arc.Name})
+		}
+	}
+	if len(stamps) == 0 {
+		return nil
+	}
+	stampHits := func(lbls labels.Labels) *foreignStamp {
+		for i := range stamps {
+			probe := labels.NewBuilder(lbls)
+			_ = relabel.ProcessBuilder(probe, stamps[i].cfg)
+			if probe.Labels().Get(string(k8s.AlertRuleLabelId)) == id {
+				return &stamps[i]
+			}
+		}
+		return nil
+	}
+	for _, other := range inventory {
+		if !c.k8sClient.Namespace().IsClusterMonitoringNamespace(other.Namespace) {
+			continue
+		}
+		for _, group := range other.Spec.Groups {
+			for i := range group.Rules {
+				peer := &group.Rules[i]
+				if peer == target || peer.Alert == "" {
+					continue
+				}
+				// The cache entry is only usable when it verifiably
+				// describes this peer: entries are keyed by the computed
+				// ID, so a content change misses and a clone's entry names
+				// a different PrometheusRule.
+				cachedPeer, cached := c.k8sClient.RelabeledRules().Get(ctx, alertrule.GetAlertingRuleId(peer))
+				cachedMatches := cached &&
+					cachedPeer.Labels[k8s.PrometheusRuleLabelNamespace] == other.Namespace &&
+					cachedPeer.Labels[k8s.PrometheusRuleLabelName] == other.Name
+				// A verifiably dropped peer's alerts never reach the later
+				// configs: no transform can make it conflict, and its
+				// cached pre-relabel labels describe a state the pipeline
+				// no longer produces.
+				if cachedMatches && k8s.IsDroppedRule(cachedPeer.Labels) {
+					continue
+				}
+				peerLabels := k8s.EffectiveRuleLabels(group.Labels, peer.Labels)
+				peerLabels[managementlabels.AlertNameLabel] = peer.Alert
+				lb := labels.NewBuilder(labels.FromMap(peerLabels))
+				if hit := stampHits(lb.Labels()); hit != nil {
+					return &ConflictError{Message: fmt.Sprintf("cannot drop: AlertRelabelConfig %s stamps this ID onto a different rule", hit.arc)}
+				}
+				halted := false
+				for _, cfg := range walk {
+					keep := relabel.ProcessBuilder(lb, cfg)
+					if hit := stampHits(lb.Labels()); hit != nil {
+						return &ConflictError{Message: fmt.Sprintf("cannot drop: AlertRelabelConfig %s stamps this ID onto a different rule", hit.arc)}
+					}
+					if !keep {
+						halted = true
+						break
+					}
+				}
+				if halted {
+					continue
+				}
+				// The walk approximates the pipeline with a namespace/name
+				// config order; the cached post-relabel labels cover the
+				// state the real order produced (including transforms from
+				// configs this walk cannot see).
+				if cachedMatches {
+					peerPost := filterBusinessLabels(cachedPeer.Labels)
+					peerPost[managementlabels.AlertNameLabel] = peer.Alert
+					if hit := stampHits(labels.FromMap(peerPost)); hit != nil {
+						return &ConflictError{Message: fmt.Sprintf("cannot drop: AlertRelabelConfig %s stamps this ID onto a different rule", hit.arc)}
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// peerHasIDScopedOverrides reports whether any AlertRelabelConfig holds an
+// ID-scoped Replace override for the given alert-rule ID. Such overrides
+// persist across drop/restore (restore only removes the Drop action), so a
+// dropped peer's post-relabel labels cannot be derived from its cache entry.
+func (c *client) peerHasIDScopedOverrides(ctx context.Context, alertRuleId string) (bool, error) {
+	arcs, err := c.k8sClient.AlertRelabelConfigs().List(ctx, "")
+	if err != nil {
+		return false, fmt.Errorf("list AlertRelabelConfigs before drop: %w", err)
+	}
+	quoted := regexp.QuoteMeta(alertRuleId)
+	for i := range arcs {
+		for _, cfg := range arcs[i].Spec.Configs {
+			if cfg.Action != "Replace" {
+				continue
+			}
+			if !slices.ContainsFunc(cfg.SourceLabels, func(l osmv1.LabelName) bool { return string(l) == k8s.AlertRuleLabelId }) {
+				continue
+			}
+			if cfg.Regex == alertRuleId || cfg.Regex == quoted {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// validateStampAgainstPeers rejects a stamp that would also match another
+// platform rule with the same alertname but a different ID. StampEligibleLabels
+// skips values containing ";" or templates, so a stamp can silently widen to a
+// peer whose remaining labels line up; the ARC configs it guards (ID overrides,
+// classification changes) would then apply to the peer's alerts too.
+func (c *client) validateStampAgainstPeers(ctx context.Context, stamp osmv1.RelabelConfig, alertName, alertRuleId string) error {
+	inventory, err := c.k8sClient.PrometheusRules().List()
+	if err != nil {
+		return fmt.Errorf("list platform rules: %w", err)
+	}
+	promStamp, err := k8s.ToPromRelabelConfig(stamp)
+	if err != nil {
+		return fmt.Errorf("invalid stamp config: %w", err)
+	}
+	stampMatches := func(ruleLabels map[string]string) bool {
+		lb := labels.NewBuilder(labels.FromMap(ruleLabels))
+		_ = relabel.ProcessBuilder(lb, promStamp)
+		return lb.Labels().Get(string(k8s.AlertRuleLabelId)) == alertRuleId
+	}
+	for _, other := range inventory {
+		if !c.k8sClient.Namespace().IsClusterMonitoringNamespace(other.Namespace) {
+			continue
+		}
+		for _, group := range other.Spec.Groups {
+			for i := range group.Rules {
+				peer := &group.Rules[i]
+				if peer.Alert != alertName {
+					continue
+				}
+				// Clones share the management ID by design; only rules with
+				// a different ID must stay distinguishable.
+				if alertrule.GetAlertingRuleId(peer) == alertRuleId {
+					continue
+				}
+				peerLabels := k8s.EffectiveRuleLabels(group.Labels, peer.Labels)
+				peerLabels[managementlabels.AlertNameLabel] = peer.Alert
+				if stampMatches(peerLabels) {
+					return &ConflictError{Message: "cannot apply: the ID stamp would also match another platform rule"}
+				}
+				// The peer's own overrides may already have equalized a
+				// distinguishing label on its firing alerts; its cached
+				// post-relabel labels show that when they are identifiable.
+				cachedPeer, cached := c.k8sClient.RelabeledRules().Get(ctx, alertrule.GetAlertingRuleId(peer))
+				if cached &&
+					cachedPeer.Labels[k8s.PrometheusRuleLabelNamespace] == other.Namespace &&
+					cachedPeer.Labels[k8s.PrometheusRuleLabelName] == other.Name {
+					peerPost := filterBusinessLabels(cachedPeer.Labels)
+					peerPost[managementlabels.AlertNameLabel] = peer.Alert
+					if stampMatches(peerPost) {
+						return &ConflictError{Message: "cannot apply: the ID stamp would also match another platform rule"}
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // RestoreAlertRule re-enables a previously dropped alert rule by removing its
@@ -371,7 +691,19 @@ func (c *client) RestoreAlertRule(ctx context.Context, alertRuleId string) error
 			return fmt.Errorf("failed to get AlertRelabelConfig %s/%s: %w", arcNamespace, arcName, err)
 		}
 		if !arcExists || existingArc == nil {
-			return nil
+			// The rule may live in a different PrometheusRule than when the
+			// ARC was written (the canonical ARC name embeds the current PR
+			// name). Fall back to scanning ARCs by annotation so orphaned
+			// configs are still restored instead of silently reporting
+			// success.
+			var findErr error
+			arcNamespace, existingArc, arcName, findErr = c.findARCByAlertRuleID(ctx, alertRuleId)
+			if findErr != nil {
+				return findErr
+			}
+			if existingArc == nil {
+				return nil
+			}
 		}
 
 		var pr *monitoringv1.PrometheusRule
@@ -396,9 +728,10 @@ func (c *client) RestoreAlertRule(ctx context.Context, alertRuleId string) error
 			return err
 		}
 	} else {
-		// Dropped rules may not appear in the relabeled rules cache because
-		// the Drop action suppresses them from Prometheus results. Fall back
-		// to scanning ARCs by annotation to locate the one to restore.
+		// Dropped rules are retained in the relabeled rules cache, but the
+		// cache syncs periodically, so a recently dropped rule may not be in
+		// it yet. Fall back to scanning ARCs by annotation to locate the one
+		// to restore.
 		var findErr error
 		arcNamespace, existingArc, arcName, findErr = c.findARCByAlertRuleID(ctx, alertRuleId)
 		if findErr != nil {
