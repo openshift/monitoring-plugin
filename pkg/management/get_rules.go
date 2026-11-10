@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,8 +30,21 @@ func (c *client) EnrichRules(ctx context.Context, req k8s.GetRulesRequest) ([]k8
 		return nil, nil, fmt.Errorf("failed to get prometheus rules: %w", err)
 	}
 
-	configs := c.k8sClient.RelabeledRules().Config()
-	relabeledByAlert := indexRelabeledRules(c.k8sClient.RelabeledRules().List(ctx))
+	cachedRules, configs := c.k8sClient.RelabeledRules().Snapshot(ctx)
+	relabeledByAlert := indexRelabeledRules(cachedRules)
+	// Namespace enforcement can make different user rules look identical.
+	// A unique cached candidate isn't enough if two served rules claim it.
+	userMatches := make(map[*k8s.AlertingRule]*monitoringv1.Rule)
+	userClaims := make(map[*monitoringv1.Rule]int)
+	for _, group := range groups {
+		for _, entry := range group.Rules {
+			if rule, ok := entry.(*k8s.AlertingRule); ok && rule.Labels[k8s.AlertSourceLabel] == k8s.AlertSourceUser {
+				match := findRelabeledMatch(rule, group.File, relabeledByAlert[rule.Name])
+				userMatches[rule] = match
+				userClaims[match]++
+			}
+		}
+	}
 	labelFilters := k8s.LabelsWithoutNamespace(req.Labels)
 	applyFilters := req.State != "" || len(labelFilters) > 0
 
@@ -45,32 +60,46 @@ func (c *client) EnrichRules(ctx context.Context, req k8s.GetRulesRequest) ([]k8
 
 		for _, entry := range group.Rules {
 			var rule *k8s.AlertingRule
-			var ruleLabels map[string]string
 			switch typed := entry.(type) {
 			case *k8s.AlertingRule:
 				// make a shallow copy to avoid modifying response in place
 				copy := *typed
 				rule = &copy
-				applyRelabeledRuleLabels(rule, relabeledByAlert)
-				ruleLabels = rule.Labels
+				if _, exists := rule.Labels[k8s.AlertRuleDroppedLabel]; exists {
+					rule.Labels = maps.Clone(rule.Labels)
+					delete(rule.Labels, k8s.AlertRuleDroppedLabel)
+				}
+				rule.AlertingRuleEnabled = alertingRuleEnabled(rule, configs)
+				match, user := userMatches[typed]
+				if !user {
+					match = findRelabeledMatch(rule, group.File, relabeledByAlert[rule.Name])
+				} else if userClaims[match] != 1 {
+					match = nil
+				}
+				applyRelabeledRuleLabels(rule, match)
 			case *k8s.RecordingRule:
 				if applyFilters {
 					continue
 				}
-				ruleLabels = typed.Labels
+				// Recording rules carrying a management ID deduplicate the
+				// same as alerting rules: the ID identifies one managed rule.
+				if ruleID := typed.Labels[k8s.AlertRuleLabelId]; ruleID != "" {
+					if _, seen := seenIDs[ruleID]; seen {
+						continue
+					}
+					seenIDs[ruleID] = struct{}{}
+				}
+				filteredRules = append(filteredRules, entry)
+				continue
 			default:
 				return nil, nil, fmt.Errorf("unsupported rule type %T", entry)
 			}
 
-			if ruleID := ruleLabels[k8s.AlertRuleLabelId]; ruleID != "" {
+			if ruleID := rule.Labels[k8s.AlertRuleLabelId]; ruleID != "" {
 				if _, seen := seenIDs[ruleID]; seen {
 					continue
 				}
 				seenIDs[ruleID] = struct{}{}
-			}
-			if rule == nil {
-				filteredRules = append(filteredRules, entry)
-				continue
 			}
 
 			if len(rule.Alerts) == 0 {
@@ -133,8 +162,21 @@ func (c *client) EnrichRules(ctx context.Context, req k8s.GetRulesRequest) ([]k8
 	return filteredGroups, warnings, nil
 }
 
-func indexRelabeledRules(rules []monitoringv1.Rule) map[string][]monitoringv1.Rule {
-	byAlert := make(map[string][]monitoringv1.Rule, len(rules))
+// alertingRuleEnabled reports whether platform relabeling retains the rule.
+// A false result means alert suppression, not disabled Prometheus evaluation.
+// User-workload rules are unaffected by platform relabeling.
+func alertingRuleEnabled(rule *k8s.AlertingRule, configs []*relabel.Config) bool {
+	if rule.Labels[k8s.AlertSourceLabel] == k8s.AlertSourceUser {
+		return true
+	}
+	lb := labels.NewBuilder(labels.FromMap(rule.Labels))
+	lb.Del(k8s.AlertSourceLabel)
+	lb.Set(managementlabels.AlertNameLabel, rule.Name)
+	return relabel.ProcessBuilder(lb, configs...)
+}
+
+func indexRelabeledRules(rules []k8s.CachedRule) map[string][]k8s.CachedRule {
+	byAlert := make(map[string][]k8s.CachedRule, len(rules))
 	for _, rule := range rules {
 		alertName := rule.Alert
 		if alertName == "" && rule.Labels != nil {
@@ -161,19 +203,18 @@ func relabeledAlertName(rule *monitoringv1.Rule) string {
 	return ""
 }
 
-func applyRelabeledRuleLabels(rule *k8s.AlertingRule, relabeledByAlert map[string][]monitoringv1.Rule) {
-	if rule == nil || rule.Name == "" {
-		return
-	}
-
+func applyRelabeledRuleLabels(rule *k8s.AlertingRule, match *monitoringv1.Rule) {
 	// Preserve plugin meta labels added during API fetch.
 	source := ""
 	if rule.Labels != nil {
 		source = rule.Labels[k8s.AlertSourceLabel]
 	}
 
-	match := findRelabeledMatch(rule, relabeledByAlert[rule.Name])
 	if match == nil || match.Labels == nil {
+		if _, exists := rule.Labels[k8s.AlertRuleLabelId]; exists {
+			rule.Labels = maps.Clone(rule.Labels)
+			delete(rule.Labels, k8s.AlertRuleLabelId)
+		}
 		return
 	}
 
@@ -181,61 +222,103 @@ func applyRelabeledRuleLabels(rule *k8s.AlertingRule, relabeledByAlert map[strin
 	// remove/rename labels (e.g. LabelDrop/LabelKeep/LabelMap) are faithfully reflected.
 	labelsOut := make(map[string]string, len(match.Labels)+1)
 	for k, v := range match.Labels {
-		labelsOut[k] = v
+		if k != k8s.AlertRuleDroppedLabel {
+			labelsOut[k] = v
+		}
 	}
 	if source != "" {
 		labelsOut[k8s.AlertSourceLabel] = source
 	}
+	if source == k8s.AlertSourceUser {
+		labelsOut[userNamespaceLabel] = rule.Labels[userNamespaceLabel]
+	}
 	rule.Labels = labelsOut
 }
 
-func findRelabeledMatch(rule *k8s.AlertingRule, candidates []monitoringv1.Rule) *monitoringv1.Rule {
-	// A unique alertname cannot be ambiguous; skip PromQL/label matching.
-	if len(candidates) == 1 {
-		return &candidates[0]
+// findRelabeledMatch returns the cached rule that corresponds to the served
+// rule, or nil when no original spec uniquely matches. file is the served
+// group's rule-file path; candidates collected from other PrometheusRules
+// are rejected so a stale served CR cannot borrow a replacement CR's ID.
+func findRelabeledMatch(rule *k8s.AlertingRule, file string, candidates []k8s.CachedRule) *monitoringv1.Rule {
+	var match *monitoringv1.Rule
+	served := filterBusinessLabels(rule.Labels)
+	user := rule.Labels[k8s.AlertSourceLabel] == k8s.AlertSourceUser
+	if user {
+		delete(served, userNamespaceLabel)
 	}
-
-	// Strict match first (preserves correctness when multiple rules share alertname).
 	for i := range candidates {
 		candidate := &candidates[i]
-		if promRuleMatchesRelabeled(rule, candidate) {
-			return candidate
+		if user != candidate.UserWorkload || !promRuleMatchesSpec(rule, &candidate.Rule) {
+			continue
 		}
+		if user && len(candidate.PrometheusRuleFiles) > 1 {
+			// A user-rule update edits a single PrometheusRule, so it cannot
+			// cover a rule whose content lives in several CRs. The cache
+			// entry records the owner CR's identity only; serving any one
+			// copy with it would send rule edits to the wrong CR.
+			continue
+		}
+		if !ruleFileMatches(file, candidate.PrometheusRuleFiles) {
+			continue
+		}
+		original := filterBusinessLabels(candidate.OriginalLabels)
+		if user {
+			// promRuleMatchesSpec checks the enforced namespace against the CR.
+			delete(original, userNamespaceLabel)
+			// Thanos serves user rules with the rule source's external
+			// labels added on top of the labels the CR defines, so only the
+			// cached original labels are required to be present; labels
+			// added at serve time are ignored. Platform rules are served by
+			// the platform Prometheus, which does not add external labels,
+			// and keep the exact comparison.
+			if !labelsPresent(served, original) {
+				continue
+			}
+		} else if !maps.Equal(served, original) {
+			continue
+		}
+		if match != nil {
+			return nil
+		}
+		match = &candidate.Rule
 	}
-
-	// If relabeling modified rule labels (e.g. severity), strict label matching may fail.
-	// Retry on a best-effort basis using (alertname, expr, for) only. If this is ambiguous,
-	// do not guess.
-	var relaxed *monitoringv1.Rule
-	for i := range candidates {
-		candidate := &candidates[i]
-		if rule == nil || candidate == nil {
-			continue
-		}
-		candidateName := relabeledAlertName(candidate)
-		if rule.Name == "" || candidateName == "" || rule.Name != candidateName {
-			continue
-		}
-		if canonicalizePromQL(rule.Query) != canonicalizePromQL(candidate.Expr.String()) {
-			continue
-		}
-		if !durationMatches(rule.Duration, candidate.For) {
-			continue
-		}
-		if relaxed != nil {
-			// ambiguous
-			relaxed = nil
-			break
-		}
-		relaxed = candidate
-	}
-	if relaxed != nil {
-		return relaxed
-	}
-	return nil
+	return match
 }
 
-func promRuleMatchesRelabeled(rule *k8s.AlertingRule, candidate *monitoringv1.Rule) bool {
+// userNamespaceLabel is the label the user workload Prometheus enforces on
+// every rule, set to the rule's namespace.
+const userNamespaceLabel = "namespace"
+
+// ruleFileMatches reports whether a served rule group's file belongs to one
+// of the PrometheusRules the cached candidate was collected from. The
+// prometheus-operator names rule files "<namespace>-<name>-<uid>.yaml", and
+// the same rule content defined in several CRs computes to one candidate
+// recording every file. A file matching none of them means the served rule
+// comes from a stale or replaced CR and must not borrow the candidate's
+// management ID. An empty served file cannot be verified and is allowed;
+// a candidate without recorded provenance never matches.
+func ruleFileMatches(servedFile string, candidateFiles []string) bool {
+	if servedFile == "" {
+		return true
+	}
+	return slices.Contains(candidateFiles, path.Base(servedFile))
+}
+
+// labelsPresent reports whether every label in want is present in have with
+// the same value. Labels present only in have are ignored; findRelabeledMatch
+// uses it for user rules, which the Thanos querier serves with the rule
+// source's external labels added on top of the labels the CR defines.
+func labelsPresent(have, want map[string]string) bool {
+	for k, v := range want {
+		if have[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// promRuleMatchesSpec compares alertname, expression and duration.
+func promRuleMatchesSpec(rule *k8s.AlertingRule, candidate *monitoringv1.Rule) bool {
 	if rule == nil || candidate == nil {
 		return false
 	}
@@ -243,55 +326,87 @@ func promRuleMatchesRelabeled(rule *k8s.AlertingRule, candidate *monitoringv1.Ru
 	if rule.Name == "" || candidateName == "" || rule.Name != candidateName {
 		return false
 	}
-	if canonicalizePromQL(rule.Query) != canonicalizePromQL(candidate.Expr.String()) {
+	var enforcedNamespace string
+	if rule.Labels[k8s.AlertSourceLabel] == k8s.AlertSourceUser {
+		enforcedNamespace = rule.Labels[userNamespaceLabel]
+		if enforcedNamespace == "" || enforcedNamespace != candidate.Labels[k8s.PrometheusRuleLabelNamespace] {
+			return false
+		}
+	}
+	if canonicalizeExpr(rule.Query, "") != canonicalizeExpr(candidate.Expr.String(), enforcedNamespace) {
 		return false
 	}
-	if !durationMatches(rule.Duration, candidate.For) {
-		return false
-	}
-	if !maps.Equal(filterBusinessLabels(rule.Labels), filterBusinessLabels(candidate.Labels)) {
-		return false
-	}
-	return true
+	return durationMatches(rule.Duration, candidate.For)
 }
 
-func canonicalizePromQL(in string) string {
+func canonicalizeExpr(in, enforcedNamespace string) string {
 	s := strings.TrimSpace(in)
 	if s == "" {
 		return ""
 	}
 	expr, err := parser.NewParser(parser.Options{}).ParseExpr(s)
 	if err == nil && expr != nil {
-		parser.Inspect(expr, func(node parser.Node, _ []parser.Node) error {
-			switch n := node.(type) {
-			case *parser.VectorSelector:
-				sort.Slice(n.LabelMatchers, func(i, j int) bool {
-					mi, mj := n.LabelMatchers[i], n.LabelMatchers[j]
-					if mi == nil || mj == nil {
-						return mi != nil
-					}
-					if mi.Name != mj.Name {
-						return mi.Name < mj.Name
-					}
-					if mi.Type != mj.Type {
-						return mi.Type < mj.Type
-					}
-					return mi.Value < mj.Value
-				})
-			case *parser.AggregateExpr:
-				sort.Strings(n.Grouping)
-			case *parser.BinaryExpr:
-				if n.VectorMatching != nil {
-					sort.Strings(n.VectorMatching.MatchingLabels)
-					sort.Strings(n.VectorMatching.Include)
-				}
-			}
-			return nil
-		})
-
+		canonicalizeNode(expr, enforcedNamespace)
 		return expr.String()
 	}
 	return normalizeSpaceOutsideQuotes(s)
+}
+
+// canonicalizeNode normalizes a parsed expression the same way the operator's
+// namespace enforcer rewrites stored rules. The traversal mirrors
+// prom-label-proxy's PromQLEnforcer, which deliberately never descends into
+// aggregate parameters (topk/bottomk/quantile/limitk/...): the operator leaves
+// selectors there untouched, so injecting the namespace matcher into them would
+// stop the canonical form from matching the stored expression.
+func canonicalizeNode(node parser.Node, enforcedNamespace string) {
+	switch n := node.(type) {
+	case parser.Expressions:
+		for _, e := range n {
+			canonicalizeNode(e, enforcedNamespace)
+		}
+	case *parser.AggregateExpr:
+		sort.Strings(n.Grouping)
+		// n.Param is skipped on purpose, mirroring the enforcer.
+		canonicalizeNode(n.Expr, enforcedNamespace)
+	case *parser.BinaryExpr:
+		if n.VectorMatching != nil {
+			sort.Strings(n.VectorMatching.MatchingLabels)
+			sort.Strings(n.VectorMatching.Include)
+		}
+		canonicalizeNode(n.LHS, enforcedNamespace)
+		canonicalizeNode(n.RHS, enforcedNamespace)
+	case *parser.Call:
+		for _, arg := range n.Args {
+			canonicalizeNode(arg, enforcedNamespace)
+		}
+	case *parser.SubqueryExpr:
+		canonicalizeNode(n.Expr, enforcedNamespace)
+	case *parser.ParenExpr:
+		canonicalizeNode(n.Expr, enforcedNamespace)
+	case *parser.UnaryExpr:
+		canonicalizeNode(n.Expr, enforcedNamespace)
+	case *parser.MatrixSelector:
+		canonicalizeNode(n.VectorSelector, enforcedNamespace)
+	case *parser.VectorSelector:
+		if enforcedNamespace != "" {
+			// The operator replaces every authored namespace matcher with equality.
+			n.LabelMatchers = slices.DeleteFunc(n.LabelMatchers, func(m *labels.Matcher) bool { return m.Name == userNamespaceLabel })
+			n.LabelMatchers = append(n.LabelMatchers, labels.MustNewMatcher(labels.MatchEqual, userNamespaceLabel, enforcedNamespace))
+		}
+		sort.Slice(n.LabelMatchers, func(i, j int) bool {
+			mi, mj := n.LabelMatchers[i], n.LabelMatchers[j]
+			if mi == nil || mj == nil {
+				return mi != nil
+			}
+			if mi.Name != mj.Name {
+				return mi.Name < mj.Name
+			}
+			if mi.Type != mj.Type {
+				return mi.Type < mj.Type
+			}
+			return mi.Value < mj.Value
+		})
+	}
 }
 
 func normalizeSpaceOutsideQuotes(in string) string {
