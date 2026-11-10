@@ -11,7 +11,6 @@ import (
 	"github.com/prometheus/prometheus/model/relabel"
 	"k8s.io/apimachinery/pkg/types"
 
-	alertrule "github.com/openshift/monitoring-plugin/pkg/alert_rule"
 	"github.com/openshift/monitoring-plugin/pkg/alertcomponent"
 	"github.com/openshift/monitoring-plugin/pkg/classification"
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
@@ -110,7 +109,10 @@ func (c *client) setRuleIDAndSourceIfMissing(ctx context.Context, alert *k8s.Pro
 			if !ruleMatchesAlert(existing.Labels, alert.Labels) {
 				continue
 			}
-			rid := alertrule.GetAlertingRuleId(&existing)
+			// Read the cached id instead of recomputing it: cached rules
+			// merge group labels into their labels, and the id hash covers
+			// only the rule's own labels.
+			rid := existing.Labels[k8s.AlertRuleLabelId]
 			alert.Labels[k8s.AlertRuleLabelId] = rid
 			if alert.Labels[k8s.AlertSourceLabel] == "" {
 				if src := c.deriveAlertSource(existing.Labels); src != "" {
