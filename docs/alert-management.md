@@ -45,6 +45,51 @@ The plugin intentionally reads from only the in-cluster Alertmanager endpoints. 
 
 ## Managing alert rules via the Management API
 
+`GET /api/v1/alerting/rules` includes `alertingRuleEnabled` on every alerting
+rule. It is `false` when the current platform alert relabel configuration drops
+the rule's labels (including `alertname`), and `true` otherwise.
+`alertingRuleEnabled: false` means alerts are suppressed by platform alert
+relabeling. Prometheus continues evaluating the rule; this flag does not disable
+rule evaluation. This status is independent of whether the rule has active alerts.
+The status reflects the rule's own labels: each alert is filtered by its own
+labels, including labels derived from the expression such as `instance` or
+`pod`. An alert whose labels satisfy a keep configuration can therefore still
+be returned for a rule whose `alertingRuleEnabled` is `false`.
+Dropped rules remain in unfiltered responses, so clients can identify them for
+restore. An alerting rule includes `openshift_io_alert_rule_id` only when
+the cache confirms its identity using the labels before relabeling. Rule
+labels override inherited group labels. Platform and user rules are matched
+separately. If namespace enforcement makes user rules indistinguishable,
+they remain visible without a management ID. If no unique match is available,
+the rule remains listed without an ID. Existing alert-state and alert-label
+filters still apply.
+User workload rules always report `true` because platform relabeling does not
+apply to them. Their `labels.namespace` is the namespace served by Prometheus,
+even if the original rule specifies a different label value. Recording rules
+do not include `alertingRuleEnabled`.
+
+A platform drop, and platform label/classification updates, use the rule's
+effective labels, including group defaults. If the plugin cannot distinguish
+the target from another same-name platform rule through the replayed relabel
+steps, the request returns
+`409 Conflict` without changing the relabel configuration. This conflict
+follows from the rules' labels, not from concurrency: retrying the same
+request keeps returning `409` until the rules are made distinguishable.
+
+When inherited group labels change, stamp reconciliation preserves the stored
+stamp and logs a warning if preceding relabel configurations prevent the rebuilt
+stamp from matching the target.
+
+Restore only changes drops scoped to `openshift_io_alert_rule_id` in
+plugin-owned AlertRelabelConfigs. A matching drop in a foreign configuration
+returns `409 Conflict` without modifying any configuration; remove it manually.
+GitOps-managed configurations must still be changed in Git.
+Restore revalidates matching configurations against the live API. Concurrent
+changes cause a conflict rather than overwriting or deleting a changed object.
+
+Identical rule copies share an ID. Their canonical write target and metadata
+come from the first origin ordered by namespace, PrometheusRule name, and group.
+
 | Operation                                     | Single                                   | Bulk                            |
 | --------------------------------------------- | ---------------------------------------- | ------------------------------- |
 | Create                                        | `POST /api/v1/alerting/rules`            | n/a                             |

@@ -103,14 +103,16 @@ func (arcm *alertRelabelConfigManager) Update(ctx context.Context, arc osmv1.Ale
 	return nil
 }
 
-func (arcm *alertRelabelConfigManager) Delete(ctx context.Context, namespace string, name string) error {
+func (arcm *alertRelabelConfigManager) Delete(ctx context.Context, arc osmv1.AlertRelabelConfig) error {
 	cs, err := arcm.clientsetForCtx(ctx)
 	if err != nil {
 		return err
 	}
-	err = cs.MonitoringV1().AlertRelabelConfigs(namespace).Delete(ctx, name, metav1.DeleteOptions{})
+	err = cs.MonitoringV1().AlertRelabelConfigs(arc.Namespace).Delete(ctx, arc.Name, metav1.DeleteOptions{
+		Preconditions: &metav1.Preconditions{UID: &arc.UID, ResourceVersion: &arc.ResourceVersion},
+	})
 	if err != nil {
-		return fmt.Errorf("failed to delete AlertRelabelConfig %s/%s: %w", namespace, name, err)
+		return fmt.Errorf("failed to delete AlertRelabelConfig %s/%s: %w", arc.Namespace, arc.Name, err)
 	}
 
 	return nil

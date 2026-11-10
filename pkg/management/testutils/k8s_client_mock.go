@@ -269,7 +269,7 @@ type MockAlertRelabelConfigInterface struct {
 	GetFunc    func(ctx context.Context, namespace string, name string) (*osmv1.AlertRelabelConfig, bool, error)
 	CreateFunc func(ctx context.Context, arc osmv1.AlertRelabelConfig) (*osmv1.AlertRelabelConfig, error)
 	UpdateFunc func(ctx context.Context, arc osmv1.AlertRelabelConfig) error
-	DeleteFunc func(ctx context.Context, namespace string, name string) error
+	DeleteFunc func(ctx context.Context, arc osmv1.AlertRelabelConfig) error
 
 	// Storage for test data
 	AlertRelabelConfigs map[string]*osmv1.AlertRelabelConfig
@@ -341,12 +341,12 @@ func (m *MockAlertRelabelConfigInterface) Update(ctx context.Context, arc osmv1.
 }
 
 // Delete mocks the Delete method
-func (m *MockAlertRelabelConfigInterface) Delete(ctx context.Context, namespace string, name string) error {
+func (m *MockAlertRelabelConfigInterface) Delete(ctx context.Context, arc osmv1.AlertRelabelConfig) error {
 	if m.DeleteFunc != nil {
-		return m.DeleteFunc(ctx, namespace, name)
+		return m.DeleteFunc(ctx, arc)
 	}
 
-	key := namespace + "/" + name
+	key := arc.Namespace + "/" + arc.Name
 	if m.AlertRelabelConfigs != nil {
 		delete(m.AlertRelabelConfigs, key)
 	}
@@ -445,9 +445,17 @@ func (m *MockAlertingRuleInterface) Delete(ctx context.Context, name string) err
 
 // MockRelabeledRulesInterface is a mock implementation of k8s.RelabeledRulesInterface
 type MockRelabeledRulesInterface struct {
-	ListFunc   func(ctx context.Context) []monitoringv1.Rule
-	GetFunc    func(ctx context.Context, id string) (monitoringv1.Rule, bool)
-	ConfigFunc func() []*relabel.Config
+	ListFunc                func(ctx context.Context) []monitoringv1.Rule
+	SnapshotFunc            func(ctx context.Context) ([]k8s.CachedRule, []*relabel.Config)
+	SnapshotRules           []monitoringv1.Rule
+	UserWorkloadByID        map[string]bool
+	OriginalLabelsByID      map[string]map[string]string
+	PrometheusRuleFilesByID map[string][]string
+	OriginsByID             map[string][]k8s.RuleOrigin
+	AmbiguousByID           map[string]bool
+	GetFunc                 func(ctx context.Context, id string) (monitoringv1.Rule, bool)
+	GetEntryFunc            func(ctx context.Context, id string) (k8s.CachedRule, bool)
+	ConfigFunc              func() []*relabel.Config
 }
 
 func (m *MockRelabeledRulesInterface) List(ctx context.Context) []monitoringv1.Rule {
@@ -457,11 +465,57 @@ func (m *MockRelabeledRulesInterface) List(ctx context.Context) []monitoringv1.R
 	return []monitoringv1.Rule{}
 }
 
+func (m *MockRelabeledRulesInterface) Snapshot(ctx context.Context) ([]k8s.CachedRule, []*relabel.Config) {
+	if m.SnapshotFunc != nil {
+		return m.SnapshotFunc(ctx)
+	}
+	rules := m.SnapshotRules
+	if rules == nil {
+		rules = m.List(ctx)
+	}
+	var entries []k8s.CachedRule
+	for _, rule := range rules {
+		id := rule.Labels[k8s.AlertRuleLabelId]
+		original, ok := m.OriginalLabelsByID[id]
+		if !ok {
+			original = rule.Labels
+		}
+		entries = append(entries, k8s.CachedRule{
+			Rule:                rule,
+			OriginalLabels:      original,
+			UserWorkload:        m.UserWorkloadByID[id],
+			Origins:             m.OriginsByID[id],
+			AmbiguousClone:      m.AmbiguousByID[id],
+			PrometheusRuleFiles: m.PrometheusRuleFilesByID[id],
+		})
+	}
+	return entries, m.Config()
+}
+
 func (m *MockRelabeledRulesInterface) Get(ctx context.Context, id string) (monitoringv1.Rule, bool) {
 	if m.GetFunc != nil {
 		return m.GetFunc(ctx, id)
 	}
 	return monitoringv1.Rule{}, false
+}
+
+func (m *MockRelabeledRulesInterface) GetEntry(ctx context.Context, id string) (k8s.CachedRule, bool) {
+	if m.GetEntryFunc != nil {
+		return m.GetEntryFunc(ctx, id)
+	}
+	if m.GetFunc != nil {
+		if rule, found := m.GetFunc(ctx, id); found {
+			return k8s.CachedRule{
+				Rule:                rule,
+				OriginalLabels:      m.OriginalLabelsByID[id],
+				UserWorkload:        m.UserWorkloadByID[id],
+				Origins:             m.OriginsByID[id],
+				AmbiguousClone:      m.AmbiguousByID[id],
+				PrometheusRuleFiles: m.PrometheusRuleFilesByID[id],
+			}, true
+		}
+	}
+	return k8s.CachedRule{}, false
 }
 
 func (m *MockRelabeledRulesInterface) Config() []*relabel.Config {

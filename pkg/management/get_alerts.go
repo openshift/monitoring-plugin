@@ -11,7 +11,6 @@ import (
 	"github.com/prometheus/prometheus/model/relabel"
 	"k8s.io/apimachinery/pkg/types"
 
-	alertrule "github.com/openshift/monitoring-plugin/pkg/alert_rule"
 	"github.com/openshift/monitoring-plugin/pkg/alertcomponent"
 	"github.com/openshift/monitoring-plugin/pkg/classification"
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
@@ -29,8 +28,21 @@ func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]
 		return nil, nil, fmt.Errorf("failed to get prometheus alerts: %w", err)
 	}
 
-	configs := c.k8sClient.RelabeledRules().Config()
-	rules := c.k8sClient.RelabeledRules().List(ctx)
+	// One snapshot pairs the relabel configs with the rules of the same sync;
+	// separate reads could apply configs from one cache generation to rules
+	// of another.
+	cachedRules, configs := c.k8sClient.RelabeledRules().Snapshot(ctx)
+	rules := make([]monitoringv1.Rule, 0, len(cachedRules))
+	cachedByID := make(map[string]monitoringv1.Rule, len(cachedRules))
+	for _, cached := range cachedRules {
+		if rid := cached.Labels[k8s.AlertRuleLabelId]; rid != "" {
+			cachedByID[rid] = cached.Rule
+		}
+		if k8s.IsDroppedRule(cached.Labels) {
+			continue
+		}
+		rules = append(rules, cached.Rule)
+	}
 
 	result := make([]k8s.PrometheusAlert, 0, len(alerts))
 	for _, alert := range alerts {
@@ -46,7 +58,7 @@ func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]
 		}
 
 		// Add calculated rule ID and source when not present (labels enrichment)
-		c.setRuleIDAndSourceIfMissing(ctx, &alert, rules)
+		c.setRuleIDAndSourceIfMissing(&alert, rules, cachedByID)
 
 		// correlate alert -> base alert rule via subset matching against relabeled rules
 		alertRuleId := alert.Labels[k8s.AlertRuleLabelId]
@@ -58,7 +70,7 @@ func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]
 			alertRuleId = corrId
 		}
 		if bestRule == nil && alertRuleId != "" {
-			if rule, ok := c.k8sClient.RelabeledRules().Get(ctx, alertRuleId); ok {
+			if rule, ok := cachedByID[alertRuleId]; ok {
 				bestRule = &rule
 			}
 		}
@@ -101,7 +113,7 @@ func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]
 	return result, warnings, nil
 }
 
-func (c *client) setRuleIDAndSourceIfMissing(ctx context.Context, alert *k8s.PrometheusAlert, rules []monitoringv1.Rule) {
+func (c *client) setRuleIDAndSourceIfMissing(alert *k8s.PrometheusAlert, rules []monitoringv1.Rule, cachedByID map[string]monitoringv1.Rule) {
 	if alert.Labels[k8s.AlertRuleLabelId] == "" {
 		for _, existing := range rules {
 			if existing.Alert != alert.Labels[managementlabels.AlertNameLabel] {
@@ -110,7 +122,10 @@ func (c *client) setRuleIDAndSourceIfMissing(ctx context.Context, alert *k8s.Pro
 			if !ruleMatchesAlert(existing.Labels, alert.Labels) {
 				continue
 			}
-			rid := alertrule.GetAlertingRuleId(&existing)
+			// Read the cached id instead of recomputing it: cached rules
+			// merge group labels into their labels, and the id hash covers
+			// only the rule's own labels.
+			rid := existing.Labels[k8s.AlertRuleLabelId]
 			alert.Labels[k8s.AlertRuleLabelId] = rid
 			if alert.Labels[k8s.AlertSourceLabel] == "" {
 				if src := c.deriveAlertSource(existing.Labels); src != "" {
@@ -124,7 +139,7 @@ func (c *client) setRuleIDAndSourceIfMissing(ctx context.Context, alert *k8s.Pro
 		return
 	}
 	if rid := alert.Labels[k8s.AlertRuleLabelId]; rid != "" {
-		if existing, ok := c.k8sClient.RelabeledRules().Get(ctx, rid); ok {
+		if existing, ok := cachedByID[rid]; ok {
 			if src := c.deriveAlertSource(existing.Labels); src != "" {
 				alert.Labels[k8s.AlertSourceLabel] = src
 			}

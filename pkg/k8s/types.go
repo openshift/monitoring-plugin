@@ -85,8 +85,8 @@ type AlertRelabelConfigInterface interface {
 	// Update updates an existing AlertRelabelConfig
 	Update(ctx context.Context, arc osmv1.AlertRelabelConfig) error
 
-	// Delete deletes an AlertRelabelConfig by namespace and name
-	Delete(ctx context.Context, namespace string, name string) error
+	// Delete deletes only the supplied UID and resource version of an AlertRelabelConfig.
+	Delete(ctx context.Context, arc osmv1.AlertRelabelConfig) error
 }
 
 // AlertingRuleInterface defines operations for managing AlertingRules
@@ -108,13 +108,59 @@ type AlertingRuleInterface interface {
 	Delete(ctx context.Context, name string) error
 }
 
+// CachedRule pairs the relabeled rule with its effective group and rule labels
+// before relabeling, so lossy relabel actions cannot erase its identity.
+type CachedRule struct {
+	monitoringv1.Rule
+	OriginalLabels map[string]string
+	UserWorkload   bool
+	// Origins records every PrometheusRule copy that computes to this entry,
+	// ordered by namespace, name and group. The embedded Rule, OriginalLabels
+	// and UserWorkload describe the first origin; each origin carries its own
+	// effective (group-merged) labels and the CR and group it was collected from.
+	Origins []RuleOrigin
+	// AmbiguousClone marks entries whose same-ID copies carry different
+	// effective (group-merged) labels. The content-based ID excludes group
+	// defaults, so such copies share an ID while no longer being
+	// interchangeable. The rules APIs therefore treat the entry as unmanaged
+	// rather than attaching the writable ID.
+	AmbiguousClone bool
+	// PrometheusRuleFiles are the rule-file names the prometheus-operator
+	// generates for the PrometheusRules this rule was collected from
+	// ("<namespace>-<name>-<uid>.yaml" each). Prometheus reports them as the
+	// served groups' files, tying cached rules to their source CRs. The same
+	// rule content defined in several PrometheusRules computes to one entry
+	// that records every file.
+	PrometheusRuleFiles []string
+}
+
+// RuleOrigin records one PrometheusRule copy that computes to a cached rule
+// entry: the CR it was collected from, the group it was defined in, and the
+// effective (group-merged) labels that copy carries.
+type RuleOrigin struct {
+	PrometheusRuleNamespace string
+	PrometheusRuleName      string
+	GroupName               string
+	EffectiveLabels         map[string]string
+}
+
 // RelabeledRulesInterface defines operations for managing relabeled rules
 type RelabeledRulesInterface interface {
-	// List retrieves the relabeled rules for a given PrometheusRule
+	// List retrieves the relabeled rules retained by the alert relabel
+	// configs; dropped rules are excluded.
 	List(ctx context.Context) []monitoringv1.Rule
+
+	// Snapshot returns all rules (including dropped rules) and the configs
+	// used to build them in the same sync.
+	Snapshot(ctx context.Context) ([]CachedRule, []*relabel.Config)
 
 	// Get retrieves the relabeled rule for a given id
 	Get(ctx context.Context, id string) (monitoringv1.Rule, bool)
+
+	// GetEntry retrieves the cached rule entry for a given id, including
+	// its per-origin provenance. The rules API uses it to refuse writes to
+	// entries whose same-ID copies are not interchangeable.
+	GetEntry(ctx context.Context, id string) (CachedRule, bool)
 
 	// Config returns the list of alert relabel configs
 	Config() []*relabel.Config

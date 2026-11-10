@@ -16,10 +16,11 @@ import (
 // validates severity, rejects duplicate rule definitions, and returns the
 // recomputed rule ID.
 func (c *client) UpdateUserDefinedAlertRule(ctx context.Context, alertRuleId string, alertRule monitoringv1.Rule) (string, error) {
-	rule, found := c.k8sClient.RelabeledRules().Get(ctx, alertRuleId)
-	if !found {
-		return "", &NotFoundError{Resource: "AlertRule", Id: alertRuleId}
+	entry, err := c.writableRelabeledRule(ctx, alertRuleId)
+	if err != nil {
+		return "", err
 	}
+	rule := entry.Rule
 
 	namespace := rule.Labels[k8s.PrometheusRuleLabelNamespace]
 	name := rule.Labels[k8s.PrometheusRuleLabelName]

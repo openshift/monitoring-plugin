@@ -160,6 +160,7 @@ export const getMockRulesResponse = (): GetRulesResponse => {
           lastEvaluation: new Date(mockTime).toISOString(),
           rules: group.rules.map((rule) => ({
             ...rule,
+            alertingRuleEnabled: true,
             type: 'alerting',
             state: 'state' in rule ? rule.state : (rule.alerts[0]?.state ?? 'inactive'),
             keepFiringFor: 0,
