@@ -108,10 +108,28 @@ type AlertingRuleInterface interface {
 	Delete(ctx context.Context, name string) error
 }
 
+// CachedRule pairs the relabeled rule with its effective group and rule labels
+// before relabeling, so lossy relabel actions cannot erase its identity.
+type CachedRule struct {
+	monitoringv1.Rule
+	OriginalLabels map[string]string
+	UserWorkload   bool
+	// PrometheusRuleFile is the rule-file name the prometheus-operator
+	// generates for the rule's PrometheusRule ("<namespace>-<name>-<uid>.yaml").
+	// Prometheus reports it as the served group's file, so it ties cached
+	// rules to their source CR.
+	PrometheusRuleFile string
+}
+
 // RelabeledRulesInterface defines operations for managing relabeled rules
 type RelabeledRulesInterface interface {
-	// List retrieves the relabeled rules for a given PrometheusRule
+	// List retrieves the relabeled rules retained by the alert relabel
+	// configs; dropped rules are excluded.
 	List(ctx context.Context) []monitoringv1.Rule
+
+	// Snapshot returns all rules (including dropped rules) and the configs
+	// used to build them in the same sync.
+	Snapshot(ctx context.Context) ([]CachedRule, []*relabel.Config)
 
 	// Get retrieves the relabeled rule for a given id
 	Get(ctx context.Context, id string) (monitoringv1.Rule, bool)

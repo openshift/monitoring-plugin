@@ -10,6 +10,7 @@ import (
 var protectedLabels = map[string]bool{
 	managementlabels.AlertNameLabel: true,
 	k8s.AlertRuleLabelId:            true,
+	k8s.AlertRuleDroppedLabel:       true,
 }
 
 func isProtectedLabel(label string) bool {
