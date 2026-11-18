@@ -225,6 +225,43 @@ curl "http://localhost:9090/api/v1/query?query=up"
 
 Configure the datasource in your local Perses instance to proxy to `http://localhost:9090/`.
 
+#### Per-signal query timeouts
+
+The backend reads `-plugin-config-path` (default `/etc/plugin/config.yaml`)
+when it starts and exposes the configuration at `/config`. Durations in YAML
+are Go duration strings; JSON sent to clients uses seconds:
+
+```yaml
+timeout: 120s
+logging:
+  timeout: 30s
+  logsLimit: 1000
+  schema: select
+  showTimezoneSelector: true
+distributedTracing:
+  timeout: 60s
+troubleshootingPanel:
+  timeout: 45s
+```
+
+`distributedTracing.timeout` cancels Tempo discovery and proxied Tempo queries
+in the backend, including requests from Perses. The discovery frontend uses
+the same configured deadline instead of its default 30 seconds.
+`troubleshootingPanel.timeout` cancels frontend Korrel8r requests, including
+response-body decoding. It does not apply to the long-lived console event
+stream used by agent navigation. Logging retains its existing query timeout.
+
+For the new tracing and troubleshooting sections, omitting `timeout` preserves
+existing behavior; explicit `0s` disables that signal's query deadline. Caller
+cancellation still works. Restart the plugin after configuration changes.
+
+The top-level `timeout` remains a separate, shared HTTP read/write timeout and
+also applies to ACM proxy servers. Set it higher than the longest signal query
+(or to `0s` to disable it); per-signal settings cannot override this server-wide
+limit or limits imposed by the Console or upstream services. Existing default
+behavior is unchanged: a missing config file gives a 30-second server timeout,
+while a valid config with no top-level timeout disables the server timeout.
+
 #### Local Development with the Logging View (LokiStack)
 
 The logging view runs under the `monitoring-console-plugin` identity. `logging`

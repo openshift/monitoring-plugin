@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { APIResponse, BACKEND_URL } from '@/features/tracing/hooks/api';
 import { cancellableFetch, FetchError } from '@/features/tracing/utils/cancellable-fetch';
+import { getSignalTimeout } from '@/shared/utils/signal-query';
 
 /**
  * Definition of a TempoStack or TempoMonolithic Custom Resource in the cluster.
@@ -40,6 +41,7 @@ export function useTempoResources() {
     queryFn: async function () {
       const { request } = cancellableFetch<ListTempoResourcesResponse>(
         `${BACKEND_URL}/api/v1/list-tempo-resources`,
+        { timeout: await getSignalTimeout('distributedTracing') },
       );
       const response = await request();
 

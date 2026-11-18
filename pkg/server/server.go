@@ -64,8 +64,11 @@ type PluginServer struct {
 }
 
 type PluginConfig struct {
-	Logging *LoggingConfig `json:"logging,omitempty" yaml:"logging,omitempty"`
-	Timeout time.Duration  `json:"timeout,omitempty" yaml:"timeout,omitempty"`
+	Logging              *LoggingConfig `json:"logging,omitempty" yaml:"logging,omitempty"`
+	DistributedTracing   *QueryConfig   `json:"distributedTracing,omitempty" yaml:"distributedTracing,omitempty"`
+	TroubleshootingPanel *QueryConfig   `json:"troubleshootingPanel,omitempty" yaml:"troubleshootingPanel,omitempty"`
+	// Timeout controls the shared HTTP server, not individual signal queries.
+	Timeout time.Duration `json:"timeout,omitempty" yaml:"timeout,omitempty"`
 }
 
 type Feature string
@@ -327,8 +330,12 @@ func setupRoutes(cfg *Config, managementClient management.Client, tracingClient 
 		router.PathPrefix("/api/v1/alerting").Handler(managementRouter)
 	}
 	if tracingClient != nil {
-		router.Path("/api/v1/list-tempo-resources").HandlerFunc(api.ListTempoResourcesHandler(tracingClient))
-		router.PathPrefix("/proxy/{namespace}/{name}/{tenant}").Handler(proxy.NewProxyHandler(tracingClient, cfg.CertFile, cfg.TLSMinVersion, cfg.TLSCipherSuites))
+		var queryConfig *QueryConfig
+		if pluginConfig != nil {
+			queryConfig = pluginConfig.DistributedTracing
+		}
+		router.Path("/api/v1/list-tempo-resources").Handler(withQueryTimeout(api.ListTempoResourcesHandler(tracingClient), queryConfig))
+		router.PathPrefix("/proxy/{namespace}/{name}/{tenant}").Handler(withQueryTimeout(proxy.NewProxyHandler(tracingClient, cfg.CertFile, cfg.TLSMinVersion, cfg.TLSCipherSuites), queryConfig))
 	}
 
 	metricsHandler := promhttp.HandlerFor(registry, promhttp.HandlerOpts{})

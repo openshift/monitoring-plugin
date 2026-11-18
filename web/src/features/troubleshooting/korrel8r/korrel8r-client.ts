@@ -17,6 +17,7 @@ import {
 import { Config, createClient } from '@/features/troubleshooting/korrel8r/client/client';
 import * as korrel8r from '@/features/troubleshooting/korrel8r/types';
 import { Search, SearchType } from '@/features/troubleshooting/store/actions';
+import { getSignalTimeout, runSignalQuery } from '@/shared/utils/signal-query';
 
 export class HttpError extends Error {
   retryAfter?: number; // milliseconds
@@ -53,25 +54,33 @@ export type GraphResult = {
 };
 
 export const listDomains = (signal: AbortSignal) => {
-  return clientListDomains({ client: korrel8rClient({ signal }) });
+  return runSignalQuery('troubleshootingPanel', signal, (signal) =>
+    clientListDomains({ client: korrel8rClient({ signal }) }),
+  );
 };
 
 const graphQuery = { options: { rules: true } };
 
 const getNeighborsGraph = (neighbours: Neighbors, signal: AbortSignal) => {
-  return graphNeighbors({
-    client: korrel8rClient({ signal }),
-    body: neighbours,
-    query: graphQuery,
-  });
+  return runSignalQuery('troubleshootingPanel', signal, (signal) =>
+    graphNeighbors({
+      client: korrel8rClient({ signal }),
+      body: neighbours,
+      query: graphQuery,
+    }),
+  );
 };
 
 const getGoalsGraph = (goals: Goals, signal: AbortSignal) => {
-  return graphGoals({ client: korrel8rClient({ signal }), body: goals, query: graphQuery });
+  return runSignalQuery('troubleshootingPanel', signal, (signal) =>
+    graphGoals({ client: korrel8rClient({ signal }), body: goals, query: graphQuery }),
+  );
 };
 
 export const sendConsoleUpdate = (body: Console, signal: AbortSignal) => {
-  return setConsole({ client: korrel8rClient({ signal }), body });
+  return runSignalQuery('troubleshootingPanel', signal, (signal) =>
+    setConsole({ client: korrel8rClient({ signal }), body }),
+  );
 };
 
 export const getConsoleUpdates = (
@@ -81,7 +90,7 @@ export const getConsoleUpdates = (
   const connectFetch = async (req: Request): Promise<Response> => {
     let response: Response;
     try {
-      response = await requestWrapper(req);
+      response = await requestWrapper(req, false);
     } catch (err) {
       // consoleFetch throws its own HttpError with a `code` property; convert to ours.
       const code = (err as { code?: unknown }).code;
@@ -152,13 +161,18 @@ const validRequest = (search: Search) => {
   return !!search.depth;
 };
 
-const requestWrapper = async (req: Request) => {
+const requestWrapper = async (req: Request, queryTimeout = true) => {
   const url = new URL(req.url);
   // The Request object creates a rule with the full url, ie. https://console.openshift/korrel8r/path?q=a
   // However if the host is included in the url passed into consoleFetch then the
   // CSRF header will not be added, so we need to remove the host from the first parameter
   // which is done by adding the pathname and search together
-  return consoleFetch(url.pathname + url.search, await initRequest(req));
+  const timeout = queryTimeout ? await getSignalTimeout('troubleshootingPanel') : undefined;
+  return consoleFetch(
+    url.pathname + url.search,
+    await initRequest(req),
+    timeout === undefined ? undefined : -1, // runSignalQuery owns the complete query deadline.
+  );
 };
 
 /**
@@ -193,7 +207,7 @@ const initRequest = async (req: Request): Promise<RequestInit> => {
 const defaultConfig = {
   baseUrl: '/api/proxy/plugin/monitoring-console-plugin/korrel8r/api/v1alpha1',
   headers: { Accept: 'application/json' },
-  fetch: requestWrapper,
+  fetch: (req: Request) => requestWrapper(req),
   throwOnError: true,
 };
 
