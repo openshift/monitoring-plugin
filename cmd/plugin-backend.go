@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
+	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/sirupsen/logrus"
 
@@ -34,6 +38,9 @@ var (
 
 func main() {
 	flag.Parse()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
 
 	port := mergeEnvValueInt("PORT", *portArg)
 	cert := mergeEnvValue("CERT_FILE_PATH", *certArg)
@@ -89,7 +96,7 @@ func main() {
 		log.Infof("TLS curves: %q", tlsCurvePrefs)
 	}
 
-	srv, err := server.CreateServer(context.Background(), &server.Config{
+	srv, err := server.CreateServer(ctx, &server.Config{
 		Port:                port,
 		CertFile:            cert,
 		PrivateKeyFile:      key,
@@ -110,9 +117,27 @@ func main() {
 		panic(err)
 	}
 
-	if err = srv.StartHTTPServer(); err != nil {
+	// Shut the HTTP server down when SIGTERM/SIGINT cancels the context.
+	// The finished drain also unblocks the metrics Lease release, so
+	// in-flight scrapes complete before another replica takes over.
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), server.HTTPDrainTimeout)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Errorf("server shutdown failed: %v", err)
+		}
+	}()
+
+	if err = srv.StartHTTPServer(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}
+
+	// Wait for the shutdown to finish draining in-flight scrapes before
+	// giving up the leadership lease.
+	<-shutdownDone
 
 	// Give up the alert metrics leadership (and its lease) before exiting.
 	srv.WaitForLeaderElection()

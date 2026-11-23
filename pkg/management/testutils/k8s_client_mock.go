@@ -445,9 +445,10 @@ func (m *MockAlertingRuleInterface) Delete(ctx context.Context, name string) err
 
 // MockRelabeledRulesInterface is a mock implementation of k8s.RelabeledRulesInterface
 type MockRelabeledRulesInterface struct {
-	ListFunc   func(ctx context.Context) []monitoringv1.Rule
-	GetFunc    func(ctx context.Context, id string) (monitoringv1.Rule, bool)
-	ConfigFunc func() []*relabel.Config
+	ListFunc          func(ctx context.Context) []monitoringv1.Rule
+	ListBeforeARCFunc func() []monitoringv1.Rule
+	GetFunc           func(ctx context.Context, id string) (monitoringv1.Rule, bool)
+	ConfigFunc        func() []*relabel.Config
 }
 
 func (m *MockRelabeledRulesInterface) List(ctx context.Context) []monitoringv1.Rule {
@@ -462,6 +463,13 @@ func (m *MockRelabeledRulesInterface) Get(ctx context.Context, id string) (monit
 		return m.GetFunc(ctx, id)
 	}
 	return monitoringv1.Rule{}, false
+}
+
+func (m *MockRelabeledRulesInterface) ListBeforeARC() []monitoringv1.Rule {
+	if m.ListBeforeARCFunc != nil {
+		return m.ListBeforeARCFunc()
+	}
+	return nil
 }
 
 func (m *MockRelabeledRulesInterface) Config() []*relabel.Config {
