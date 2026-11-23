@@ -63,8 +63,8 @@ type PluginServer struct {
 	*http.Server
 	Config *Config
 	// waitForLeaderElection blocks until the alert-metrics leader elector
-	// has stopped and released its lease after the server context is
-	// cancelled. It is nil when alert management metrics are disabled.
+	// stops and attempts Lease release after server context cancellation.
+	// It is nil when alert management metrics are disabled.
 	waitForLeaderElection func()
 }
 
@@ -132,7 +132,7 @@ func (s *PluginServer) Shutdown(ctx context.Context) error {
 }
 
 // WaitForLeaderElection blocks until the alert-metrics leader elector has
-// stopped and released its lease after the server context is cancelled, or a
+// stopped and attempted Lease release after the server context is cancelled, or a
 // timeout elapses. It returns immediately when alert management metrics are
 // disabled. Call it after StartHTTPServer has returned during shutdown.
 func (s *PluginServer) WaitForLeaderElection() {

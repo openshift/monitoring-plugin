@@ -5,10 +5,40 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/rest"
 
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
 )
+
+func TestCleanupMetricsSurviveLeaderElectionInitializationFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		config *rest.Config
+	}{
+		{name: "missing configuration"},
+		{name: "invalid configuration", config: &rest.Config{Host: "://invalid"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			registry := prometheus.NewRegistry()
+			_, err := Register(context.Background(), registry, nil, tc.config)
+			require.Error(t, err)
+			families, err := registry.Gather()
+			require.NoError(t, err)
+			for _, name := range []string{
+				k8s.MetricAlertRelabelConfigGCListTotal,
+				k8s.MetricAlertRelabelConfigGCListErrorsTotal,
+				k8s.MetricAlertRelabelConfigGCDeleteTotal,
+				k8s.MetricAlertRelabelConfigGCDeleteErrorsTotal,
+				k8s.MetricAlertRelabelConfigGitOpsOrphans,
+			} {
+				require.NotNil(t, findFamily(families, name))
+			}
+			require.Nil(t, findFamily(families, metricName))
+		})
+	}
+}
 
 func TestCollectorPreservesOnlyFreshUnavailableSources(t *testing.T) {
 	now := time.Now()
@@ -70,4 +100,38 @@ func TestCollectorExpiresFromFetchStart(t *testing.T) {
 	collector.sync(context.Background())
 	require.Empty(t, collectMetrics(t, collector), "a fetch slower than two refresh intervals cannot extend snapshot freshness")
 	require.Equal(t, started, collector.snapshots[""].fetchedAt)
+}
+
+func TestCollectorKeepsDroppedSnapshotUntilOriginalExpiry(t *testing.T) {
+	now := time.Now()
+	activeAt := now.Add(-time.Hour)
+	effective := k8s.PrometheusAlert{Labels: map[string]string{"alertname": "Effective", k8s.AlertSourceLabel: k8s.AlertSourcePlatform}, State: "firing", ActiveAt: activeAt}
+	dropped := k8s.PrometheusAlert{Labels: map[string]string{"alertname": "Dropped", k8s.AlertSourceLabel: k8s.AlertSourcePlatform}, State: "pending", ActiveAt: activeAt, Dropped: true}
+	incomplete := false
+	fetcher := &mockAlertsFetcher{fetch: func(_ context.Context, req k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+		req.FetchStatus.PlatformDropsIncomplete = incomplete
+		if incomplete {
+			return []k8s.PrometheusAlert{effective}, nil, nil
+		}
+		return []k8s.PrometheusAlert{effective, dropped}, nil, nil
+	}}
+	collector := NewAlertsCollector(fetcher, DefaultSyncInterval)
+	collector.now = func() time.Time { return now }
+	collector.leading = true
+	collector.sync(context.Background())
+
+	incomplete = true
+	now = now.Add(DefaultSyncInterval)
+	collector.sync(context.Background())
+	require.NotNil(t, findFamily(collectMetrics(t, collector), droppedMetricName))
+
+	now = now.Add(DefaultSyncInterval + time.Second)
+	collector.sync(context.Background())
+	families := collectMetrics(t, collector)
+	require.Nil(t, findFamily(families, droppedMetricName))
+	require.NotNil(t, findFamily(families, metricName))
+
+	incomplete = false
+	collector.sync(context.Background())
+	require.NotNil(t, findFamily(collectMetrics(t, collector), droppedMetricName))
 }

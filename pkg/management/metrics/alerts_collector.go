@@ -21,6 +21,9 @@ const (
 	metricName = "alerts_effective_active_at_timestamp_seconds"
 	metricHelp = "The activeAt timestamp of effective alerts that survive ARC relabeling. " +
 		"Value is the Unix timestamp when the alert became active."
+	droppedMetricName = "alerts_dropped_active_at_timestamp_seconds"
+	droppedMetricHelp = "The activeAt timestamp of active or pending alerts rejected by ARC relabeling. " +
+		"Value is the Unix timestamp when the alert became active."
 
 	DefaultSyncInterval = 30 * time.Second
 
@@ -47,17 +50,21 @@ type alertMetric struct {
 	activeAtSec     float64
 	backendPriority int
 	source          string
+	dropped         bool
 }
 
 type alertSnapshot struct {
-	metrics   []alertMetric
-	fetchedAt time.Time
+	metrics          []alertMetric
+	fetchedAt        time.Time
+	droppedFetchedAt time.Time
 }
 
 // AlertsCollector implements prometheus.Collector. It periodically fetches
 // alerts via the management client's EnrichAlerts (which applies ARC relabeling
 // and computes classification) and exposes them as the
-// alerts_effective_active_at_timestamp_seconds gauge.
+// alerts_effective_active_at_timestamp_seconds gauge. ARC-rejected instances
+// use alerts_dropped_active_at_timestamp_seconds, retaining their pending or
+// firing state and original activation timestamp.
 //
 // Only the leader pod (determined via Lease-based leader election) runs the
 // sync loop and exposes metrics. Follower pods return nothing on Collect,
@@ -81,11 +88,12 @@ type AlertsCollector struct {
 	sentinelDescs []*prometheus.Desc
 }
 
-// Register adds a leader-elected alert collector to the server's registry
-// when alert management is enabled. The returned function blocks until the
-// leader election has stopped after ctx is cancelled and the lease has been
-// released, so callers can defer process exit until then.
+// Register adds cleanup metrics and a leader-elected alert collector to the
+// server's registry when alert management is enabled. The returned function
+// waits, with a timeout, for election and best-effort Lease release after ctx
+// is cancelled.
 func Register(ctx context.Context, registry *prometheus.Registry, fetcher AlertsFetcher, kubeConfig *rest.Config) (func(), error) {
+	k8s.RegisterAlertRelabelConfigGCMetrics(registry)
 	if kubeConfig == nil {
 		return nil, fmt.Errorf("metrics leader election requires Kubernetes configuration")
 	}
@@ -97,14 +105,16 @@ func Register(ctx context.Context, registry *prometheus.Registry, fetcher Alerts
 	}
 	waitForLeaderElection, err := startLeaderElection(ctx, kubeConfig, k8s.ClusterMonitoringNamespace, collector.startLeading, collector.stopLeading)
 	if err != nil {
-		registry.Unregister(collector)
+		if !registry.Unregister(collector) {
+			metricsLog.Warn("failed to unregister alert collector after election setup failure")
+		}
 		return nil, fmt.Errorf("start metrics leader election: %w", err)
 	}
 	return waitForLeaderElection, nil
 }
 
 // NewAlertsCollector creates a collector. Leader election starts and stops its
-// sync loop; followers expose no alert samples.
+// sync loop; followers expose no alert samples from either family.
 func NewAlertsCollector(fetcher AlertsFetcher, syncInterval time.Duration) *AlertsCollector {
 	return &AlertsCollector{
 		fetcher:      fetcher,
@@ -112,6 +122,7 @@ func NewAlertsCollector(fetcher AlertsFetcher, syncInterval time.Duration) *Aler
 		now:          time.Now,
 		sentinelDescs: []*prometheus.Desc{
 			prometheus.NewDesc(metricName, metricHelp, nil, nil),
+			prometheus.NewDesc(droppedMetricName, droppedMetricHelp, nil, nil),
 		},
 	}
 }
@@ -158,10 +169,18 @@ func (c *AlertsCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, snapshot := range c.snapshots {
 		// Each source expires independently from the start of its fetch. A
 		// partial result cannot refresh the unavailable source's old samples.
-		if now.Sub(snapshot.fetchedAt) > snapshotTTLIntervals*c.syncInterval {
-			continue
-		}
+		// The freshness limit is twice the refresh cadence: a fetch that
+		// starts on schedule but completes after the next tick still
+		// replaces the previous snapshot before it expires, so scrapes never
+		// observe a sample gap while refreshes succeed.
 		for _, m := range snapshot.metrics {
+			fetchedAt := snapshot.fetchedAt
+			if m.dropped {
+				fetchedAt = snapshot.droppedFetchedAt
+			}
+			if now.Sub(fetchedAt) > snapshotTTLIntervals*c.syncInterval {
+				continue
+			}
 			metric, err := prometheus.NewConstMetric(m.desc, prometheus.GaugeValue, m.activeAtSec, m.labelValues...)
 			if err != nil {
 				metricsLog.WithError(err).Warn("failed to create metric")
@@ -173,10 +192,13 @@ func (c *AlertsCollector) Collect(ch chan<- prometheus.Metric) {
 }
 
 func (c *AlertsCollector) syncLoop(ctx context.Context) {
-	c.sync(ctx)
-
+	// Start the ticker before the first sync: a first fetch that outlasts
+	// one interval would otherwise delay the next fetch by a full interval,
+	// and the buffered tick keeps the refresh chain on schedule.
 	ticker := time.NewTicker(c.syncInterval)
 	defer ticker.Stop()
+
+	c.sync(ctx)
 
 	for {
 		select {
@@ -198,7 +220,10 @@ func (c *AlertsCollector) sync(ctx context.Context) {
 
 	fetchStarted := c.now()
 	var status k8s.AlertFetchStatus
-	alerts, _, err := c.fetcher.EnrichAlerts(ctx, k8s.GetAlertsRequest{FetchStatus: &status})
+	// AllowPartialResults keeps user-workload snapshots refreshing while the
+	// platform backend is unavailable; the unavailable source's snapshot is
+	// retained below instead of expiring.
+	alerts, _, err := c.fetcher.EnrichAlerts(ctx, k8s.GetAlertsRequest{IncludeDropped: true, FetchStatus: &status, AllowPartialResults: true})
 	if err != nil {
 		metricsLog.WithError(err).Warn("failed to fetch alerts for metrics")
 		return
@@ -213,10 +238,11 @@ func (c *AlertsCollector) sync(ctx context.Context) {
 
 		m := buildAlertMetric(alert)
 		if m != nil {
+			m.dropped = alert.Dropped
 			identity := labels.NewBuilder(labels.FromMap(alert.Labels))
 			identity.Del(k8s.AlertBackendLabel)
 			identity.Set(labelAlertState, alert.State)
-			key := identity.Labels().String()
+			key := fmt.Sprintf("%t:%s", alert.Dropped, identity.Labels().String())
 			if index, exists := seen[key]; exists {
 				earliest := min(m.activeAtSec, built[index].activeAtSec)
 				if m.backendPriority > built[index].backendPriority {
@@ -237,12 +263,14 @@ func (c *AlertsCollector) sync(ctx context.Context) {
 	next := make(map[string]alertSnapshot)
 	for _, metric := range built {
 		source := metric.source
-		if !unavailable[source] {
-			snapshot := next[source]
-			snapshot.fetchedAt = fetchStarted
-			snapshot.metrics = append(snapshot.metrics, metric)
-			next[source] = snapshot
+		if unavailable[source] || (source == k8s.AlertSourcePlatform && metric.dropped && status.PlatformDropsIncomplete) {
+			continue
 		}
+		snapshot := next[source]
+		snapshot.fetchedAt = fetchStarted
+		snapshot.droppedFetchedAt = fetchStarted
+		snapshot.metrics = append(snapshot.metrics, metric)
+		next[source] = snapshot
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -252,6 +280,15 @@ func (c *AlertsCollector) sync(ctx context.Context) {
 	for source, snapshot := range c.snapshots {
 		if unavailable[source] {
 			next[source] = snapshot
+		} else if source == k8s.AlertSourcePlatform && status.PlatformDropsIncomplete {
+			current := next[source]
+			current.droppedFetchedAt = snapshot.droppedFetchedAt
+			for _, metric := range snapshot.metrics {
+				if metric.dropped {
+					current.metrics = append(current.metrics, metric)
+				}
+			}
+			next[source] = current
 		}
 	}
 	c.snapshots = next
@@ -281,6 +318,13 @@ func buildAlertMetric(alert *k8s.PrometheusAlert) *alertMetric {
 	if alert.ActiveAt.IsZero() {
 		return nil
 	}
+	name, help := metricName, metricHelp
+	if alert.Dropped {
+		if alert.State != "pending" && alert.State != "firing" {
+			return nil
+		}
+		name, help = droppedMetricName, droppedMetricHelp
+	}
 
 	labelNames := make([]string, 0, len(alert.Labels)+1)
 	for k := range alert.Labels {
@@ -301,7 +345,7 @@ func buildAlertMetric(alert *k8s.PrometheusAlert) *alertMetric {
 	}
 
 	return &alertMetric{
-		desc:            prometheus.NewDesc(metricName, metricHelp, labelNames, nil),
+		desc:            prometheus.NewDesc(name, help, labelNames, nil),
 		labelValues:     labelValues,
 		activeAtSec:     float64(alert.ActiveAt.Unix()),
 		backendPriority: alertBackendPriority(alert.Labels[k8s.AlertBackendLabel]),

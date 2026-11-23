@@ -35,7 +35,8 @@ const (
 	AlertRelabelConfigSecretKey  = "config.yaml"
 
 	// MetricsLeaderLeaseName is the Lease used by the alert-management
-	// metrics collector to elect the replica that emits alert metrics.
+	// metrics collector to elect the replica that emits alert metrics and
+	// runs the orphan cleanup.
 	MetricsLeaderLeaseName = "monitoring-plugin-metrics"
 
 	PrometheusRuleLabelNamespace = "openshift_io_prometheus_rule_namespace"
@@ -63,9 +64,12 @@ type relabeledRulesManager struct {
 	alertRelabelConfigs     AlertRelabelConfigInterface
 	prometheusRulesInformer cache.SharedIndexInformer
 	secretInformer          cache.SharedIndexInformer
+	clientset               kubernetes.Interface
+	gcMetrics               *alertRelabelConfigGCMetrics
 
 	// relabeledRules stores the relabeled rules in memory
 	relabeledRules map[string]monitoringv1.Rule
+	rulesBeforeARC []monitoringv1.Rule
 	relabelConfigs []*relabel.Config
 	mu             sync.RWMutex
 }
@@ -96,6 +100,8 @@ func newRelabeledRulesManager(ctx context.Context, namespaceManager NamespaceInt
 		alertRelabelConfigs:     alertRelabelConfigs,
 		prometheusRulesInformer: prometheusRulesInformer,
 		secretInformer:          secretInformer,
+		clientset:               clientset,
+		gcMetrics:               defaultAlertRelabelConfigGCMetrics,
 	}
 
 	_, err := rrm.prometheusRulesInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
@@ -205,14 +211,12 @@ func (rrm *relabeledRulesManager) sync(ctx context.Context, key string) error {
 		return fmt.Errorf("failed to load relabel configs: %w", err)
 	}
 
-	rrm.mu.Lock()
-	rrm.relabelConfigs = relabelConfigs
-	rrm.mu.Unlock()
-
-	alerts, allRuleIDs := rrm.collectAlerts(ctx, relabelConfigs)
+	alerts, allRuleIDs, rulesBeforeARC := rrm.collectAlerts(ctx, relabelConfigs)
 
 	rrm.mu.Lock()
 	rrm.relabeledRules = alerts
+	rrm.rulesBeforeARC = rulesBeforeARC
+	rrm.relabelConfigs = relabelConfigs
 	rrm.mu.Unlock()
 
 	log.Infof("Synced %d relabeled rules in memory", len(alerts))
@@ -271,9 +275,10 @@ func (rrm *relabeledRulesManager) loadRelabelConfigs() ([]*relabel.Config, error
 	return configs, nil
 }
 
-func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConfigs []*relabel.Config) (map[string]monitoringv1.Rule, map[string]struct{}) {
+func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConfigs []*relabel.Config) (map[string]monitoringv1.Rule, map[string]struct{}, []monitoringv1.Rule) {
 	alerts := make(map[string]monitoringv1.Rule)
 	seenIDs := make(map[string]struct{})
+	var rulesBeforeARC []monitoringv1.Rule
 
 	// Fetch all ARCs once from the informer cache (O(1) per-rule lookup below).
 	// This avoids O(n) live API server calls inside the per-rule loop that would
@@ -297,6 +302,17 @@ func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConf
 				if rule.Alert == "" {
 					continue
 				}
+
+				// Keep original labels for tenancy matching, including rules
+				// omitted from the relabeled view or duplicated across stacks.
+				original := deepCopyRule(rule)
+				if original.Labels == nil {
+					original.Labels = make(map[string]string)
+				}
+				original.Labels[managementlabels.AlertNameLabel] = rule.Alert
+				original.Labels[PrometheusRuleLabelNamespace] = promRule.Namespace
+				original.Labels[PrometheusRuleLabelName] = promRule.Name
+				rulesBeforeARC = append(rulesBeforeARC, original)
 
 				// Compute a deterministic id from the rule spec.
 				// Do not trust any user-provided value in openshift_io_alert_rule_id since
@@ -351,7 +367,7 @@ func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConf
 	}
 
 	log.Debugf("Collected %d alerts", len(alerts))
-	return alerts, seenIDs
+	return alerts, seenIDs, rulesBeforeARC
 }
 
 // alertingRuleOwner returns the name of the AlertingRule CR that generated
@@ -489,6 +505,16 @@ func (rrm *relabeledRulesManager) List(ctx context.Context) []monitoringv1.Rule 
 		result = append(result, deepCopyRule(rule))
 	}
 
+	return result
+}
+
+func (rrm *relabeledRulesManager) ListBeforeARC() []monitoringv1.Rule {
+	rrm.mu.RLock()
+	defer rrm.mu.RUnlock()
+	result := make([]monitoringv1.Rule, 0, len(rrm.rulesBeforeARC))
+	for _, rule := range rrm.rulesBeforeARC {
+		result = append(result, deepCopyRule(rule))
+	}
 	return result
 }
 

@@ -20,8 +20,10 @@ func TestAlertRelabelingUsesUpstreamMetadata(t *testing.T) {
 	for _, upstreamBackend := range []string{"", "original"} {
 		t.Run("upstream="+upstreamBackend, func(t *testing.T) {
 			alertsProm := []PrometheusAlert{{Labels: map[string]string{"alertname": "Collision", AlertBackendLabel: upstreamBackend}, State: "firing"}}
+			alertsAM := []PrometheusAlert{{Labels: map[string]string{"alertname": "Collision", AlertBackendLabel: upstreamBackend}, State: "firing"}}
 
 			applyAlertMetadata(alertsProm, AlertSourcePlatform, AlertBackendProm)
+			applyAlertMetadata(alertsAM, AlertSourcePlatform, AlertBackendAM)
 
 			copyBackend := relabel.DefaultRelabelConfig
 			copyBackend.NameValidationScheme = model.UTF8Validation
@@ -31,9 +33,18 @@ func TestAlertRelabelingUsesUpstreamMetadata(t *testing.T) {
 			drop := relabel.DefaultRelabelConfig
 			drop.Action = relabel.Drop
 			drop.SourceLabels = model.LabelNames{AlertBackendLabel}
-			drop.Regex = relabel.MustNewRegexp("original|prom")
+			drop.Regex = relabel.MustNewRegexp("original|" + AlertBackendProm + "|" + AlertBackendAM)
 
 			configs := []*relabel.Config{&copyBackend, &drop}
+
+			merged := mergeAlertsIncludingDropped(alertsAM, alertsProm, configs)
+			require.Len(t, merged, 1)
+
+			if upstreamBackend == "original" {
+				require.Equal(t, AlertBackendProm, merged[0].Labels[AlertBackendLabel], "rejected instances come from live Prometheus data")
+			} else {
+				require.Equal(t, AlertBackendAM, merged[0].Labels[AlertBackendLabel], "plugin metadata must not cause rejection")
+			}
 
 			enriched, keep := alertsProm[0].ApplyRelabelConfigs(configs...)
 			require.Equal(t, upstreamBackend != "original", keep)

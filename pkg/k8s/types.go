@@ -113,6 +113,9 @@ type RelabeledRulesInterface interface {
 	// List retrieves the relabeled rules for a given PrometheusRule
 	List(ctx context.Context) []monitoringv1.Rule
 
+	// ListBeforeARC returns rules with their original labels, including dropped rules.
+	ListBeforeARC() []monitoringv1.Rule
+
 	// Get retrieves the relabeled rule for a given id
 	Get(ctx context.Context, id string) (monitoringv1.Rule, bool)
 

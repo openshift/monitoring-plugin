@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	coordinationv1client "k8s.io/client-go/kubernetes/typed/coordination/v1"
 	"k8s.io/client-go/rest"
@@ -22,16 +23,15 @@ const (
 	leaseRenew    = 107 * time.Second
 	leaseRetry    = 26 * time.Second
 
-	// Bound for waiting on the leader elector during shutdown: releasing
-	// the lease is a single API call, and the lease expires on its own
-	// after leaseDuration even when the release cannot be delivered.
+	// Bound shutdown even if the API is unavailable.
 	leaderElectionStopTimeout = 15 * time.Second
+	leaseReleaseTimeout       = 5 * time.Second
 )
 
 // startLeaderElection sets up Lease-based leader election for the alerts
 // metrics and connects its leadership lifecycle to the collector. The
-// returned function blocks until the elector has stopped and released its
-// lease after ctx is cancelled; it is safe to call multiple times.
+// returned function waits for the elector and its best-effort shutdown
+// release, up to the stop timeout. It is safe to call multiple times.
 func startLeaderElection(ctx context.Context, kubeConfig *rest.Config, namespace string, onStartedLeading func(context.Context), onStoppedLeading func()) (func(), error) {
 	coordClient, err := coordinationv1client.NewForConfig(kubeConfig)
 	if err != nil {
@@ -55,11 +55,18 @@ func startLeaderElection(ctx context.Context, kubeConfig *rest.Config, namespace
 	}
 
 	le, err := leaderelection.NewLeaderElector(leaderelection.LeaderElectionConfig{
-		Lock:            lock,
-		LeaseDuration:   leaseDuration,
-		RenewDeadline:   leaseRenew,
-		RetryPeriod:     leaseRetry,
-		ReleaseOnCancel: true,
+		Lock:          lock,
+		LeaseDuration: leaseDuration,
+		RenewDeadline: leaseRenew,
+		RetryPeriod:   leaseRetry,
+		// ReleaseOnCancel must remain false. With release enabled, the release
+		// attempt after a failed renewal runs before OnStoppedLeading fires and
+		// can itself block for the RenewDeadline, so this replica would keep
+		// exposing metrics while the expired Lease is acquired by another
+		// replica, producing duplicate alert series. Without release, leadership
+		// stops as soon as renewal gives up. Release explicitly on shutdown
+		// only after the last OnStoppedLeading callback has completed.
+		ReleaseOnCancel: false,
 		Callbacks: leaderelection.LeaderCallbacks{
 			OnStartedLeading: onStartedLeading,
 			OnStoppedLeading: onStoppedLeading,
@@ -76,6 +83,11 @@ func startLeaderElection(ctx context.Context, kubeConfig *rest.Config, namespace
 	go func() {
 		defer close(done)
 		runLeaderElection(ctx, le.Run)
+		releaseCtx, cancel := context.WithTimeout(context.Background(), leaseReleaseTimeout)
+		defer cancel()
+		if err := releaseMetricsLease(releaseCtx, coordClient.Leases(namespace), identity); err != nil {
+			metricsLog.WithError(err).Warn("failed to release metrics Lease on shutdown; it expires on its own")
+		}
 	}()
 
 	var once sync.Once
@@ -88,6 +100,27 @@ func startLeaderElection(ctx context.Context, kubeConfig *rest.Config, namespace
 			}
 		})
 	}, nil
+}
+
+func releaseMetricsLease(ctx context.Context, leases coordinationv1client.LeaseInterface, identity string) error {
+	lease, err := leases.Get(ctx, k8s.MetricsLeaderLeaseName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if lease.Spec.HolderIdentity == nil || *lease.Spec.HolderIdentity != identity {
+		return nil
+	}
+	// Update uses the resource version from Get; it cannot clear a Lease
+	// that another replica has acquired in the meantime.
+	holder, duration, renewTime := "", int32(1), metav1.NowMicro()
+	lease.Spec.HolderIdentity = &holder
+	lease.Spec.LeaseDurationSeconds = &duration
+	lease.Spec.RenewTime = &renewTime
+	_, err = leases.Update(ctx, lease, metav1.UpdateOptions{})
+	return err
 }
 
 // runLeaderElection rejoins after losing a lease, until the server shuts down.
