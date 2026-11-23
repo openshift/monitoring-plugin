@@ -20,8 +20,17 @@ func TestAlertRelabelingUsesUpstreamMetadata(t *testing.T) {
 	for _, upstreamBackend := range []string{"", "original"} {
 		t.Run("upstream="+upstreamBackend, func(t *testing.T) {
 			alertsProm := []PrometheusAlert{{Labels: map[string]string{"alertname": "Collision", AlertBackendLabel: upstreamBackend}, State: "firing"}}
+			// A delivered record carries the labels the ARC produced, so the
+			// Alertmanager fixture must include them just like Prometheus
+			// would have delivered the alert.
+			amLabels := map[string]string{"alertname": "Collision", AlertBackendLabel: upstreamBackend}
+			if upstreamBackend != "" {
+				amLabels["copied_backend"] = upstreamBackend
+			}
+			alertsAM := []PrometheusAlert{{Labels: amLabels, State: "firing"}}
 
 			applyAlertMetadata(alertsProm, AlertSourcePlatform, AlertBackendProm)
+			applyAlertMetadata(alertsAM, AlertSourcePlatform, AlertBackendAM)
 
 			copyBackend := relabel.DefaultRelabelConfig
 			copyBackend.NameValidationScheme = model.UTF8Validation
@@ -31,9 +40,18 @@ func TestAlertRelabelingUsesUpstreamMetadata(t *testing.T) {
 			drop := relabel.DefaultRelabelConfig
 			drop.Action = relabel.Drop
 			drop.SourceLabels = model.LabelNames{AlertBackendLabel}
-			drop.Regex = relabel.MustNewRegexp("original|prom")
+			drop.Regex = relabel.MustNewRegexp("original|" + AlertBackendProm + "|" + AlertBackendAM)
 
 			configs := []*relabel.Config{&copyBackend, &drop}
+
+			merged := mergePlatformAlerts(alertsAM, alertsProm, configs, configs, true)
+			require.Len(t, merged, 1)
+
+			if upstreamBackend == "original" {
+				require.Equal(t, AlertBackendProm, merged[0].Labels[AlertBackendLabel], "rejected instances come from live Prometheus data")
+			} else {
+				require.Equal(t, AlertBackendAM, merged[0].Labels[AlertBackendLabel], "plugin metadata must not cause rejection")
+			}
 
 			enriched, keep := alertsProm[0].ApplyRelabelConfigs(configs...)
 			require.Equal(t, upstreamBackend != "original", keep)
@@ -44,6 +62,180 @@ func TestAlertRelabelingUsesUpstreamMetadata(t *testing.T) {
 			require.NotContains(t, alertsProm[0].Labels, "copied_backend", "receiver stays unmodified")
 		})
 	}
+}
+
+func TestMergePlatformAlertsDeliveryCollision(t *testing.T) {
+	keepReady := relabel.DefaultRelabelConfig
+	keepReady.NameValidationScheme = model.UTF8Validation
+	keepReady.Action = relabel.Keep
+	keepReady.SourceLabels = model.LabelNames{"phase"}
+	keepReady.Regex = relabel.MustNewRegexp("ready")
+
+	replacePhase := relabel.DefaultRelabelConfig
+	replacePhase.NameValidationScheme = model.UTF8Validation
+	replacePhase.SourceLabels = model.LabelNames{"phase"}
+	replacePhase.TargetLabel = "phase"
+	replacePhase.Replacement = "blocked"
+
+	configs := []*relabel.Config{&keepReady, &replacePhase}
+
+	removeReplica := relabel.DefaultRelabelConfig
+	removeReplica.Action = relabel.LabelDrop
+	removeReplica.Regex = relabel.MustNewRegexp("prometheus_replica")
+	delivery := []*relabel.Config{&removeReplica, &keepReady, &replacePhase}
+
+	prom := []PrometheusAlert{
+		{Labels: map[string]string{"alertname": "NodeAtRisk", "phase": "ready"}, State: "firing"},
+		{Labels: map[string]string{"alertname": "NodeAtRisk", "phase": "not-ready"}, State: "firing"},
+	}
+	for i := range prom {
+		prom[i].deliveryExternalLabels = map[string]string{"prometheus_replica": "prometheus-k8s-0"}
+	}
+	am := []PrometheusAlert{{Labels: map[string]string{"alertname": "NodeAtRisk", "phase": "blocked"}, State: "firing"}}
+	applyAlertMetadata(prom, AlertSourcePlatform, AlertBackendProm)
+	applyAlertMetadata(am, AlertSourcePlatform, AlertBackendAM)
+
+	for range 2 {
+		merged := mergePlatformAlerts(am, prom, configs, delivery, true)
+		require.Len(t, merged, 2)
+		enriched, keep := merged[0].ApplyRelabelConfigs(configs...)
+		require.True(t, keep)
+		require.Equal(t, am[0].Labels, enriched.Labels)
+		dropped, keep := merged[1].ApplyRelabelConfigs(configs...)
+		require.False(t, keep)
+		require.Equal(t, "not-ready", dropped.Labels["phase"])
+		prom[0], prom[1] = prom[1], prom[0]
+	}
+	// With only the rejected candidate, no identity corroborates the
+	// delivered record: the instance was rejected at the first gate, before
+	// any delivery transformation ran, so its rejection cannot attest to
+	// the record's delivered labels. The record stays visible for
+	// Alertmanager to resolve.
+	merged := mergePlatformAlerts(am, prom[1:], configs, delivery, false)
+	require.Len(t, merged, 1)
+	require.Equal(t, AlertBackendAM, merged[0].Labels[AlertBackendLabel])
+}
+
+// A live instance rejected by the current ARC must replace its delivered
+// record, so the alert is reported once, as dropped, from live data.
+func TestMergeAlertsIncludingDroppedRejectedInstanceReplacesDeliveredRecord(t *testing.T) {
+	replacePhase := relabel.DefaultRelabelConfig
+	replacePhase.NameValidationScheme = model.UTF8Validation
+	replacePhase.SourceLabels = model.LabelNames{"phase"}
+	replacePhase.TargetLabel = "phase"
+	replacePhase.Replacement = "blocked"
+
+	dropBlocked := relabel.DefaultRelabelConfig
+	dropBlocked.NameValidationScheme = model.UTF8Validation
+	dropBlocked.Action = relabel.Drop
+	dropBlocked.SourceLabels = model.LabelNames{"phase"}
+	dropBlocked.Regex = relabel.MustNewRegexp("blocked")
+
+	configs := []*relabel.Config{&replacePhase, &dropBlocked}
+
+	prom := []PrometheusAlert{{Labels: map[string]string{"alertname": "NodeAtRisk", "phase": "ready"}, State: "firing"}}
+	am := []PrometheusAlert{{Labels: map[string]string{"alertname": "NodeAtRisk", "phase": "blocked"}, State: "firing"}}
+	applyAlertMetadata(prom, AlertSourcePlatform, AlertBackendProm)
+	applyAlertMetadata(am, AlertSourcePlatform, AlertBackendAM)
+
+	merged := mergePlatformAlerts(am, prom, configs, configs, true)
+	require.Len(t, merged, 1)
+	require.Equal(t, AlertBackendProm, merged[0].Labels[AlertBackendLabel], "the live instance carries the rejection")
+	_, keep := merged[0].ApplyRelabelConfigs(configs...)
+	require.False(t, keep)
+}
+
+// A rejected instance must not suppress a record through delivery
+// transformations that run after the rejecting gate: those transformations
+// never ran for the rejected instance, so a record at that identity is not
+// corroborated and stays visible for Alertmanager to resolve.
+func TestMergePlatformAlertsRejectedInstanceDoesNotSuppressPostGateRecord(t *testing.T) {
+	replacePhase := relabel.DefaultRelabelConfig
+	replacePhase.NameValidationScheme = model.UTF8Validation
+	replacePhase.SourceLabels = model.LabelNames{"phase"}
+	replacePhase.TargetLabel = "phase"
+	replacePhase.Replacement = "ready"
+
+	dropBlocked := relabel.DefaultRelabelConfig
+	dropBlocked.NameValidationScheme = model.UTF8Validation
+	dropBlocked.Action = relabel.Drop
+	dropBlocked.SourceLabels = model.LabelNames{"phase"}
+	dropBlocked.Regex = relabel.MustNewRegexp("blocked")
+
+	// The current policy drops blocked instances; the delivery config that
+	// produced the record replaced their phase instead.
+	configs := []*relabel.Config{&dropBlocked}
+	delivery := []*relabel.Config{&replacePhase}
+
+	prom := []PrometheusAlert{{Labels: map[string]string{"alertname": "Probe", "phase": "blocked"}, State: "firing"}}
+	am := []PrometheusAlert{{Labels: map[string]string{"alertname": "Probe", "phase": "ready"}, State: "firing"}}
+	applyAlertMetadata(prom, AlertSourcePlatform, AlertBackendProm)
+	applyAlertMetadata(am, AlertSourcePlatform, AlertBackendAM)
+
+	merged := mergePlatformAlerts(am, prom, configs, delivery, true)
+	require.Len(t, merged, 2)
+	require.Equal(t, AlertBackendAM, merged[0].Labels[AlertBackendLabel],
+		"the record at the post-gate identity is not corroborated and stays visible")
+	require.Equal(t, AlertBackendProm, merged[1].Labels[AlertBackendLabel])
+	_, keep := merged[1].ApplyRelabelConfigs(configs...)
+	require.False(t, keep)
+}
+
+// A rejected instance must still suppress its own delivered record across a
+// configuration change: the record matches the instance's current
+// pre-delivery labels, so the alert is reported once, as dropped, from live
+// data instead of twice.
+func TestMergePlatformAlertsRejectedInstanceReplacesRecordAcrossConfigChange(t *testing.T) {
+	replacePhase := relabel.DefaultRelabelConfig
+	replacePhase.NameValidationScheme = model.UTF8Validation
+	replacePhase.SourceLabels = model.LabelNames{"phase"}
+	replacePhase.TargetLabel = "phase"
+	replacePhase.Replacement = "blocked"
+
+	dropProbe := relabel.DefaultRelabelConfig
+	dropProbe.NameValidationScheme = model.UTF8Validation
+	dropProbe.Action = relabel.Drop
+	dropProbe.SourceLabels = model.LabelNames{"alertname"}
+	dropProbe.Regex = relabel.MustNewRegexp("Probe")
+
+	configs := []*relabel.Config{&replacePhase, &dropProbe}
+
+	prom := []PrometheusAlert{{Labels: map[string]string{"alertname": "Probe", "phase": "ready"}, State: "firing"}}
+	// The record was delivered before the phase replacement was configured,
+	// so it still carries the instance's current labels.
+	am := []PrometheusAlert{{Labels: map[string]string{"alertname": "Probe", "phase": "ready"}, State: "firing"}}
+	applyAlertMetadata(prom, AlertSourcePlatform, AlertBackendProm)
+	applyAlertMetadata(am, AlertSourcePlatform, AlertBackendAM)
+
+	merged := mergePlatformAlerts(am, prom, configs, configs, true)
+	require.Len(t, merged, 1)
+	require.Equal(t, AlertBackendProm, merged[0].Labels[AlertBackendLabel], "the live instance carries the rejection")
+	_, keep := merged[0].ApplyRelabelConfigs(configs...)
+	require.False(t, keep)
+}
+
+// A delivered record for an alert the live source no longer reports stays
+// as-is: the merge must not conflate it with a different live instance.
+func TestMergeAlertsIncludingDroppedKeepsUnmatchedDeliveredRecord(t *testing.T) {
+	replacePhase := relabel.DefaultRelabelConfig
+	replacePhase.NameValidationScheme = model.UTF8Validation
+	replacePhase.SourceLabels = model.LabelNames{"phase"}
+	replacePhase.TargetLabel = "phase"
+	replacePhase.Replacement = "blocked"
+
+	configs := []*relabel.Config{&replacePhase}
+
+	prom := []PrometheusAlert{{Labels: map[string]string{"alertname": "NodeAtRisk", "phase": "ready"}, State: "firing"}}
+	am := []PrometheusAlert{{Labels: map[string]string{"alertname": "Gone", "phase": "blocked"}, State: "firing"}}
+	applyAlertMetadata(prom, AlertSourcePlatform, AlertBackendProm)
+	applyAlertMetadata(am, AlertSourcePlatform, AlertBackendAM)
+
+	merged := mergePlatformAlerts(am, prom, configs, configs, true)
+	require.Len(t, merged, 1)
+	require.Equal(t, "Gone", merged[0].Labels["alertname"])
+	require.Equal(t, AlertBackendAM, merged[0].Labels[AlertBackendLabel])
+	// No upstream labels were copied from the unrelated live instance.
+	require.Equal(t, map[string]string{"alertname": "Gone", "phase": "blocked"}, merged[0].originalLabels)
 }
 
 func TestApplyRelabelConfigsReturnsDeepCopy(t *testing.T) {

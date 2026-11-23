@@ -9,12 +9,16 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,6 +63,24 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 	}
 
+	dir := t.TempDir()
+	caFile := filepath.Join(dir, "client-ca.crt")
+	require.NoError(t, os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0600))
+	certFile, keyFile := filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+	require.NoError(t, generateCertificate(t, certFile, keyFile, testHostname))
+	t.Setenv("KUBECONFIG", filepath.Join(dir, "missing-kubeconfig"))
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	production, _, _, err := createHTTPServer(ctx, &Config{
+		CertFile: certFile, PrivateKeyFile: keyFile, ClientCAFile: caFile,
+		Features: map[Feature]bool{Alerting: true},
+	}, nil)
+	require.NoError(t, err)
+	server := httptest.NewUnstartedServer(production.Handler)
+	server.TLS = production.TLSConfig
+	server.StartTLS()
+	t.Cleanup(server.Close)
+
 	// Untrusted, expired or wrongly-typed client certificates are rejected
 	// during the TLS handshake, before any route sees the request.
 	for _, tc := range []struct {
@@ -74,21 +96,12 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		{name: "server certificate", certificate: issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageServerAuth, false, false)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			mux := http.NewServeMux()
-			mux.Handle("/metrics", authorizeMetrics(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })))
-			mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-			server := httptest.NewUnstartedServer(mux)
-			// Mirror the serving configuration built by createHTTPServer:
-			// certificates are verified against the CA bundle at handshake
-			// time, /metrics additionally checks the scraper identity.
-			clientCAs := x509.NewCertPool()
-			clientCAs.AddCert(caCert)
-			server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: clientCAs}
-			server.StartTLS()
-			t.Cleanup(server.Close)
-			client := server.Client()
-			transport := client.Transport.(*http.Transport).Clone()
-			transport.TLSClientConfig = transport.TLSClientConfig.Clone()
+			transport := http.DefaultTransport.(*http.Transport).Clone()
+			roots := x509.NewCertPool()
+			servingPEM, err := os.ReadFile(certFile)
+			require.NoError(t, err)
+			require.True(t, roots.AppendCertsFromPEM(servingPEM))
+			transport.TLSClientConfig = &tls.Config{RootCAs: roots, ServerName: testHostname, MinVersion: tls.VersionTLS12}
 			// Present the certificate even when it is not issued by an
 			// acceptable CA: the server must reject it at the handshake.
 			if len(tc.certificate.Certificate) > 0 {
@@ -97,7 +110,7 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 					return &certificate, nil
 				}
 			}
-			client.Transport = transport
+			client := &http.Client{Transport: transport}
 			t.Cleanup(transport.CloseIdleConnections)
 			scrape := func(path string) (int, error) {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -108,13 +121,25 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 				if err != nil {
 					return 0, err
 				}
-				defer resp.Body.Close()
+				defer func() { require.NoError(t, resp.Body.Close()) }()
+				if path == "/metrics" && resp.StatusCode == http.StatusOK {
+					body, err := io.ReadAll(resp.Body)
+					require.NoError(t, err)
+					require.Contains(t, resp.Header.Get("Content-Type"), "text/plain")
+					require.Contains(t, string(body), "go_goroutines")
+					require.Contains(t, string(body), "process_start_time_seconds")
+					require.NotContains(t, string(body), "alerts_effective_active_at_timestamp_seconds")
+					require.NotContains(t, string(body), "alerts_dropped_active_at_timestamp_seconds")
+				}
 				return resp.StatusCode, nil
 			}
 			if tc.metricsStatus == 0 {
 				for _, path := range []string{"/metrics", "/health"} {
 					_, err := scrape(path)
-					require.Error(t, err, "untrusted client certificate must fail the TLS handshake")
+					// A timeout or dial failure also returns an error;
+					// only a server-side TLS alert proves the server
+					// evaluated the client certificate.
+					require.ErrorContains(t, err, "remote error: tls:")
 				}
 				return
 			}
@@ -126,46 +151,6 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 			require.Equal(t, http.StatusOK, status)
 		})
 	}
-	t.Run("metrics without alert management", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		dir := t.TempDir()
-		caFile := filepath.Join(dir, "client-ca.crt")
-		require.NoError(t, os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0600))
-		// Metrics authentication must not need Kubernetes credentials.
-		t.Setenv("KUBECONFIG", filepath.Join(dir, "missing-kubeconfig"))
-		certFile, keyFile := filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
-		require.NoError(t, generateCertificate(t, certFile, keyFile, testHostname))
-		server, _, err := createHTTPServer(ctx, &Config{
-			CertFile: certFile, PrivateKeyFile: keyFile, ClientCAFile: caFile,
-			Features: map[Feature]bool{Alerting: true},
-		})
-		require.NoError(t, err)
-		certificate := issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageClientAuth, false, false)
-		leaf, err := x509.ParseCertificate(certificate.Certificate[0])
-		require.NoError(t, err)
-		// A scrape accepted at handshake time is identified by the verified
-		// chain the TLS layer attaches to the request.
-		request := httptest.NewRequest(http.MethodGet, "https://plugin/metrics", nil)
-		request.TLS.PeerCertificates = []*x509.Certificate{leaf}
-		request.TLS.VerifiedChains = [][]*x509.Certificate{{leaf, caCert}}
-		var recorder *httptest.ResponseRecorder
-		require.NoError(t, wait.PollUntilContextCancel(ctx, time.Millisecond, true, func(context.Context) (bool, error) {
-			recorder = httptest.NewRecorder()
-			server.Handler.ServeHTTP(recorder, request)
-			return recorder.Code == http.StatusOK, nil
-		}))
-		require.Contains(t, recorder.Header().Get("Content-Type"), "text/plain")
-		for _, name := range []string{"go_goroutines", "process_start_time_seconds"} {
-			require.Contains(t, recorder.Body.String(), name)
-		}
-		require.NotContains(t, recorder.Body.String(), "alerts_effective_active_at_timestamp_seconds")
-		// The production router must reject scrapes without a client certificate.
-		unauthenticated := httptest.NewRequest(http.MethodGet, "https://plugin/metrics", nil)
-		recorder = httptest.NewRecorder()
-		server.Handler.ServeHTTP(recorder, unauthenticated)
-		require.Equal(t, http.StatusUnauthorized, recorder.Code)
-	})
 	t.Run("CA rotation and cached authentication", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
@@ -177,8 +162,12 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 			require.NoError(t, os.Rename(caFile+".tmp", caFile))
 		}
 		writeBundle(caDER)
-		provider, err := metricsClientCA(ctx, caFile)
+		provider, err := metricsClientCA(caFile)
 		require.NoError(t, err)
+		// The production server starts the watcher only after its serving
+		// controller registered as a listener; this test has no controller,
+		// so it starts the watcher directly.
+		go provider.Run(ctx, 1)
 		// Verify client certificates at handshake time against the bundle the
 		// provider currently caches, as the serving controller does.
 		server := httptest.NewUnstartedServer(authorizeMetrics(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })))
@@ -195,19 +184,22 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 			config.ClientCAs = clientCAs
 			return config, nil
 		}
-		client := server.Client()
-		transport := client.Transport.(*http.Transport).Clone()
-		transport.TLSClientConfig = transport.TLSClientConfig.Clone()
-		// Every scrape must perform a fresh handshake so that rotation is
-		// observed immediately, and the certificate must be presented even
-		// when the server no longer lists its issuer as acceptable.
-		transport.DisableKeepAlives = true
-		client.Transport = transport
-		t.Cleanup(transport.CloseIdleConnections)
+		// One transport per leaf with its certificate callback set before
+		// the first request: a timed-out scrape's dial goroutine can still
+		// be cloning a shared TLSClientConfig while the next scrape swaps
+		// the callback, racing the two certificate choices. KeepAlives stay
+		// disabled so every scrape performs a fresh handshake.
+		baseTransport := server.Client().Transport.(*http.Transport).Clone()
+		baseTransport.TLSClientConfig = baseTransport.TLSClientConfig.Clone()
+		baseTransport.DisableKeepAlives = true
 		scrape := func(certificate tls.Certificate) error {
+			transport := baseTransport.Clone()
+			transport.TLSClientConfig = transport.TLSClientConfig.Clone()
 			transport.TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 				return &certificate, nil
 			}
+			client := &http.Client{Transport: transport}
+			defer transport.CloseIdleConnections()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/metrics", nil)
@@ -216,7 +208,7 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			defer resp.Body.Close()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			return nil
 		}
@@ -232,7 +224,18 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		require.NoError(t, err)
 		writeBundle(newDER)
 		require.NoError(t, wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-			return scrape(oldLeaf) != nil, nil
+			err := scrape(oldLeaf)
+			if err == nil {
+				return false, nil
+			}
+			// Only a server-side TLS rejection proves the old certificate
+			// is no longer accepted; timeouts and connection errors fail
+			// the test instead of being read as revocation.
+			var urlErr *url.Error
+			if !errors.As(err, &urlErr) || !strings.Contains(urlErr.Error(), "remote error: tls:") {
+				return false, err
+			}
+			return true, nil
 		}))
 		newCA, err := x509.ParseCertificate(newDER)
 		require.NoError(t, err)
@@ -246,14 +249,12 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		// A failed reload keeps the last valid bundle. RunOnce performs the
 		// same load as the watcher, synchronously, so each failure is observed
 		// before the scrape.
-		reloader, ok := provider.(interface{ RunOnce(context.Context) error })
-		require.True(t, ok)
 		require.NoError(t, os.WriteFile(caFile, []byte("not a CA bundle"), 0600))
-		require.Error(t, reloader.RunOnce(ctx))
+		require.Error(t, provider.RunOnce(ctx))
 		require.NoError(t, scrape(newLeaf))
 		// Scrapes use the cached CA data even when the mounted file is unavailable.
 		require.NoError(t, os.Remove(caFile))
-		require.Error(t, reloader.RunOnce(ctx))
+		require.Error(t, provider.RunOnce(ctx))
 		require.NoError(t, scrape(newLeaf))
 		cancel()
 	})
@@ -284,8 +285,6 @@ func TestMetricsAuthenticationFailsClosedWithoutCA(t *testing.T) {
 // TestMetricsClientCAConfiguration verifies that metricsClientCA fails on a
 // missing or invalid CA bundle file.
 func TestMetricsClientCAConfiguration(t *testing.T) {
-	ctx := context.Background()
-
 	dir := t.TempDir()
 	for _, name := range []string{"missing", "invalid"} {
 		t.Run(name, func(t *testing.T) {
@@ -293,7 +292,7 @@ func TestMetricsClientCAConfiguration(t *testing.T) {
 			if name == "invalid" {
 				require.NoError(t, os.WriteFile(path, []byte("not a CA bundle"), 0600))
 			}
-			_, err := metricsClientCA(ctx, path)
+			_, err := metricsClientCA(path)
 			require.ErrorContains(t, err, "failed to load metrics client CA bundle")
 		})
 	}
@@ -302,9 +301,9 @@ func TestMetricsClientCAConfiguration(t *testing.T) {
 // TestMetricsClientCARequiresTLS verifies that configuring a client CA file
 // without TLS is rejected at startup.
 func TestMetricsClientCARequiresTLS(t *testing.T) {
-	_, _, err := createHTTPServer(context.Background(), &Config{
+	_, _, _, err := createHTTPServer(context.Background(), &Config{
 		ClientCAFile: filepath.Join(t.TempDir(), "client-ca.crt"),
 		Features:     map[Feature]bool{Alerting: true},
-	})
+	}, nil)
 	require.ErrorContains(t, err, "client CA file requires TLS to be enabled")
 }

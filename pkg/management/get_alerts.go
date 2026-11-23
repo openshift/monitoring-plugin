@@ -22,22 +22,38 @@ var cvoAlertNames = map[string]struct{}{
 }
 
 func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+	configs := c.k8sClient.RelabeledRules().Config()
+	req.DroppedAlertRelabelConfigs = configs
 	alerts, warnings, err := c.k8sClient.PrometheusAlerts().FetchAlerts(ctx, req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get prometheus alerts: %w", err)
 	}
 
-	configs := c.k8sClient.RelabeledRules().Config()
 	rules := c.k8sClient.RelabeledRules().List(ctx)
+	var originalRules map[string][]monitoringv1.Rule
+	if req.IncludeDropped {
+		originalRules = make(map[string][]monitoringv1.Rule)
+		for _, rule := range c.k8sClient.RelabeledRules().ListBeforeARC() {
+			originalRules[rule.Alert] = append(originalRules[rule.Alert], rule)
+		}
+	}
 
 	result := make([]k8s.PrometheusAlert, 0, len(alerts))
 	for _, alert := range alerts {
+		if req.IncludeDropped && alert.Labels[k8s.AlertSourceLabel] == k8s.AlertSourceUser &&
+			alert.Labels[k8s.AlertBackendLabel] == k8s.AlertBackendThanos &&
+			c.isPlatformTenancyCopy(alert.UpstreamLabels(), originalRules[alert.Labels[managementlabels.AlertNameLabel]]) {
+			continue
+		}
 		// Only apply relabel configs for platform alerts. User workload alerts
 		// already come from their own stack and should not be relabeled here.
 		if alert.Labels[k8s.AlertSourceLabel] != k8s.AlertSourceUser {
 			enriched, keep := alert.ApplyRelabelConfigs(configs...)
 			if !keep {
-				continue
+				if !req.IncludeDropped {
+					continue
+				}
+				enriched.Dropped = true
 			}
 			alert = *enriched
 		}
@@ -96,6 +112,47 @@ func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]
 	}
 
 	return result, warnings, nil
+}
+
+// Only suppress tenancy copies when all matching original rules agree on
+// platform ownership. Rule labels are subsets, so a more specific match
+// does not rule out a workload rule with fewer static labels. A templated
+// rule label cannot be verified against the rule snapshot, which stores
+// the template text while alert labels carry the evaluated value, so
+// templated labels are ignored rather than compared as text: a platform
+// rule with templated labels still matches its evaluated alerts, and a
+// workload rule with templated labels still vetoes the suppression. The
+// alert labels are captured upstream: applyAlertMetadata has already
+// replaced the source label on the tenancy copy, which would break the
+// subset match against rules that set it explicitly.
+func (c *client) isPlatformTenancyCopy(alertLabels map[string]string, rules []monitoringv1.Rule) bool {
+	matched := false
+	for _, rule := range rules {
+		if !isStaticSubset(sanitizeRuleLabels(rule.Labels), alertLabels) {
+			continue
+		}
+		if c.deriveAlertSource(rule.Labels) != k8s.AlertSourcePlatform {
+			return false
+		}
+		matched = true
+	}
+	return matched
+}
+
+// isStaticSubset reports whether every static label in sub is present with
+// the same value in sup. Templated values are skipped: the rule snapshot
+// stores the template text, which never equals the evaluated value the
+// alert carries.
+func isStaticSubset(sub map[string]string, sup map[string]string) bool {
+	for k, v := range sub {
+		if strings.Contains(v, "{{") {
+			continue
+		}
+		if sv, ok := sup[k]; !ok || sv != v {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *client) setRuleIDAndSourceIfMissing(ctx context.Context, alert *k8s.PrometheusAlert, rules []monitoringv1.Rule) {

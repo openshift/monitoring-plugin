@@ -93,32 +93,47 @@ func (c *namespaceCache) set(namespaces []string) {
 }
 
 type prometheusAlerts struct {
-	routeClient         routeclient.Interface
-	coreClient          corev1client.CoreV1Interface
-	config              *rest.Config
-	ruleManager         PrometheusRuleInterface
-	nsCache             *namespaceCache
-	tunnel              thanosPortForward
-	serviceCAMu         sync.Mutex
-	serviceCAWarn       sync.Once
-	serviceCAPEM        []byte
-	serviceCAExpiresAt  time.Time
-	deliveryConfigMu    sync.Mutex
-	deliveryConfigs     map[string]alertDeliveryConfigCacheEntry
-	deliveryConfigCalls singleflight.Group
+	routeClient            routeclient.Interface
+	coreClient             corev1client.CoreV1Interface
+	config                 *rest.Config
+	ruleManager            PrometheusRuleInterface
+	nsCache                *namespaceCache
+	tunnel                 thanosPortForward
+	serviceCAMu            sync.Mutex
+	serviceCAWarn          sync.Once
+	serviceCAPEM           []byte
+	serviceCAExpiresAt     time.Time
+	deliveryConfigMu       sync.Mutex
+	deliveryConfigs        map[string]alertDeliveryConfigCacheEntry
+	deliveryConfigFetchSeq uint64
+	deliveryConfigCalls    singleflight.Group
 }
 
 // AlertFetchStatus reports source availability to the internal metric collector.
 // Warnings remain available to API callers without changing their response format.
 type AlertFetchStatus struct {
-	PlatformUnavailable bool
-	UserUnavailable     bool
+	PlatformUnavailable     bool
+	UserUnavailable         bool
+	PlatformDropsIncomplete bool
 }
 
 // GetAlertsRequest holds parameters for filtering alerts
 type GetAlertsRequest struct {
 	// FetchStatus, when supplied, receives source availability for this fetch.
 	FetchStatus *AlertFetchStatus `json:"-"`
+	// IncludeDropped retains relabel-rejected instances for internal metrics.
+	// It is not exposed as an alerts API parameter.
+	IncludeDropped bool `json:"-"`
+	// DroppedAlertRelabelConfigs is the platform ARC snapshot used to
+	// evaluate live instances for both the API and metrics.
+	DroppedAlertRelabelConfigs []*relabel.Config `json:"-"`
+	// AllowPartialResults soft-fails an unavailable platform backend so
+	// internal callers can still refresh the remaining sources. The alerts
+	// API keeps failing the whole request instead.
+	AllowPartialResults bool `json:"-"`
+	// FetchSources limits the fetch to the listed sources (platform or
+	// user workload). Empty fetches every source.
+	FetchSources []string `json:"-"`
 	// Labels filters alerts by labels
 	Labels map[string]string
 	// State filters alerts by state: "firing", "pending", "silenced", or "" for all states
@@ -128,6 +143,17 @@ type GetAlertsRequest struct {
 type PrometheusAlert struct {
 	// Preserve upstream labels for delivery simulation before adding plugin metadata.
 	originalLabels map[string]string
+	// deliveryExternalLabels are Prometheus external labels captured at fetch
+	// time. Prometheus adds them before alert relabeling, so drop decisions
+	// and the final ARC evaluation must include them.
+	deliveryExternalLabels map[string]string
+	// Dropped records ARC rejection for internal metrics without changing State.
+	Dropped bool `json:"-"`
+	// FetchSource records the source the alert was fetched from. Enrichment
+	// can relabel the source label to a different source than the one that
+	// fetched the alert, so the metrics collector uses this field for
+	// per-source availability, snapshots, and retention.
+	FetchSource string `json:"-"`
 
 	Labels      map[string]string `json:"labels"`
 	Annotations map[string]string `json:"annotations"`
@@ -153,14 +179,37 @@ func (alert *PrometheusAlert) upstreamLabels() map[string]string {
 	return upstream
 }
 
-// ApplyRelabelConfigs returns a copy of the alert with Prometheus's alert
-// relabeling rules applied to its upstream labels, and reports whether the
-// alert survives relabeling, i.e. whether Prometheus would deliver it to
-// Alertmanager. The plugin's source and backend metadata labels are restored
-// on the returned copy. The receiver is left unchanged.
-func (alert *PrometheusAlert) ApplyRelabelConfigs(configs ...*relabel.Config) (*PrometheusAlert, bool) {
+// UpstreamLabels returns a copy of the labels the upstream sources
+// reported, before the plugin injected its source and backend metadata.
+func (alert *PrometheusAlert) UpstreamLabels() map[string]string {
+	return maps.Clone(alert.upstreamLabels())
+}
+
+// deliveryLabelBuilder builds the label set Prometheus relabeling evaluates:
+// upstream labels plus captured external labels, which Prometheus adds before
+// alert relabeling. Capturing them at fetch time keeps the drop decision in
+// mergePlatformAlerts and the final ARC evaluation in
+// ApplyRelabelConfigs on the same input.
+func (alert *PrometheusAlert) deliveryLabelBuilder() *labels.Builder {
 	builder := labels.NewBuilder(labels.FromMap(alert.upstreamLabels()))
-	keep := relabel.ProcessBuilder(builder, configs...)
+	for name, value := range alert.deliveryExternalLabels {
+		if builder.Get(name) == "" {
+			builder.Set(name, value)
+		}
+	}
+	return builder
+}
+
+// ApplyRelabelConfigs returns a copy of the alert with Prometheus's alert
+// relabeling rules applied to its upstream labels plus the external labels
+// captured at fetch time, and reports whether the alert survives relabeling,
+// i.e. whether Prometheus would deliver it to Alertmanager. The plugin's
+// source and backend metadata labels are restored on the returned copy. The
+// receiver is left unchanged. Alertmanager records are already delivered:
+// their labels may no longer contain the input a keep or drop rule tested.
+func (alert *PrometheusAlert) ApplyRelabelConfigs(configs ...*relabel.Config) (*PrometheusAlert, bool) {
+	builder := alert.deliveryLabelBuilder()
+	keep := alert.Labels[AlertBackendLabel] == AlertBackendAM || relabel.ProcessBuilder(builder, configs...)
 	for _, name := range []string{AlertSourceLabel, AlertBackendLabel} {
 		if value, exists := alert.Labels[name]; exists {
 			builder.Set(name, value)
@@ -219,33 +268,55 @@ func newPrometheusAlerts(routeClient routeclient.Interface, coreClient corev1cli
 	}
 }
 
+// wantsSource reports whether the request fetches the given source. An
+// empty FetchSources fetches every source.
+func (req *GetAlertsRequest) wantsSource(source string) bool {
+	if len(req.FetchSources) == 0 {
+		return true
+	}
+	for _, wanted := range req.FetchSources {
+		if wanted == source {
+			return true
+		}
+	}
+	return false
+}
+
 func (pa *prometheusAlerts) FetchAlerts(ctx context.Context, req GetAlertsRequest) ([]PrometheusAlert, []string, error) {
 	var warnings []string
-	if req.FetchStatus != nil {
-		*req.FetchStatus = AlertFetchStatus{}
+	if req.FetchStatus == nil {
+		req.FetchStatus = &AlertFetchStatus{}
 	}
+	*req.FetchStatus = AlertFetchStatus{}
 
-	platformAlerts, err := pa.getAlertsForSource(ctx, ClusterMonitoringNamespace, PlatformRouteName, PlatformAlertmanagerRouteName, AlertSourcePlatform)
-	if err != nil {
-		if req.FetchStatus != nil {
+	var platformAlerts []PrometheusAlert
+	if req.wantsSource(AlertSourcePlatform) {
+		var err error
+		platformAlerts, err = pa.getAlertsForSource(ctx, ClusterMonitoringNamespace, PlatformRouteName, PlatformAlertmanagerRouteName, AlertSourcePlatform, req)
+		if req.FetchStatus.PlatformDropsIncomplete {
+			warnings = append(warnings, "platform alert delivery settings or live alerts unavailable; ARC evaluation is incomplete")
+		}
+		if err != nil {
 			req.FetchStatus.PlatformUnavailable = true
+			// Namespace-scoped callers (Thanos tenancy) often lack platform
+			// Prometheus access, and partial-result callers prefer the remaining
+			// sources over a hard failure. Soft-fail so their results are still
+			// returned.
+			if namespaceFromLabels(req.Labels) == "" && !req.AllowPartialResults {
+				return nil, nil, err
+			}
+			warnings = append(warnings, fmt.Sprintf("failed to get platform alerts: %v", err))
 		}
-		// Namespace-scoped callers (Thanos tenancy) often lack platform
-		// Prometheus access, and status-tracking callers (the metrics
-		// collector) mark the platform source unavailable themselves.
-		// Soft-fail for both so the remaining sources are still returned.
-		if namespaceFromLabels(req.Labels) == "" && req.FetchStatus == nil {
-			return nil, nil, err
-		}
-		warnings = append(warnings, fmt.Sprintf("failed to get platform alerts: %v", err))
 	}
 
-	userAlerts, err := pa.getUserWorkloadAlerts(ctx, req)
-	if err != nil {
-		if req.FetchStatus != nil {
+	var userAlerts []PrometheusAlert
+	if req.wantsSource(AlertSourceUser) {
+		fetched, err := pa.getUserWorkloadAlerts(ctx, req)
+		if err != nil {
 			req.FetchStatus.UserUnavailable = true
+			warnings = append(warnings, fmt.Sprintf("failed to get user workload alerts: %v", err))
 		}
-		warnings = append(warnings, fmt.Sprintf("failed to get user workload alerts: %v", err))
+		userAlerts = fetched
 	}
 
 	mergedAlerts := append(platformAlerts, userAlerts...)
@@ -391,33 +462,148 @@ func (pa *prometheusAlerts) routeHealth(ctx context.Context, namespace string, r
 // getAlertsForSource fetches alerts from both Alertmanager and Prometheus
 // and merges the results. The fallback strategy is:
 //   - Both succeed: AM (firing+silenced) + Prom pending, with AM timestamps
-//     enriched from Prometheus activeAt.
-//   - AM only: AM alerts retain their timestamps.
+//     enriched from Prometheus activeAt. When dropConfigs is supplied, use
+//     Prometheus's live instances for alerts rejected by those configs.
+//   - AM only: AM alerts retain their timestamps. When dropConfigs is supplied,
+//     delivered records cannot be matched to live instances, so they are all
+//     kept and their ARC result stays undecided for this fetch.
 //   - Prom only: all Prom alerts returned (AM was unreachable).
 //   - Both fail: error propagated from Prometheus.
-func (pa *prometheusAlerts) getAlertsForSource(ctx context.Context, namespace string, promRouteName string, amRouteName string, source string) ([]PrometheusAlert, error) {
+func (pa *prometheusAlerts) getAlertsForSource(ctx context.Context, namespace string, promRouteName string, amRouteName string, source string, req GetAlertsRequest) ([]PrometheusAlert, error) {
 	amAlerts, amErr := pa.getAlertmanagerAlerts(ctx, namespace, amRouteName, source)
 	promAlerts, promErr := pa.getAlertsViaProxy(ctx, namespace, promRouteName, source)
 	// A caller denied by both backends has no visible alerts from this source.
 	if isForbiddenResponse(amErr) && isForbiddenResponse(promErr) {
+		// Keep the empty result for API callers, but report the denial to
+		// the collector: it must not treat it as a successful empty
+		// refresh and discard the source's previous snapshot.
+		if req.FetchStatus != nil {
+			switch source {
+			case AlertSourcePlatform:
+				req.FetchStatus.PlatformUnavailable = true
+			case AlertSourceUser:
+				req.FetchStatus.UserUnavailable = true
+			}
+		}
 		return nil, nil
 	}
 
-	if amErr == nil {
-		if promErr == nil {
-			pa.enrichActiveAtFromConfig(ctx, "route/"+namespace+"/"+promRouteName, amAlerts, promAlerts, func(configCtx context.Context) ([]byte, error) {
-				return pa.getPrometheusResponse(configCtx, namespace, promRouteName, PrometheusConfigPath)
-			})
-		}
-		pending := filterAlertsByState(promAlerts, "pending")
-		return append(amAlerts, pending...), nil
-	}
-
-	if promErr != nil {
+	if amErr != nil && promErr != nil {
 		return nil, fmt.Errorf("alertmanager: %w; prometheus: %w", amErr, promErr)
 	}
 
-	return promAlerts, nil
+	configs := req.DroppedAlertRelabelConfigs
+	if promErr != nil {
+		if len(configs) > 0 && req.FetchStatus != nil {
+			req.FetchStatus.PlatformDropsIncomplete = true
+		}
+		return amAlerts, nil
+	}
+	config := pa.enrichActiveAtFromConfig(ctx, "route/"+namespace+"/"+promRouteName, amAlerts, promAlerts, len(configs) > 0, func(configCtx context.Context) ([]byte, error) {
+		return pa.getPrometheusResponse(configCtx, namespace, promRouteName, PrometheusConfigPath)
+	})
+	if len(configs) > 0 {
+		if config == nil && len(promAlerts) > 0 {
+			if req.FetchStatus != nil {
+				req.FetchStatus.PlatformDropsIncomplete = true
+			}
+			// Do not expose live alerts whose ARC result is unknown. Delivered
+			// alerts can still be returned with a partial-results warning.
+			if amErr != nil {
+				return nil, fmt.Errorf("cannot evaluate live platform alerts without delivery settings: %w", amErr)
+			}
+			return amAlerts, nil
+		}
+		captureDeliveryExternalLabels(promAlerts, config)
+	}
+	if amErr != nil {
+		return promAlerts, nil
+	}
+	if len(configs) > 0 && config != nil {
+		return mergePlatformAlerts(amAlerts, promAlerts, configs, config.Alerting.RelabelConfigs, req.IncludeDropped), nil
+	}
+	return append(amAlerts, filterAlertsByState(promAlerts, "pending")...), nil
+}
+
+// captureDeliveryExternalLabels records Prometheus's external labels on live
+// instances so drop decisions evaluate the delivered label set.
+func captureDeliveryExternalLabels(promAlerts []PrometheusAlert, config *alertDeliveryConfig) {
+	if config == nil {
+		return
+	}
+	for i := range promAlerts {
+		promAlerts[i].deliveryExternalLabels = config.Global.ExternalLabels
+	}
+}
+
+// Match firing instances using Prometheus's delivery label transformations,
+// but decide rejection using the current ARC policy on pre-delivery labels.
+// Suppress an AM record only when a matching firing instance corroborates
+// the drop. A rejected instance corroborates the identities it actually
+// had: the labels it carried when the rejecting gate evaluated (delivery
+// transformations after that gate never ran) and its current pre-delivery
+// labels, which stay associated with the instance across configuration
+// changes. A kept instance corroborates its current and delivered
+// identities, so its own record is suppressed as redundant while live data
+// replaces it.
+func mergePlatformAlerts(amAlerts, promAlerts []PrometheusAlert, configs, deliveryConfigs []*relabel.Config, includeDropped bool) []PrometheusAlert {
+	transforms := gateFreeConfigs(deliveryConfigs)
+	survivors := make(map[string]bool, len(promAlerts))
+	var live []PrometheusAlert
+	for _, alert := range promAlerts {
+		// On rejection, the builder keeps the labels the instance had at the
+		// rejecting gate: the transformations before it were applied and the
+		// rest never ran.
+		builder := alert.deliveryLabelBuilder()
+		keep := relabel.ProcessBuilder(builder, configs...)
+		if alert.State == "firing" {
+			current := alertFingerprint(alert.deliveryLabelBuilder().Labels().Map())
+			if keep {
+				replayed := alert.deliveryLabelBuilder()
+				relabel.ProcessBuilder(replayed, transforms...)
+				for _, key := range []string{current, alertFingerprint(replayed.Labels().Map())} {
+					if key != "" {
+						survivors[key] = true
+					}
+				}
+			} else {
+				for _, key := range []string{current, alertFingerprint(builder.Labels().Map())} {
+					if key == "" {
+						continue
+					}
+					if _, matched := survivors[key]; !matched {
+						survivors[key] = false
+					}
+				}
+			}
+		}
+		if alert.State == "pending" || (includeDropped && !keep) {
+			live = append(live, alert)
+		}
+	}
+	result := make([]PrometheusAlert, 0, len(amAlerts)+len(live))
+	for _, alert := range amAlerts {
+		if keep, matched := survivors[alertFingerprint(alert.upstreamLabels())]; !matched || keep {
+			result = append(result, alert)
+		}
+	}
+	return append(result, live...)
+}
+
+// gateFreeConfigs filters out relabeling actions that only decide whether an
+// alert survives (keep, drop, keepequal, dropequal) and never modify labels.
+// Replaying only the remaining actions on a live instance yields the label
+// set its delivered record carries, whether or not the instance survived.
+func gateFreeConfigs(configs []*relabel.Config) []*relabel.Config {
+	filtered := make([]*relabel.Config, 0, len(configs))
+	for _, config := range configs {
+		switch config.Action {
+		case relabel.Keep, relabel.Drop, relabel.KeepEqual, relabel.DropEqual:
+		default:
+			filtered = append(filtered, config)
+		}
+	}
+	return filtered
 }
 
 func (pa *prometheusAlerts) getUserWorkloadAlerts(ctx context.Context, req GetAlertsRequest) ([]PrometheusAlert, error) {
@@ -440,14 +626,30 @@ func (pa *prometheusAlerts) getUserWorkloadAlerts(ctx context.Context, req GetAl
 
 	userNamespaces := pa.userRuleNamespaces(ctx)
 	if len(userNamespaces) > 0 {
-		alerts, err := pa.getAlertsViaThanosTenancyNamespaces(ctx, userNamespaces, AlertSourceUser)
-		if err == nil {
+		alerts, complete, err := pa.getAlertsViaThanosTenancyNamespaces(ctx, userNamespaces, AlertSourceUser)
+		switch {
+		case err != nil:
+			prometheusLog.Warnf("failed to get user workload alerts via thanos tenancy namespaces: %v", err)
+		case complete:
+			return alerts, nil
+		case len(alerts) > 0:
+			// Some namespaces did not answer. Keep the visible alerts for
+			// the response, but report the source as unavailable so the
+			// collector retains its previous snapshot instead of publishing
+			// a partial refresh.
+			if req.FetchStatus != nil {
+				req.FetchStatus.UserUnavailable = true
+			}
 			return alerts, nil
 		}
-		prometheusLog.Warnf("failed to get user workload alerts via thanos tenancy namespaces: %v", err)
+		// No visible results at all (every namespace denied, or none
+		// answered): fall back to the user routes below.
 	}
 
-	return pa.getAlertsForSource(ctx, UserWorkloadMonitoringNamespace, UserWorkloadRouteName, UserWorkloadAlertmanagerRouteName, AlertSourceUser)
+	// The denied-workload fallback must share the caller's fetch status:
+	// a caller denied both user backends keeps its previous snapshot
+	// instead of discarding it as a successful empty refresh.
+	return pa.getAlertsForSource(ctx, UserWorkloadMonitoringNamespace, UserWorkloadRouteName, UserWorkloadAlertmanagerRouteName, AlertSourceUser, GetAlertsRequest{FetchStatus: req.FetchStatus})
 }
 
 func shouldPreferUserAlertmanager(state string) bool {
@@ -479,7 +681,7 @@ func (pa *prometheusAlerts) getUserWorkloadAlertsViaAlertmanager(ctx context.Con
 		}
 	}
 
-	pa.enrichActiveAtFromConfig(ctx, configKey, alerts, promAlerts, getConfig)
+	pa.enrichActiveAtFromConfig(ctx, configKey, alerts, promAlerts, false, getConfig)
 	return append(alerts, filterAlertsByState(promAlerts, "pending")...), nil
 }
 
@@ -750,37 +952,42 @@ func (pa *prometheusAlerts) allNonPlatformNamespaces(ctx context.Context) []stri
 }
 
 // fanOutThanosTenancy calls fetch for each namespace and accumulates visible
-// results. A forbidden namespace contributes no results; other failures are
-// returned when no namespace yields results.
-func fanOutThanosTenancy[T any](namespaces []string, fetch func(string) ([]T, error)) ([]T, error) {
-	var out []T
+// results. It also reports whether every namespace answered: a forbidden
+// namespace contributes no results and marks the refresh incomplete, as does
+// any other per-namespace failure. When no namespace yields results, the
+// last non-forbidden failure is returned so callers can fall back to another
+// source.
+func fanOutThanosTenancy[T any](namespaces []string, fetch func(string) ([]T, error)) (out []T, complete bool, err error) {
+	complete = true
 	var lastErr error
 	for _, namespace := range namespaces {
-		results, err := fetch(namespace)
-		if err != nil {
-			if !isForbiddenResponse(err) {
-				lastErr = err
+		results, fetchErr := fetch(namespace)
+		if fetchErr != nil {
+			if !isForbiddenResponse(fetchErr) {
+				lastErr = fetchErr
 			}
+			complete = false
 			continue
 		}
 		out = append(out, results...)
 	}
-	if len(out) > 0 {
-		return out, nil
+	if len(out) == 0 && lastErr != nil {
+		return nil, false, lastErr
 	}
-	return out, lastErr
+	return out, complete, nil
 }
 
-func (pa *prometheusAlerts) getAlertsViaThanosTenancyNamespaces(ctx context.Context, namespaces []string, source string) ([]PrometheusAlert, error) {
+func (pa *prometheusAlerts) getAlertsViaThanosTenancyNamespaces(ctx context.Context, namespaces []string, source string) ([]PrometheusAlert, bool, error) {
 	return fanOutThanosTenancy(namespaces, func(ns string) ([]PrometheusAlert, error) {
 		return pa.getAlertsViaThanosTenancy(ctx, ns, source)
 	})
 }
 
 func (pa *prometheusAlerts) getRulesViaThanosTenancyNamespaces(ctx context.Context, namespaces []string, source string) ([]PrometheusRuleGroup, error) {
-	return fanOutThanosTenancy(namespaces, func(ns string) ([]PrometheusRuleGroup, error) {
+	groups, _, err := fanOutThanosTenancy(namespaces, func(ns string) ([]PrometheusRuleGroup, error) {
 		return pa.getRulesViaThanosTenancy(ctx, ns, source)
 	})
+	return groups, err
 }
 
 func (pa *prometheusAlerts) getRulesViaProxy(ctx context.Context, namespace string, routeName string, source string) ([]PrometheusRuleGroup, error) {
@@ -919,6 +1126,7 @@ func applyAlertMetadata(alerts []PrometheusAlert, source, backend string) {
 		}
 		alerts[i].Labels[AlertSourceLabel] = source
 		alerts[i].Labels[AlertBackendLabel] = backend
+		alerts[i].FetchSource = source
 	}
 }
 
@@ -1002,6 +1210,10 @@ type alertDeliveryConfigCacheEntry struct {
 	config    *alertDeliveryConfig
 	err       error
 	expiresAt time.Time
+	// writeSeq orders cache writes by fetch start, so a fetch that started
+	// before the newest stored entry cannot overwrite it when it finishes
+	// later.
+	writeSeq uint64
 }
 
 func (pa *prometheusAlerts) cachedAlertDeliveryConfig(ctx context.Context, key string, getConfig func(context.Context) ([]byte, error)) (*alertDeliveryConfig, error) {
@@ -1045,6 +1257,14 @@ func (pa *prometheusAlerts) lookupAlertDeliveryConfig(key string, serviceAccount
 }
 
 func (pa *prometheusAlerts) loadAlertDeliveryConfig(ctx context.Context, key string, serviceAccount bool, getConfig func(context.Context) ([]byte, error)) (*alertDeliveryConfig, error) {
+	// Capture the fetch order before reading: two fetches for the same key
+	// with different credentials can complete out of order, and the older
+	// fetch must not overwrite the newer one's result.
+	pa.deliveryConfigMu.Lock()
+	pa.deliveryConfigFetchSeq++
+	seq := pa.deliveryConfigFetchSeq
+	pa.deliveryConfigMu.Unlock()
+
 	configCtx, cancel := context.WithTimeout(ctx, alertDeliveryConfigTimeout)
 	defer cancel()
 	raw, err := getConfig(configCtx)
@@ -1060,8 +1280,9 @@ func (pa *prometheusAlerts) loadAlertDeliveryConfig(ctx context.Context, key str
 		}
 		now := time.Now()
 		current, exists := pa.deliveryConfigs[key]
-		if err == nil || !exists || current.err != nil || !now.Before(current.expiresAt) {
-			pa.deliveryConfigs[key] = alertDeliveryConfigCacheEntry{config: config, err: err, expiresAt: now.Add(alertDeliveryConfigTTL)}
+		superseded := exists && current.writeSeq > seq
+		if !superseded && (err == nil || !exists || current.err != nil || !now.Before(current.expiresAt)) {
+			pa.deliveryConfigs[key] = alertDeliveryConfigCacheEntry{config: config, err: err, expiresAt: now.Add(alertDeliveryConfigTTL), writeSeq: seq}
 		}
 		pa.deliveryConfigMu.Unlock()
 	}
@@ -1072,15 +1293,20 @@ func (pa *prometheusAlerts) loadAlertDeliveryConfig(ctx context.Context, key str
 	return config, err
 }
 
-func (pa *prometheusAlerts) enrichActiveAtFromConfig(ctx context.Context, key string, amAlerts, promAlerts []PrometheusAlert, getConfig func(context.Context) ([]byte, error)) {
-	if len(amAlerts) == 0 || len(promAlerts) == 0 {
-		return
+// enrichActiveAtFromConfig enriches ActiveAt from Prometheus's delivery
+// settings and returns them. When droppedEvaluation is set, the settings are
+// also fetched without Alertmanager alerts: every firing instance may have
+// been rejected by relabeling, so their absence must not skip the fetch.
+func (pa *prometheusAlerts) enrichActiveAtFromConfig(ctx context.Context, key string, amAlerts, promAlerts []PrometheusAlert, droppedEvaluation bool, getConfig func(context.Context) ([]byte, error)) *alertDeliveryConfig {
+	if len(promAlerts) == 0 || (len(amAlerts) == 0 && !droppedEvaluation) {
+		return nil
 	}
 	config, err := pa.cachedAlertDeliveryConfig(ctx, key, getConfig)
 	if err != nil {
 		config = nil
 	}
 	enrichActiveAt(amAlerts, promAlerts, config)
+	return config
 }
 
 // enrichActiveAt replaces ActiveAt in Alertmanager-sourced alerts with the
@@ -1196,8 +1422,9 @@ func externalLabelsReadWithoutValue(upstreamLabels map[string]string, config *al
 }
 
 // deliveryReadsLabel reports whether any rule reads the value of the label,
-// through a source label reference or a labelmap action. Labeldrop and
-// labelkeep inspect names, not values.
+// through a source label reference or a labelmap action. Keep/drop equal
+// compare the target label's value against the joined source values, so
+// they read the target too; labeldrop and labelkeep inspect names only.
 func deliveryReadsLabel(name string, configs []*relabel.Config) bool {
 	for _, rule := range configs {
 		for _, source := range rule.SourceLabels {
@@ -1206,6 +1433,9 @@ func deliveryReadsLabel(name string, configs []*relabel.Config) bool {
 			}
 		}
 		if rule.Action == relabel.LabelMap && rule.Regex.MatchString(name) {
+			return true
+		}
+		if (rule.Action == relabel.KeepEqual || rule.Action == relabel.DropEqual) && rule.TargetLabel == name {
 			return true
 		}
 	}

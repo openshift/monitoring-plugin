@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/handlers"
@@ -62,10 +64,20 @@ func (c *Config) IsTLSEnabled() bool {
 type PluginServer struct {
 	*http.Server
 	Config *Config
+	// startLeaderElection starts the alert-metrics leader elector; it is
+	// called once the HTTP listener is bound, so a replica that cannot
+	// serve never becomes leader. It is nil when alert management metrics
+	// are disabled.
+	startLeaderElection func()
 	// waitForLeaderElection blocks until the alert-metrics leader elector
-	// has stopped and released its lease after the server context is
-	// cancelled. It is nil when alert management metrics are disabled.
+	// stops and attempts Lease release after server context cancellation.
+	// It is nil when alert management metrics are disabled.
 	waitForLeaderElection func()
+	// httpDrained is closed once the shutdown drain attempt finished; the
+	// alert-metrics Lease release waits for it. It is nil when alert
+	// management metrics are disabled.
+	httpDrained chan struct{}
+	drainOnce   sync.Once
 }
 
 type PluginConfig struct {
@@ -103,7 +115,10 @@ func (pluginConfig *PluginConfig) MarshalJSON() ([]byte, error) {
 }
 
 func CreateServer(ctx context.Context, cfg *Config) (*PluginServer, error) {
-	httpServer, waitForLeaderElection, err := createHTTPServer(ctx, cfg)
+	// Closed once the HTTP server's shutdown drain attempt finished; the
+	// alert-metrics leader election waits for it before releasing its Lease.
+	httpDrained := make(chan struct{})
+	httpServer, startLeaderElection, waitForLeaderElection, err := createHTTPServer(ctx, cfg, httpDrained)
 	if err != nil {
 		return nil, err
 	}
@@ -111,37 +126,92 @@ func CreateServer(ctx context.Context, cfg *Config) (*PluginServer, error) {
 	return &PluginServer{
 		Config:                cfg,
 		Server:                httpServer,
+		startLeaderElection:   startLeaderElection,
 		waitForLeaderElection: waitForLeaderElection,
+		httpDrained:           httpDrained,
 	}, nil
 }
 
+// HTTPDrainTimeout bounds the graceful drain of in-flight scrapes, both
+// after a shutdown signal and after a terminal serving error.
+const HTTPDrainTimeout = 10 * time.Second
+
 func (s *PluginServer) StartHTTPServer() error {
+	// Bind the listener before starting the leader election: a replica that
+	// cannot bind its port must not acquire (or keep) the metrics Lease.
+	listener, err := net.Listen("tcp", s.Addr)
+	if err != nil {
+		return err
+	}
+	// ServeTLS can fail before Serve takes ownership of the listener, so
+	// this replica keeps ownership until serving ends. Serve closes the
+	// listener itself; closing it again here is harmless.
+	defer func() { _ = listener.Close() }()
+	if s.startLeaderElection != nil {
+		s.startLeaderElection()
+	}
+	var serveErr error
 	if s.Config.IsTLSEnabled() {
 		log.Infof("listening for https on %s", s.Addr)
-		return s.ListenAndServeTLS(s.Config.CertFile, s.Config.PrivateKeyFile)
+		serveErr = s.ServeTLS(listener, s.Config.CertFile, s.Config.PrivateKeyFile)
+	} else {
+		log.Infof("listening for http on %s", s.Addr)
+		serveErr = s.Serve(listener)
 	}
-	log.Infof("listening for http on %s", s.Addr)
-	return s.ListenAndServe()
+	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+		// A terminal serving error aborts the caller, but not before the
+		// in-flight scrapes get their bounded drain and the metrics Lease
+		// is released: without this, the Lease would only expire while
+		// this replica is already gone. The drain also unblocks the
+		// elector's release wait.
+		log.Errorf("serving failed: %v", serveErr)
+		drainCtx, cancel := context.WithTimeout(context.Background(), HTTPDrainTimeout)
+		defer cancel()
+		if err := s.Shutdown(drainCtx); err != nil {
+			log.Errorf("failed to drain after the serving error: %v", err)
+		}
+		s.WaitForLeaderElection()
+	}
+	return serveErr
 }
 
+// Shutdown gracefully stops the HTTP server. Once the drain attempt
+// finished, it also unblocks the alert-metrics Lease release, so a newly
+// elected replica cannot serve the same series while this one still drains
+// in-flight scrapes. When the graceful drain fails, the remaining
+// connections are closed before the Lease is released: after that, no
+// in-flight scrape can still complete.
 func (s *PluginServer) Shutdown(ctx context.Context) error {
+	defer s.markHTTPDrained()
 	if s.Server != nil {
-		return s.Server.Shutdown(ctx)
+		if err := s.Server.Shutdown(ctx); err != nil {
+			_ = s.Close()
+			return err
+		}
 	}
 	return nil
 }
 
+// markHTTPDrained unblocks the alert-metrics Lease release. Safe to call
+// more than once and when alert management metrics are disabled.
+func (s *PluginServer) markHTTPDrained() {
+	if s.httpDrained != nil {
+		s.drainOnce.Do(func() { close(s.httpDrained) })
+	}
+}
+
 // WaitForLeaderElection blocks until the alert-metrics leader elector has
-// stopped and released its lease after the server context is cancelled, or a
-// timeout elapses. It returns immediately when alert management metrics are
-// disabled. Call it after StartHTTPServer has returned during shutdown.
+// stopped and attempted Lease release after the server context is cancelled
+// and the HTTP drain finished, or a timeout elapses. It returns immediately
+// when alert management metrics are disabled. Call it after StartHTTPServer
+// has returned during shutdown.
 func (s *PluginServer) WaitForLeaderElection() {
 	if s.waitForLeaderElection != nil {
 		s.waitForLeaderElection()
 	}
 }
 
-func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), error) {
+func createHTTPServer(ctx context.Context, cfg *Config, httpDrained <-chan struct{}) (*http.Server, func(), func(), error) {
 	hasFeatures := false
 	for _, enabled := range cfg.Features {
 		if enabled {
@@ -150,7 +220,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 		}
 	}
 	if !hasFeatures {
-		return nil, nil, fmt.Errorf("cannot start server without any features selected")
+		return nil, nil, nil, fmt.Errorf("cannot start server without any features selected")
 	}
 
 	acmMode := cfg.Features[AcmAlerting]
@@ -159,18 +229,18 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 	acmLocationsLength := len(cfg.AlertmanagerUrl) + len(cfg.ThanosQuerierUrl)
 
 	if acmLocationsLength > 0 && !acmMode {
-		return nil, nil, fmt.Errorf("alertmanager and thanos-querier cannot be set without the 'acm-alerting' feature flag")
+		return nil, nil, nil, fmt.Errorf("alertmanager and thanos-querier cannot be set without the 'acm-alerting' feature flag")
 	}
 	if acmLocationsLength == 0 && acmMode {
-		return nil, nil, fmt.Errorf("alertmanager and thanos-querier must be set to use the 'acm-alerting' feature flag")
+		return nil, nil, nil, fmt.Errorf("alertmanager and thanos-querier must be set to use the 'acm-alerting' feature flag")
 	}
 
 	if cfg.Port == int(monitoring.AlertmanagerPort) || cfg.Port == int(monitoring.ThanosQuerierPort) {
-		return nil, nil, fmt.Errorf("cannot set default port to reserved port %d", cfg.Port)
+		return nil, nil, nil, fmt.Errorf("cannot set default port to reserved port %d", cfg.Port)
 	}
 
 	if cfg.ClientCAFile != "" && !cfg.IsTLSEnabled() {
-		return nil, nil, fmt.Errorf("client CA file requires TLS to be enabled")
+		return nil, nil, nil, fmt.Errorf("client CA file requires TLS to be enabled")
 	}
 
 	var k8sconfig *rest.Config
@@ -179,12 +249,12 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 	if acmMode || alertManagementAPIMode || tracingMode {
 		k8sconfig, err = loadKubeConfig()
 		if err != nil {
-			return nil, nil, fmt.Errorf("cannot load kubernetes config: %w", err)
+			return nil, nil, nil, fmt.Errorf("cannot load kubernetes config: %w", err)
 		}
 
 		k8sclient, err = dynamic.NewForConfig(k8sconfig)
 		if err != nil {
-			return nil, nil, fmt.Errorf("error creating dynamicClient: %w", err)
+			return nil, nil, nil, fmt.Errorf("error creating dynamicClient: %w", err)
 		}
 	} else {
 		k8sclient = nil
@@ -208,7 +278,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 		// relabeled-rules cache freezes.
 		k8sClient, err := k8s.NewClient(ctx, k8sconfig)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to create k8s client for alert management API: %w", err)
+			return nil, nil, nil, fmt.Errorf("failed to create k8s client for alert management API: %w", err)
 		}
 
 		const initTimeout = 30 * time.Second
@@ -216,7 +286,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 		defer initCancel()
 
 		if err := k8sClient.TestConnection(initCtx); err != nil {
-			return nil, nil, fmt.Errorf("failed to connect to kubernetes cluster for alert management API: %w", err)
+			return nil, nil, nil, fmt.Errorf("failed to connect to kubernetes cluster for alert management API: %w", err)
 		}
 
 		managementClient = management.New(ctx, k8sClient)
@@ -228,16 +298,18 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 	// OCP monitoring: the deploying operator always enables TLS.
 	metricsAuthorizer := mux.MiddlewareFunc(func(next http.Handler) http.Handler { return next })
 	var clientCA dynamiccertificates.CAContentProvider
+	var clientCAWatcher *dynamiccertificates.DynamicFileCAContent
 	if cfg.IsTLSEnabled() {
 		if cfg.ClientCAFile != "" {
-			provider, err := metricsClientCA(ctx, cfg.ClientCAFile)
+			provider, err := metricsClientCA(cfg.ClientCAFile)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			// Client certificates are verified against the provider at TLS
 			// handshake time (see below); authorizeMetrics then checks the
 			// scraper identity.
 			clientCA = provider
+			clientCAWatcher = provider
 			metricsAuthorizer = authorizeMetrics
 		} else {
 			// Fail closed: without a client CA bundle, scrapes cannot be
@@ -246,9 +318,9 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 			metricsAuthorizer = denyAllMetrics
 		}
 	}
-	router, pluginConfig, waitForLeaderElection, err := setupRoutes(ctx, cfg, managementClient, tracingClient, k8sconfig, metricsAuthorizer)
+	router, pluginConfig, startLeaderElection, waitForLeaderElection, err := setupRoutes(ctx, cfg, managementClient, tracingClient, k8sconfig, metricsAuthorizer, httpDrained)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to set up routes: %w", err)
+		return nil, nil, nil, fmt.Errorf("failed to set up routes: %w", err)
 	}
 
 	tlsConfig := &tls.Config{}
@@ -257,7 +329,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 	if tlsEnabled {
 		baseTLSConfig, err := newBaseTLSConfig(cfg)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		tlsConfig = baseTLSConfig
 
@@ -300,7 +372,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 		// Prime the serving configuration, including the client CA pool,
 		// before the server starts accepting connections.
 		if err := ctrl.RunOnce(); err != nil {
-			return nil, nil, fmt.Errorf("failed to initialize serving certificate controller: %w", err)
+			return nil, nil, nil, fmt.Errorf("failed to initialize serving certificate controller: %w", err)
 		}
 		// Configure the server to use the cert/key pair for all client connections.
 		tlsConfig.GetConfigForClient = ctrl.GetConfigForClient
@@ -309,6 +381,10 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 		certKeyPair.AddListener(ctrl)
 		if clientCA != nil {
 			clientCA.AddListener(ctrl)
+			// Start the CA bundle watcher only now, after the serving
+			// controller registered as its listener: a file change observed
+			// before the registration would not reach anyone.
+			go clientCAWatcher.Run(ctx, 1)
 		}
 
 		// Start certificate controllers in background
@@ -340,10 +416,10 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 		startProxy(cfg, k8sclient, tlsConfig, timeout, monitoring.ThanosQuerierKind, monitoring.ThanosQuerierPort)
 	}
 
-	return httpServer, waitForLeaderElection, nil
+	return httpServer, startLeaderElection, waitForLeaderElection, nil
 }
 
-func setupRoutes(ctx context.Context, cfg *Config, managementClient management.Client, tracingClient *dynamic.DynamicClient, k8sconfig *rest.Config, metricsAuthorizer mux.MiddlewareFunc) (*mux.Router, *PluginConfig, func(), error) {
+func setupRoutes(ctx context.Context, cfg *Config, managementClient management.Client, tracingClient *dynamic.DynamicClient, k8sconfig *rest.Config, metricsAuthorizer mux.MiddlewareFunc, httpDrained <-chan struct{}) (*mux.Router, *PluginConfig, func(), func(), error) {
 	configHandlerFunc, pluginConfig := configHandler(cfg)
 
 	router := mux.NewRouter()
@@ -355,16 +431,16 @@ func setupRoutes(ctx context.Context, cfg *Config, managementClient management.C
 	router.Path("/features").HandlerFunc(featuresHandler(cfg))
 	router.Path("/config").HandlerFunc(configHandlerFunc)
 
-	var waitForLeaderElection func()
+	var startLeaderElection, waitForLeaderElection func()
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	if managementClient != nil {
 		managementRouter := managementrouter.New(managementClient)
 		router.PathPrefix("/api/v1/alerting").Handler(managementRouter)
 		var err error
-		waitForLeaderElection, err = metrics.Register(ctx, registry, managementClient, k8sconfig)
+		startLeaderElection, waitForLeaderElection, err = metrics.Register(ctx, registry, managementClient, k8sconfig, httpDrained)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("failed to register alert management metrics: %w", err)
+			return nil, nil, nil, nil, fmt.Errorf("failed to register alert management metrics: %w", err)
 		}
 	}
 	if tracingClient != nil {
@@ -377,7 +453,7 @@ func setupRoutes(ctx context.Context, cfg *Config, managementClient management.C
 
 	router.PathPrefix("/").Handler(filesHandler(http.Dir(cfg.StaticPath)))
 
-	return router, pluginConfig, waitForLeaderElection, nil
+	return router, pluginConfig, startLeaderElection, waitForLeaderElection, nil
 }
 
 func setupProxyRoutes(cfg *Config, k8sclient *dynamic.DynamicClient, kind monitoring.KindType) *mux.Router {

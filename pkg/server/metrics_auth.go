@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 
@@ -10,15 +9,15 @@ import (
 
 const metricsScraperIdentity = "system:serviceaccount:openshift-monitoring:prometheus-k8s"
 
-// metricsClientCA loads the client CA bundle mounted by the operator and keeps
-// it synchronized with the file. Scrapes keep using the last valid bundle in
-// memory while the file is missing or invalid.
-func metricsClientCA(ctx context.Context, filename string) (dynamiccertificates.CAContentProvider, error) {
+// metricsClientCA loads the client CA bundle mounted by the operator. Scrapes
+// keep using the last valid bundle in memory while the file is missing or
+// invalid. The caller starts the file watcher via Run once it registered as
+// a listener, so no change observed before the registration is lost.
+func metricsClientCA(filename string) (*dynamiccertificates.DynamicFileCAContent, error) {
 	ca, err := dynamiccertificates.NewDynamicCAContentFromFile("metrics-client-ca", filename)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load metrics client CA bundle: %w", err)
 	}
-	go ca.Run(ctx, 1)
 	return ca, nil
 }
 

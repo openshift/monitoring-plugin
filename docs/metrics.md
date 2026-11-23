@@ -2,8 +2,8 @@
 
 The backend serves Prometheus metrics at `/metrics` on its HTTPS listener.
 Go and process metrics are available regardless of the `alert-management-api`
-feature. With that feature enabled, the endpoint also exposes the effective
-alert timestamp metrics described below.
+feature. With that feature enabled, the endpoint also exposes cleanup metrics
+and the effective and dropped alert timestamp metrics described below.
 
 Authentication and authorization follow the [OpenShift metrics conventions](https://github.com/openshift/enhancements/blob/master/CONVENTIONS.md#handling-kube-apiserver-disruption).
 The endpoint authorizes `system:serviceaccount:openshift-monitoring:prometheus-k8s`
@@ -19,7 +19,8 @@ management feature:
 - Mount the `openshift-monitoring/metrics-client-ca` ConfigMap at
   `/etc/tls/client` and set `--client-ca-file=/etc/tls/client/client-ca.crt`.
   The backend reloads the mounted CA bundle when it rotates; no additional
-  Kubernetes API permissions are needed for metrics authentication.
+  Kubernetes API permissions are needed for metrics authentication. The new
+trust bundle applies to new TLS handshakes, not established connections.
 - A ServiceMonitor selecting the plugin service, for example:
 
   ```yaml
@@ -33,7 +34,9 @@ management feature:
     - port: https
       scheme: https
       honorLabels: true
-    scrapeClassName: tls-client-certificate-auth
+      tlsConfig:
+        serverName: monitoring-plugin.openshift-monitoring.svc
+    scrapeClass: tls-client-certificate-auth
     selector:
       matchLabels:
         app.kubernetes.io/name: monitoring-plugin
@@ -49,18 +52,27 @@ management feature:
   plugin's. Target labels the alert does not define are still attached, so a
   series whose alert lacks `instance` or `pod` carries the plugin pod's
   target labels and changes identity when the leader moves to another pod.
+  The companion CMO ServiceMonitor omits `honorLabels` and uses the default
+  (`false`), so query colliding alert labels as `exported_<label>` (for
+  example, `exported_namespace`).
 
 When alert management is enabled, the plugin service account also needs `get`,
 `create`, and `update` on coordination API Leases in `openshift-monitoring`.
 The alert collector uses the `monitoring-plugin-metrics` Lease so only the
-leader emits alert metrics. Lease election tolerates API disruption
+leader emits both alert metric families. Lease election tolerates API disruption
 using the OpenShift timing defaults, and replicas rejoin after losing a lease.
-When the server shuts down gracefully, the leader releases the Lease so
-a replacement can take over without waiting for the Lease to expire. A new
+On SIGTERM or SIGINT, the leader stops emitting alert samples and waits for
+in-flight scrapes to drain before attempting
+to release its Lease. If release fails, takeover waits for Lease expiry. General
+and cleanup metrics remain available on every replica, but the orphan cleanup
+itself runs only on the lease holder so replicas do not double-count cleanup
+work; if the Lease cannot be read, the cleanup is skipped and retried
+after a short delay, so it never widens beyond the confirmed holder. A new
 leadership term starts with an empty alert snapshot, and fetches from
 previous terms are ignored. The collector refreshes each source once per
 interval (30 seconds by default) whether or not it is scraped, and a source's
-series expire two refresh intervals after its last successful refresh: the
+series expire two refresh intervals after the start of its last successful
+refresh: the
 slack of one interval tolerates a single slow or failed fetch, while a source
 whose fetches stop disappears from the metric. Slow fetches cannot extend
 freshness. Sources are tracked independently: if either retrieval fails,
@@ -71,15 +83,44 @@ of serving without alert metrics.
 ## Alert management metrics
 
 `alerts_effective_active_at_timestamp_seconds` contains each alert that survives
-ARC relabeling. Its value is the earliest active timestamp in Unix seconds,
+ARC relabeling. Its value is the active timestamp in Unix seconds,
 with labels after relabeling, classification labels, and `alertstate`.
-Alerts whose effective labels and state
-are identical produce one series with the earliest timestamp. Overlapping backends
-are deduplicated with Alertmanager preferred over Prometheus and Thanos;
-Thanos-only user-workload alerts are retained. Alerts without an active
-timestamp are excluded.
+Alerts whose effective labels and state are identical produce one series, and
+within a source snapshot the earliest timestamp wins. Overlapping backends
+are deduplicated with Alertmanager preferred over Prometheus and Thanos, and
+the preferred backend's activation time is kept: sources are observed at
+different times, so an earlier timestamp from another source can belong to a
+previous occurrence of the same alert. Thanos-only user-workload alerts are retained. The collector skips Thanos
+tenancy copies that match only platform rules before relabeling. Ambiguous
+matches are retained to avoid hiding workload alerts. Alerts without an
+active timestamp are excluded.
 
 Its `alertstate` label can be `firing`, `pending`, or `silenced`.
+
+`alerts_dropped_active_at_timestamp_seconds` separately exposes platform
+instances rejected by an AlertRelabelConfig while they remain active or pending
+in Prometheus, even after they disappear from Alertmanager. Its `alertstate`
+label retains the original `pending` or `firing` state. The value is the original
+`activeAt` timestamp, and labels include changes made before the rejecting
+relabel rule. Drop decisions evaluate the delivered label set, including
+external labels Prometheus adds before relabeling, so a rule matching an
+external label also rejects the instance. Those external labels are read from a
+short-lived delivery-config cache, so after Prometheus reloads a changed
+external label, drop decisions keep using the previous value until a
+refresh successfully reads the new settings from the cache and publishes the
+resulting snapshot. The cache interval bounds only how long the cache can
+serve the old settings, not when the correction becomes visible: until that
+refresh completes, the dropped family can keep reporting the previous
+decision. Platform instances identified as
+dropped are excluded from the effective metric. Once a complete refresh no
+longer reports the instance, its dropped series is removed. Disabled rules
+with no active instance produce no series. If live Prometheus data or the
+delivery settings cannot be read, the previous dropped snapshot can expire
+but is not refreshed from Alertmanager alone. Alertmanager records retain
+their delivered labels and remain effective unless every matching live firing
+instance is rejected. The alerts API omits rejected
+instances and warns when delivery settings are unavailable rather than
+returning pending platform alerts it cannot evaluate.
 
 To match Alertmanager timestamps to Prometheus `activeAt`, the plugin reads
 Prometheus's `/api/v1/status/config` endpoint and applies its alert relabeling
@@ -135,25 +176,54 @@ PrometheusRule resources (CNV-87536); this repository does not install them.
 They alert on the exposed series and are separate from any health monitoring
 of the plugin component itself.
 
+Cleanup exposes these additional metrics:
+
+- `monitoring_plugin_alert_relabel_config_gc_list_total`: all cleanup list
+  attempts, including failures.
+- `monitoring_plugin_alert_relabel_config_gc_list_errors_total`: failed cleanup
+  list operations.
+- `monitoring_plugin_alert_relabel_config_gc_delete_total`: all orphan deletion
+  attempts, including failures.
+- `monitoring_plugin_alert_relabel_config_gc_delete_errors_total`: failed
+  deletions of orphaned configurations.
+- `monitoring_plugin_alert_relabel_config_gitops_orphans`: GitOps-managed
+  configurations whose associated rule is absent. They require manual cleanup.
+
+The cleanup feature logs errors and GitOps warnings even when these metrics are
+not scraped. Non-GitOps orphans are marked with
+`monitoring.openshift.io/orphaned-since` and retained for at least 15 minutes.
+When the associated rule returns, the marker is cleared. A scheduled retry
+ensures cleanup continues even if no more rule events arrive.
+
 ## E2E testing
 
 The metrics E2E tests require a kubeconfig that can read
-`openshift-monitoring/metrics-client-certs` and create routes in
-`openshift-monitoring`. They use the secret's `tls.crt` and `tls.key` for
+`openshift-monitoring/metrics-client-certs` and manage routes in
+`openshift-monitoring`. The tests fetch a route before creating it and poll
+it afterwards (`get` and `create`), update a pre-existing route that lacks
+the load-balancing annotation they set (`update`), and delete their route on
+cleanup so an otherwise successful run cannot fail (`delete`). They use
+the secret's `tls.crt` and `tls.key` for
 scrapes. `PLUGIN_URL` usually points at a reencrypt route, which terminates
 TLS at the router and cannot forward the scrape client certificate, so the
 tests create their own passthrough route to the plugin service and scrape
 through it. As with the existing test framework, serving certificate
 validation is disabled for that route and its certificates.
 
-Run `make test-e2e` against that backend. A CI runner that starts the backend
+Run `make test-e2e` against that backend, with `KUBECONFIG` and `PLUGIN_URL`
+set; the framework rejects an unset `KUBECONFIG` even when the default
+kubeconfig is valid. A CI runner that starts the backend
 over plain HTTP must enable TLS and update `PLUGIN_URL` before running this
 suite.
 
 Effective-alert and cleanup tests also require `alert-management-api` enabled.
 The leader-election test additionally reads the plugin deployment, pods, and
-the `monitoring-plugin-metrics` Lease, and scales the deployment to two
-replicas when the cluster runs fewer, restoring the original count afterwards.
+the `monitoring-plugin-metrics` Lease, and opens port forwards to the plugin
+pods. The orphan cleanup test creates and deletes a Role and RoleBinding in
+the namespace under test and updates AlertRelabelConfigs and PrometheusRules,
+so the kubeconfig needs those write permissions. The leader-election test
+skips deployments with fewer than
+two desired replicas and does not change the replica count.
 The orphan cleanup test verifies the initial marker, then ages it to exercise
 deletion without waiting 15 minutes.
 
