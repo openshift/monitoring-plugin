@@ -2,21 +2,30 @@ package k8s
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	routev1 "github.com/openshift/api/route/v1"
 	routeclient "github.com/openshift/client-go/route/clientset/versioned"
+	"github.com/prometheus/common/model"
+	"github.com/prometheus/prometheus/model/labels"
+	"github.com/prometheus/prometheus/model/relabel"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/singleflight"
+	"gopkg.in/yaml.v2"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
@@ -35,6 +44,10 @@ const (
 	// so a rotated CA is picked up without restarting the plugin.
 	serviceCACacheTTL      = time.Minute
 	maxTenancyProbeTargets = 3
+	// Cache parsed delivery settings to avoid a config request on every alerts
+	// poll, while observing relabel changes within one refresh interval.
+	alertDeliveryConfigTTL     = 30 * time.Second
+	alertDeliveryConfigTimeout = time.Second
 
 	// serviceCAFileEnv points at the test cluster service CA when the
 	// plugin runs outside that cluster (e2e-management-api). The default
@@ -80,20 +93,32 @@ func (c *namespaceCache) set(namespaces []string) {
 }
 
 type prometheusAlerts struct {
-	routeClient        routeclient.Interface
-	coreClient         corev1client.CoreV1Interface
-	config             *rest.Config
-	ruleManager        PrometheusRuleInterface
-	nsCache            *namespaceCache
-	tunnel             thanosPortForward
-	serviceCAMu        sync.Mutex
-	serviceCAWarn      sync.Once
-	serviceCAPEM       []byte
-	serviceCAExpiresAt time.Time
+	routeClient         routeclient.Interface
+	coreClient          corev1client.CoreV1Interface
+	config              *rest.Config
+	ruleManager         PrometheusRuleInterface
+	nsCache             *namespaceCache
+	tunnel              thanosPortForward
+	serviceCAMu         sync.Mutex
+	serviceCAWarn       sync.Once
+	serviceCAPEM        []byte
+	serviceCAExpiresAt  time.Time
+	deliveryConfigMu    sync.Mutex
+	deliveryConfigs     map[string]alertDeliveryConfigCacheEntry
+	deliveryConfigCalls singleflight.Group
+}
+
+// AlertFetchStatus reports source availability to the internal metric collector.
+// Warnings remain available to API callers without changing their response format.
+type AlertFetchStatus struct {
+	PlatformUnavailable bool
+	UserUnavailable     bool
 }
 
 // GetAlertsRequest holds parameters for filtering alerts
 type GetAlertsRequest struct {
+	// FetchStatus, when supplied, receives source availability for this fetch.
+	FetchStatus *AlertFetchStatus `json:"-"`
 	// Labels filters alerts by labels
 	Labels map[string]string
 	// State filters alerts by state: "firing", "pending", "silenced", or "" for all states
@@ -101,6 +126,12 @@ type GetAlertsRequest struct {
 }
 
 type PrometheusAlert struct {
+	// Preserve upstream labels for delivery simulation before adding plugin metadata.
+	originalLabels map[string]string
+	// fetchSource records the backend the alert was fetched from, before
+	// enrichment relabels AlertSourceLabel from the matched rule.
+	fetchSource string
+
 	Labels      map[string]string `json:"labels"`
 	Annotations map[string]string `json:"annotations"`
 	State       string            `json:"state"`
@@ -110,6 +141,51 @@ type PrometheusAlert struct {
 	AlertRuleId    string `json:"alertRuleId,omitempty"`
 	AlertComponent string `json:"alertComponent,omitempty"`
 	AlertLayer     string `json:"alertLayer,omitempty"`
+}
+
+// FetchSource returns the backend the alert was fetched from, recorded at
+// fetch time. Unlike AlertSourceLabel it is not rewritten by enrichment, so
+// availability tracking can group alerts by the fetch that actually
+// returned them. Hand-built alerts without a recorded source fall back to
+// the label.
+func (alert *PrometheusAlert) FetchSource() string {
+	if alert.fetchSource != "" {
+		return alert.fetchSource
+	}
+	return alert.Labels[AlertSourceLabel]
+}
+
+// upstreamLabels returns the labels before plugin metadata was injected.
+// Hand-built alerts without a captured upstream map can only distinguish the
+// reserved metadata by name.
+func (alert *PrometheusAlert) upstreamLabels() map[string]string {
+	if alert.originalLabels != nil {
+		return alert.originalLabels
+	}
+	upstream := maps.Clone(alert.Labels)
+	delete(upstream, AlertSourceLabel)
+	delete(upstream, AlertBackendLabel)
+	return upstream
+}
+
+// ApplyRelabelConfigs returns a copy of the alert with Prometheus's alert
+// relabeling rules applied to its upstream labels, and reports whether the
+// alert survives relabeling, i.e. whether Prometheus would deliver it to
+// Alertmanager. The plugin's source and backend metadata labels are restored
+// on the returned copy. The receiver is left unchanged.
+func (alert *PrometheusAlert) ApplyRelabelConfigs(configs ...*relabel.Config) (*PrometheusAlert, bool) {
+	builder := labels.NewBuilder(labels.FromMap(alert.upstreamLabels()))
+	keep := relabel.ProcessBuilder(builder, configs...)
+	for _, name := range []string{AlertSourceLabel, AlertBackendLabel} {
+		if value, exists := alert.Labels[name]; exists {
+			builder.Set(name, value)
+		}
+	}
+	enriched := *alert
+	enriched.Labels = builder.Labels().Map()
+	enriched.Annotations = maps.Clone(alert.Annotations)
+	enriched.originalLabels = maps.Clone(alert.originalLabels)
+	return &enriched, keep
 }
 
 type prometheusAlertsData struct {
@@ -160,12 +236,20 @@ func newPrometheusAlerts(routeClient routeclient.Interface, coreClient corev1cli
 
 func (pa *prometheusAlerts) FetchAlerts(ctx context.Context, req GetAlertsRequest) ([]PrometheusAlert, []string, error) {
 	var warnings []string
+	if req.FetchStatus != nil {
+		*req.FetchStatus = AlertFetchStatus{}
+	}
 
 	platformAlerts, err := pa.getAlertsForSource(ctx, ClusterMonitoringNamespace, PlatformRouteName, PlatformAlertmanagerRouteName, AlertSourcePlatform)
 	if err != nil {
+		if req.FetchStatus != nil {
+			req.FetchStatus.PlatformUnavailable = true
+		}
 		// Namespace-scoped callers (Thanos tenancy) often lack platform
-		// Prometheus access. Soft-fail so tenancy results are still returned.
-		if namespaceFromLabels(req.Labels) == "" {
+		// Prometheus access, and status-tracking callers (the metrics
+		// collector) mark the platform source unavailable themselves.
+		// Soft-fail for both so the remaining sources are still returned.
+		if namespaceFromLabels(req.Labels) == "" && req.FetchStatus == nil {
 			return nil, nil, err
 		}
 		warnings = append(warnings, fmt.Sprintf("failed to get platform alerts: %v", err))
@@ -173,6 +257,9 @@ func (pa *prometheusAlerts) FetchAlerts(ctx context.Context, req GetAlertsReques
 
 	userAlerts, err := pa.getUserWorkloadAlerts(ctx, req)
 	if err != nil {
+		if req.FetchStatus != nil {
+			req.FetchStatus.UserUnavailable = true
+		}
 		warnings = append(warnings, fmt.Sprintf("failed to get user workload alerts: %v", err))
 	}
 
@@ -316,6 +403,13 @@ func (pa *prometheusAlerts) routeHealth(ctx context.Context, namespace string, r
 	return health
 }
 
+// getAlertsForSource fetches alerts from both Alertmanager and Prometheus
+// and merges the results. The fallback strategy is:
+//   - Both succeed: AM (firing+silenced) + Prom pending, with AM timestamps
+//     enriched from Prometheus activeAt.
+//   - AM only: AM alerts retain their timestamps.
+//   - Prom only: all Prom alerts returned (AM was unreachable).
+//   - Both fail: error propagated from Prometheus.
 func (pa *prometheusAlerts) getAlertsForSource(ctx context.Context, namespace string, promRouteName string, amRouteName string, source string) ([]PrometheusAlert, error) {
 	amAlerts, amErr := pa.getAlertmanagerAlerts(ctx, namespace, amRouteName, source)
 	promAlerts, promErr := pa.getAlertsViaProxy(ctx, namespace, promRouteName, source)
@@ -325,6 +419,11 @@ func (pa *prometheusAlerts) getAlertsForSource(ctx context.Context, namespace st
 	}
 
 	if amErr == nil {
+		if promErr == nil {
+			pa.enrichActiveAtFromConfig(ctx, "route/"+namespace+"/"+promRouteName, amAlerts, promAlerts, func(configCtx context.Context) ([]byte, error) {
+				return pa.getPrometheusResponse(configCtx, namespace, promRouteName, PrometheusConfigPath)
+			})
+		}
 		pending := filterAlertsByState(promAlerts, "pending")
 		return append(amAlerts, pending...), nil
 	}
@@ -379,15 +478,24 @@ func (pa *prometheusAlerts) getUserWorkloadAlertsViaAlertmanager(ctx context.Con
 		}
 	}
 
-	pending, err := pa.getAlertsViaProxy(ctx, UserWorkloadMonitoringNamespace, UserWorkloadRouteName, AlertSourceUser)
+	promAlerts, err := pa.getAlertsViaProxy(ctx, UserWorkloadMonitoringNamespace, UserWorkloadRouteName, AlertSourceUser)
+	configKey := "route/" + UserWorkloadMonitoringNamespace + "/" + UserWorkloadRouteName
+	getConfig := func(configCtx context.Context) ([]byte, error) {
+		return pa.getPrometheusResponse(configCtx, UserWorkloadMonitoringNamespace, UserWorkloadRouteName, PrometheusConfigPath)
+	}
 	if err != nil {
-		pending, err = pa.getPrometheusAlertsViaService(ctx, UserWorkloadMonitoringNamespace, UserWorkloadPrometheusServiceName, UserWorkloadPrometheusPort, AlertSourceUser)
+		promAlerts, err = pa.getPrometheusAlertsViaService(ctx, UserWorkloadMonitoringNamespace, UserWorkloadPrometheusServiceName, UserWorkloadPrometheusPort, AlertSourceUser)
 		if err != nil {
 			return alerts, nil
 		}
+		configKey = "service/" + UserWorkloadMonitoringNamespace + "/" + UserWorkloadPrometheusServiceName
+		getConfig = func(configCtx context.Context) ([]byte, error) {
+			return pa.getServiceResponse(configCtx, UserWorkloadMonitoringNamespace, UserWorkloadPrometheusServiceName, UserWorkloadPrometheusPort, PrometheusConfigPath)
+		}
 	}
 
-	return append(alerts, filterAlertsByState(pending, "pending")...), nil
+	pa.enrichActiveAtFromConfig(ctx, configKey, alerts, promAlerts, getConfig)
+	return append(alerts, filterAlertsByState(promAlerts, "pending")...), nil
 }
 
 func (pa *prometheusAlerts) getPrometheusAlertsViaService(ctx context.Context, namespace string, serviceName string, port int32, source string) ([]PrometheusAlert, error) {
@@ -821,6 +929,10 @@ func applyAlertMetadata(alerts []PrometheusAlert, source, backend string) {
 		if alerts[i].Labels == nil {
 			alerts[i].Labels = map[string]string{}
 		}
+		if alerts[i].originalLabels == nil {
+			alerts[i].originalLabels = maps.Clone(alerts[i].Labels)
+		}
+		alerts[i].fetchSource = source
 		alerts[i].Labels[AlertSourceLabel] = source
 		alerts[i].Labels[AlertBackendLabel] = backend
 	}
@@ -862,6 +974,286 @@ func filterAlertsByState(alerts []PrometheusAlert, state string) []PrometheusAle
 	return out
 }
 
+// alertDeliveryConfig contains only the settings that change alert identity
+// between the Prometheus alerts API and delivery to Alertmanager.
+type alertDeliveryConfig struct {
+	Global struct {
+		ExternalLabels map[string]string `yaml:"external_labels"`
+	} `yaml:"global"`
+	Alerting struct {
+		RelabelConfigs []*relabel.Config `yaml:"alert_relabel_configs"`
+	} `yaml:"alerting"`
+}
+
+func parseAlertDeliveryConfig(raw []byte) (*alertDeliveryConfig, error) {
+	var response struct {
+		Status string `json:"status"`
+		Data   struct {
+			YAML string `json:"yaml"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &response); err != nil {
+		return nil, fmt.Errorf("decode prometheus config response: %w", err)
+	}
+	if response.Status != "success" || strings.TrimSpace(response.Data.YAML) == "" {
+		return nil, fmt.Errorf("prometheus config response is unsuccessful or empty")
+	}
+	var config alertDeliveryConfig
+	if err := yaml.Unmarshal([]byte(response.Data.YAML), &config); err != nil {
+		return nil, fmt.Errorf("decode prometheus alert delivery config: %w", err)
+	}
+	for _, relabelConfig := range config.Alerting.RelabelConfigs {
+		if relabelConfig == nil {
+			return nil, fmt.Errorf("prometheus alert delivery config contains a null relabel rule")
+		}
+		// Prometheus on OpenShift always serves UTF-8 metric and label names.
+		if err := relabelConfig.Validate(model.UTF8Validation); err != nil {
+			return nil, fmt.Errorf("invalid prometheus alert relabel rule: %w", err)
+		}
+	}
+	return &config, nil
+}
+
+type alertDeliveryConfigCacheEntry struct {
+	config    *alertDeliveryConfig
+	err       error
+	expiresAt time.Time
+}
+
+func (pa *prometheusAlerts) cachedAlertDeliveryConfig(ctx context.Context, key string, getConfig func(context.Context) ([]byte, error)) (*alertDeliveryConfig, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	token := BearerTokenFromContext(ctx)
+	serviceAccount := token == ""
+	if entry, ok := pa.lookupAlertDeliveryConfig(key, serviceAccount); ok {
+		return entry.config, entry.err
+	}
+
+	// Share the bounded fetch only among callers using the same credentials.
+	// Canceling one waiter must not cancel the others.
+	flightKey := "service-account:" + key
+	if !serviceAccount {
+		flightKey = fmt.Sprintf("%x:%s", sha256.Sum256([]byte(token)), key)
+	}
+	result := pa.deliveryConfigCalls.DoChan(flightKey, func() (any, error) {
+		if entry, ok := pa.lookupAlertDeliveryConfig(key, serviceAccount); ok {
+			return entry.config, entry.err
+		}
+		return pa.loadAlertDeliveryConfig(context.WithoutCancel(ctx), key, serviceAccount, getConfig)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case fetched := <-result:
+		if fetched.Err != nil {
+			return nil, fetched.Err
+		}
+		return fetched.Val.(*alertDeliveryConfig), nil
+	}
+}
+
+func (pa *prometheusAlerts) lookupAlertDeliveryConfig(key string, serviceAccount bool) (alertDeliveryConfigCacheEntry, bool) {
+	pa.deliveryConfigMu.Lock()
+	defer pa.deliveryConfigMu.Unlock()
+	entry, ok := pa.deliveryConfigs[key]
+	return entry, ok && time.Now().Before(entry.expiresAt) && (entry.err == nil || serviceAccount)
+}
+
+func (pa *prometheusAlerts) loadAlertDeliveryConfig(ctx context.Context, key string, serviceAccount bool, getConfig func(context.Context) ([]byte, error)) (*alertDeliveryConfig, error) {
+	configCtx, cancel := context.WithTimeout(ctx, alertDeliveryConfigTimeout)
+	defer cancel()
+	raw, err := getConfig(configCtx)
+	var config *alertDeliveryConfig
+	if err == nil {
+		config, err = parseAlertDeliveryConfig(raw)
+	}
+	// Never share a caller's failure or replace a usable config with one.
+	if err == nil || (serviceAccount && !isAuthorizationFailure(err)) {
+		pa.deliveryConfigMu.Lock()
+		if pa.deliveryConfigs == nil {
+			pa.deliveryConfigs = make(map[string]alertDeliveryConfigCacheEntry)
+		}
+		now := time.Now()
+		current, exists := pa.deliveryConfigs[key]
+		if err == nil || !exists || current.err != nil || !now.Before(current.expiresAt) {
+			pa.deliveryConfigs[key] = alertDeliveryConfigCacheEntry{config: config, err: err, expiresAt: now.Add(alertDeliveryConfigTTL)}
+		}
+		pa.deliveryConfigMu.Unlock()
+	}
+	if err != nil {
+		// Do not log upstream response bodies, which may contain sensitive data.
+		prometheusLog.Warn("cannot read Prometheus alert delivery settings; using exact label matches until the next config refresh")
+	}
+	return config, err
+}
+
+func (pa *prometheusAlerts) enrichActiveAtFromConfig(ctx context.Context, key string, amAlerts, promAlerts []PrometheusAlert, getConfig func(context.Context) ([]byte, error)) {
+	if len(amAlerts) == 0 || len(promAlerts) == 0 {
+		return
+	}
+	config, err := pa.cachedAlertDeliveryConfig(ctx, key, getConfig)
+	if err != nil {
+		config = nil
+	}
+	enrichActiveAt(amAlerts, promAlerts, config)
+}
+
+// enrichActiveAt replaces ActiveAt in Alertmanager-sourced alerts with the
+// authoritative value from a matching firing Prometheus instance. Prometheus
+// sends FiredAt as Alertmanager's startsAt, whereas activeAt includes pending
+// time. A later activeAt may be a new occurrence or clock skew; retain startsAt
+// when that relationship or the delivery identity is ambiguous.
+func enrichActiveAt(amAlerts, promAlerts []PrometheusAlert, config *alertDeliveryConfig) {
+	if len(promAlerts) == 0 {
+		return
+	}
+	if config == nil {
+		config = &alertDeliveryConfig{}
+	}
+
+	var unreadExternal []string
+	for name, value := range config.Global.ExternalLabels {
+		if value != "" && !deliveryReadsLabel(name, config.Alerting.RelabelConfigs) {
+			unreadExternal = append(unreadExternal, name)
+		}
+	}
+	sort.Strings(unreadExternal)
+
+	type deliveryMatches struct {
+		defaults []string
+		activeAt map[string]time.Time
+	}
+	matchesByDefaults := make(map[string]deliveryMatches)
+	for _, alert := range promAlerts {
+		if alert.ActiveAt.IsZero() || alert.State != "firing" {
+			continue
+		}
+		upstreamLabels := alert.upstreamLabels()
+		if externalLabelsReadWithoutValue(upstreamLabels, config) {
+			// Alerts and config can come from different replicas behind a
+			// Route or Service. Retain startsAt when their identity is
+			// ambiguous.
+			continue
+		}
+		builder := labels.NewBuilder(labels.FromMap(upstreamLabels))
+		if !relabel.ProcessBuilder(builder, config.Alerting.RelabelConfigs...) {
+			continue
+		}
+		delivered := builder.Labels().Map()
+		var defaults []string
+		for _, name := range unreadExternal {
+			if upstreamLabels[name] == "" && delivered[name] == "" {
+				defaults = append(defaults, name)
+			}
+		}
+		if len(defaults) != 0 && len(config.Alerting.RelabelConfigs) != 0 {
+			// Replay with the unread defaults present: only defaults that
+			// survive relabeling can match an unknown replica value.
+			builder.Reset(labels.FromMap(upstreamLabels))
+			for _, name := range defaults {
+				builder.Set(name, config.Global.ExternalLabels[name])
+			}
+			if !relabel.ProcessBuilder(builder, config.Alerting.RelabelConfigs...) {
+				continue
+			}
+			defaults = slices.DeleteFunc(defaults, func(name string) bool { return builder.Get(name) == "" })
+		}
+		key := strings.Join(defaults, "\xff")
+		matches, exists := matchesByDefaults[key]
+		if !exists {
+			matches = deliveryMatches{defaults: defaults, activeAt: make(map[string]time.Time)}
+			matchesByDefaults[key] = matches
+		}
+		fp := alertFingerprint(delivered, defaults...)
+		if activeAt, exists := matches.activeAt[fp]; !exists || alert.ActiveAt.Before(activeAt) {
+			matches.activeAt[fp] = alert.ActiveAt
+		}
+	}
+
+alerts:
+	for i := range amAlerts {
+		if amAlerts[i].ActiveAt.IsZero() {
+			continue
+		}
+		amLabels := amAlerts[i].upstreamLabels()
+		var activeAt time.Time
+	groups:
+		for _, matches := range matchesByDefaults {
+			for _, name := range matches.defaults {
+				if amLabels[name] == "" {
+					continue groups
+				}
+			}
+			if candidate, ok := matches.activeAt[alertFingerprint(amLabels, matches.defaults...)]; ok {
+				if !activeAt.IsZero() {
+					// More than one set of defaults explains this delivery.
+					continue alerts
+				}
+				activeAt = candidate
+			}
+		}
+		if !activeAt.IsZero() && !activeAt.After(amAlerts[i].ActiveAt) {
+			amAlerts[i].ActiveAt = activeAt
+		}
+	}
+}
+
+// externalLabelsReadWithoutValue reports whether a delivered identity would
+// depend on an external label the alert itself does not carry. The value
+// learned from a separate config request cannot be verified for this alert.
+func externalLabelsReadWithoutValue(upstreamLabels map[string]string, config *alertDeliveryConfig) bool {
+	for name, value := range config.Global.ExternalLabels {
+		if value != "" && upstreamLabels[name] == "" && deliveryReadsLabel(name, config.Alerting.RelabelConfigs) {
+			return true
+		}
+	}
+	return false
+}
+
+// deliveryReadsLabel reports whether any rule reads the value of the label,
+// through a source label reference or a labelmap action. Labeldrop and
+// labelkeep inspect names, not values.
+func deliveryReadsLabel(name string, configs []*relabel.Config) bool {
+	for _, rule := range configs {
+		for _, source := range rule.SourceLabels {
+			if string(source) == name {
+				return true
+			}
+		}
+		if rule.Action == relabel.LabelMap && rule.Regex.MatchString(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// alertFingerprint builds a stable identity key from upstream labels, including
+// genuine values that happen to use the plugin's reserved metadata names.
+// It is distinct from the
+// alert rule ID (GetAlertingRuleId) which identifies the *rule definition*
+// and is computed from the rule spec (name, expr, duration, static labels).
+func alertFingerprint(labels map[string]string, excluded ...string) string {
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		if !slices.Contains(excluded, k) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+
+	var b strings.Builder
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteByte('\xff')
+		}
+		b.WriteString(k)
+		b.WriteByte('\xfe')
+		b.WriteString(labels[k])
+	}
+	return b.String()
+}
+
 func mapAlertmanagerState(state string) string {
 	if state == "active" {
 		return "firing"
@@ -899,6 +1291,7 @@ func (pa *prometheusAlerts) createHTTPClient() (*http.Client, error) {
 	return &http.Client{
 		Timeout: serviceRequestTimeout,
 		Transport: &http.Transport{
+			DialContext:     pa.config.Dial,
 			TLSClientConfig: tlsConfig,
 		},
 	}, nil
@@ -1053,4 +1446,11 @@ func (e *upstreamHTTPError) Error() string {
 func isForbiddenResponse(err error) bool {
 	httpErr, ok := err.(*upstreamHTTPError)
 	return ok && httpErr.statusCode == http.StatusForbidden
+}
+
+// isAuthorizationFailure reports whether an upstream request was rejected for
+// the caller's credentials rather than the backend being unavailable.
+func isAuthorizationFailure(err error) bool {
+	httpErr, ok := err.(*upstreamHTTPError)
+	return ok && (httpErr.statusCode == http.StatusUnauthorized || httpErr.statusCode == http.StatusForbidden)
 }
