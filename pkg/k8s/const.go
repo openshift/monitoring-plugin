@@ -3,13 +3,17 @@ package k8s
 const (
 	ClusterMonitoringNamespace      = "openshift-monitoring"
 	UserWorkloadMonitoringNamespace = "openshift-user-workload-monitoring"
+	PluginServiceAccountName        = "monitoring-plugin"
 
 	PlatformRouteName                 = "prometheus-k8s"
 	PlatformAlertmanagerRouteName     = "alertmanager-main"
 	UserWorkloadRouteName             = "prometheus-user-workload"
 	UserWorkloadAlertmanagerRouteName = "alertmanager-user-workload"
-	PrometheusAlertsPath              = "/v1/alerts"
-	PrometheusRulesPath               = "/v1/rules"
+	// Prometheus API paths are absolute: routes served under a path prefix
+	// (e.g. spec.path: /api) pass them through unchanged, see buildRouteURL.
+	PrometheusAlertsPath              = "/api/v1/alerts"
+	PrometheusRulesPath               = "/api/v1/rules"
+	PrometheusConfigPath              = "/api/v1/status/config"
 	AlertmanagerAlertsPath            = "/api/v2/alerts"
 	UserWorkloadAlertmanagerPort      = 9095
 	UserWorkloadPrometheusServiceName = "prometheus-user-workload-web"

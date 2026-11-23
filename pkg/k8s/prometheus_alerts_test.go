@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirupsen/logrus"
+	"github.com/sirupsen/logrus/hooks/test"
 	"k8s.io/client-go/rest"
 )
 
@@ -237,6 +239,32 @@ func TestApplyAlertMetadata_NilLabelsInitialized(t *testing.T) {
 	applyAlertMetadata(alerts, "src", "be")
 	if alerts[0].Labels == nil {
 		t.Fatal("expected labels to be initialized, got nil")
+	}
+}
+
+func TestFetchSource_StableAcrossEnrichment(t *testing.T) {
+	alerts := []PrometheusAlert{{Labels: map[string]string{"alertname": "A"}}}
+	applyAlertMetadata(alerts, AlertSourcePlatform, AlertBackendAM)
+	alert := &alerts[0]
+	if got := alert.FetchSource(); got != AlertSourcePlatform {
+		t.Fatalf("FetchSource() = %q, want %q", got, AlertSourcePlatform)
+	}
+
+	// Enrichment relabels the source from the matched rule and relabel
+	// configs copy the alert; the fetch source must survive both.
+	alert.Labels[AlertSourceLabel] = AlertSourceUser
+	enriched, keep := alert.ApplyRelabelConfigs()
+	if !keep {
+		t.Fatal("expected alert to survive relabeling")
+	}
+	if got := enriched.FetchSource(); got != AlertSourcePlatform {
+		t.Errorf("enriched FetchSource() = %q, want %q", got, AlertSourcePlatform)
+	}
+
+	// Hand-built alerts without a recorded source fall back to the label.
+	handBuilt := PrometheusAlert{Labels: map[string]string{AlertSourceLabel: AlertSourceUser}}
+	if got := handBuilt.FetchSource(); got != AlertSourceUser {
+		t.Errorf("hand-built FetchSource() = %q, want %q", got, AlertSourceUser)
 	}
 }
 
@@ -571,6 +599,36 @@ func TestForbiddenUpstreamResponse(t *testing.T) {
 		_, err = (&prometheusAlerts{}).performRequest(server.Client(), req)
 		if err == nil || isForbiddenResponse(err) != tc.forbidden {
 			t.Fatalf("request %s: error = %v, forbidden = %t, want %t", tc.path, err, isForbiddenResponse(err), tc.forbidden)
+		}
+	}
+}
+
+func TestWarnPlatformForbiddenOnce(t *testing.T) {
+	logger, hook := test.NewNullLogger()
+	orig := prometheusLog
+	prometheusLog = logger.WithField("module", "k8s-prometheus")
+	defer func() { prometheusLog = orig }()
+
+	pa := &prometheusAlerts{}
+	pa.warnPlatformForbiddenOnce()
+	pa.warnPlatformForbiddenOnce()
+
+	entries := hook.AllEntries()
+	if len(entries) != 1 {
+		t.Fatalf("expected exactly 1 warning entry, got %d", len(entries))
+	}
+	entry := entries[0]
+	if entry.Level != logrus.WarnLevel {
+		t.Errorf("expected warn level, got %s", entry.Level)
+	}
+	for _, needle := range []string{
+		PluginServiceAccountName,
+		ClusterMonitoringNamespace,
+		"cluster-monitoring-view",
+		"monitoring-alertmanager-view",
+	} {
+		if !strings.Contains(entry.Message, needle) {
+			t.Errorf("warning does not name %q: %q", needle, entry.Message)
 		}
 	}
 }
