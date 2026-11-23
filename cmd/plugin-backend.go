@@ -3,10 +3,15 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
+	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/sirupsen/logrus"
 
@@ -89,7 +94,13 @@ func main() {
 		log.Infof("TLS curves: %q", tlsCurvePrefs)
 	}
 
-	srv, err := server.CreateServer(context.Background(), &server.Config{
+	// Cancel the server context on SIGINT/SIGTERM so the alert-metrics
+	// leader elector releases its lease (ReleaseOnCancel) on shutdown
+	// instead of holding it until it expires.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	srv, err := server.CreateServer(ctx, &server.Config{
 		Port:                port,
 		CertFile:            cert,
 		PrivateKeyFile:      key,
@@ -110,9 +121,22 @@ func main() {
 		panic(err)
 	}
 
-	if err = srv.StartHTTPServer(); err != nil {
+	go func() {
+		<-ctx.Done()
+		// Shutdown makes StartHTTPServer return with ErrServerClosed so
+		// main can wait for the leader elector below.
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
+
+	// http.ErrServerClosed is the expected exit path once Shutdown runs.
+	if err = srv.StartHTTPServer(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}
+
+	// Give up the alert metrics leadership (and its lease) before exiting.
+	srv.WaitForLeaderElection()
 }
 
 func mergeEnvValue(key string, arg string) string {
