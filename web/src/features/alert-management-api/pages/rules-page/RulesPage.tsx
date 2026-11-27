@@ -39,6 +39,7 @@ import {
   toManagedRule,
 } from '@/features/alert-management-api/pages/rules-page/utils/rules';
 import { RuleFilterKey, RuleFilters } from '@/features/alert-management-api/types/types';
+import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/alert-management-paths';
 import {
   parseFilterParams,
   serializeFilterParams,
@@ -48,6 +49,7 @@ import { useTablePagination } from '@/shared/components/table/hooks/useTablePagi
 import { TablePagination } from '@/shared/components/table/TablePagination';
 import { AccessDenied } from '@/shared/console/console-shared/src/components/empty-state/AccessDenied';
 import { LoadingBox } from '@/shared/console/console-shared/src/components/loading/LoadingBox';
+import { DataTestIDs } from '@/shared/constants/data-test';
 import { QueryParams } from '@/shared/constants/query-params';
 import { getSeverityColors } from '@/shared/utils/alerts/formatting';
 import { startCase } from '@/shared/utils/strings';
@@ -182,12 +184,14 @@ export function AlertRulesManagementPage() {
                   </Tooltip>
                 </FlexItem>
                 <FlexItem>
-                  {/* TODO, keeping t & tooltip for later use */}
-                  <Tooltip content={t('Rule creation is not available yet')}>
-                    <Button variant="primary" isAriaDisabled>
-                      {t('Create a new alert rule')}
-                    </Button>
-                  </Tooltip>
+                  <Button
+                    variant="primary"
+                    component="a"
+                    href={CREATE_ALERT_RULE_PATH}
+                    data-test={DataTestIDs.CreateAlertRuleButton}
+                  >
+                    {t('Create a new alert rule')}
+                  </Button>
                 </FlexItem>
               </Flex>
               <SelectedFilters<RuleFilters, RuleFilterKey>

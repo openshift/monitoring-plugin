@@ -1,0 +1,531 @@
+/** @vitest-environment jsdom */
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router';
+
+import { CreateAlertRulePage } from '@/features/alert-management-api/pages/create-alert-rule-page/CreateAlertRulePage';
+import { DataTestIDs } from '@/shared/constants/data-test';
+
+const addToast = vi.hoisted(() => vi.fn());
+const mutateAsync = vi.hoisted(() =>
+  vi.fn(async (variables: unknown) => ({ id: 'rid_created', variables })),
+);
+
+vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
+  AlertSeverity: { Critical: 'critical', Warning: 'warning', Info: 'info', None: 'none' },
+  DocumentTitle: () => null,
+  useToast: () => ({ addToast }),
+  k8sListItems: vi.fn(async ({ model }) =>
+    model.kind === 'Project'
+      ? [{ metadata: { name: 'team-a' } }, { metadata: { name: 'team-b' } }]
+      : [{ metadata: { name: 'team-a-rules', namespace: 'team-a' } }],
+  ),
+}));
+
+vi.mock('@/shared/clients/alert-management-api/generated/api', async () => ({
+  ...(await vi.importActual<Record<string, unknown>>(
+    '@/shared/clients/alert-management-api/generated/api',
+  )),
+  useCreateAlertRule: () => ({ mutateAsync, isPending: false }),
+}));
+
+const goToReview = () => {
+  renderPage();
+  fillRequiredFields();
+  fireEvent.click(nextButton());
+  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput), {
+    target: { value: 'Memory is high' },
+  });
+  fireEvent.click(nextButton());
+};
+
+const LocationProbe = () => {
+  const { pathname } = useLocation();
+  return <output data-test="location">{pathname}</output>;
+};
+
+// The user-source target pickers read namespaces and PrometheusRules through
+// react-query, so the page needs a client once that branch renders.
+let invalidateQueries: ReturnType<typeof vi.spyOn>;
+
+const renderPage = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  invalidateQueries = vi.spyOn(client, 'invalidateQueries');
+
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/monitoring/v2/management/alertrules/~new']}>
+        <CreateAlertRulePage />
+        <LocationProbe />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+};
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, string | number>) =>
+      Object.entries(values ?? {}).reduce(
+        (text, [name, value]) => text.replaceAll(`{{${name}}}`, String(value)),
+        key,
+      ),
+  }),
+}));
+
+const byTestId = (testId: string): HTMLElement =>
+  document.querySelector(`[data-test="${testId}"]`) as HTMLElement;
+
+const sectionTitle = (): string =>
+  byTestId(DataTestIDs.CreateAlertRuleWizard.StepTitle).textContent;
+
+// PatternFly owns the wizard's nav and footer buttons; ouiaId is its test-id prop.
+const byOuiaId = (ouiaId: string): HTMLButtonElement =>
+  document.querySelector(`[data-ouia-component-id="${ouiaId}"]`) as HTMLButtonElement;
+
+const nextButton = (): HTMLButtonElement => byOuiaId(DataTestIDs.CreateAlertRuleWizard.NextButton);
+
+const createButton = (): HTMLButtonElement =>
+  byOuiaId(DataTestIDs.CreateAlertRuleWizard.CreateButton);
+
+const navItem = (step: string): HTMLButtonElement =>
+  byOuiaId(`${DataTestIDs.CreateAlertRuleWizard.StepNavItem}-${step}`);
+
+const selectSeverity = (severity: string) => {
+  fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.SeveritySelect));
+  fireEvent.click(screen.getByRole('option', { name: new RegExp(`^${severity}$`, 'i') }));
+};
+
+const fillRequiredFields = () => {
+  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput), {
+    target: { value: 'HighMemory' },
+  });
+  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ExpressionInput), {
+    target: { value: 'node_memory_usage > 0.9' },
+  });
+  selectSeverity('critical');
+};
+
+describe('CreateAlertRulePage', () => {
+  it('opens on the first of the three MVP steps, with Next disabled', () => {
+    renderPage();
+
+    expect(sectionTitle()).toBe('Alert rule definition');
+    expect(nextButton().disabled).toBe(true);
+    expect(navItem('details').textContent).toContain('Alert rules details');
+    expect(navItem('metadata').textContent).toContain('Metadata and notifications');
+    expect(navItem('review').textContent).toContain('Review and create');
+    expect(navItem('targets')).toBeNull();
+  });
+
+  it('enables Next only once name, expression and severity are all valid', () => {
+    renderPage();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput), {
+      target: { value: 'HighMemory' },
+    });
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ExpressionInput), {
+      target: { value: 'up == 0' },
+    });
+    expect(nextButton().disabled).toBe(true);
+
+    selectSeverity('critical');
+    expect(nextButton().disabled).toBe(false);
+  });
+
+  it('advances to the metadata step and keeps values when going back', () => {
+    renderPage();
+    fillRequiredFields();
+
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Metadata and notifications');
+
+    fireEvent.click(byOuiaId(DataTestIDs.CreateAlertRuleWizard.BackButton));
+    expect(sectionTitle()).toBe('Alert rule definition');
+    expect(
+      (byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput) as HTMLInputElement).value,
+    ).toBe('HighMemory');
+  });
+
+  it('keeps unreached steps disabled in the left-hand nav', () => {
+    renderPage();
+    fillRequiredFields();
+
+    expect(navItem('metadata').disabled).toBe(true);
+
+    fireEvent.click(nextButton());
+    expect(navItem('details').disabled).toBe(false);
+    expect(navItem('review').disabled).toBe(true);
+  });
+
+  it('keeps Next disabled on the metadata step until a summary is entered', () => {
+    renderPage();
+    fillRequiredFields();
+    fireEvent.click(nextButton());
+
+    expect(nextButton().disabled).toBe(true);
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput), {
+      target: { value: 'Memory is high' },
+    });
+    expect(nextButton().disabled).toBe(false);
+  });
+
+  it('adds a label chip on Enter and removes it again', () => {
+    renderPage();
+    fillRequiredFields();
+    fireEvent.click(nextButton());
+
+    const input = byTestId(DataTestIDs.CreateAlertRuleWizard.LabelEntryInput);
+    fireEvent.change(input, { target: { value: 'team=platform' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(screen.getByText('team=platform')).toBeDefined();
+    expect((input as HTMLInputElement).value).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove label team=platform' }));
+    expect(screen.queryByText('team=platform')).toBeNull();
+  });
+
+  const openMetadataWithSummary = () => {
+    renderPage();
+    fillRequiredFields();
+    fireEvent.click(nextButton());
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput), {
+      target: { value: 'Memory is high' },
+    });
+    return byTestId(DataTestIDs.CreateAlertRuleWizard.LabelEntryInput) as HTMLInputElement;
+  };
+
+  it('gives field help a button that keyboard and screen-reader users can reach', () => {
+    renderPage();
+
+    expect(screen.getByRole('button', { name: 'More info for Alert name field' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'More info for Expression field' })).toBeDefined();
+  });
+
+  it('lists the label chips as one labelled group, on the step and in the review', () => {
+    const input = openMetadataWithSummary();
+    fireEvent.change(input, { target: { value: 'team=platform env=prod' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    const chips = () => within(screen.getByRole('list', { name: 'Labels' }));
+    expect(chips().getByText('team=platform')).toBeDefined();
+    expect(chips().getByText('env=prod')).toBeDefined();
+
+    fireEvent.click(nextButton());
+    expect(chips().getByText('team=platform')).toBeDefined();
+  });
+
+  it('splits labels separated by spaces or commas into one chip each', () => {
+    const input = openMetadataWithSummary();
+
+    fireEvent.change(input, { target: { value: 'team=platform env=prod, tier=1' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(screen.getByText('team=platform')).toBeDefined();
+    expect(screen.getByText('env=prod')).toBeDefined();
+    expect(screen.getByText('tier=1')).toBeDefined();
+    expect(input.value).toBe('');
+  });
+
+  it('adds the labels when the input loses focus', () => {
+    const input = openMetadataWithSummary();
+
+    fireEvent.change(input, { target: { value: 'team=platform' } });
+    fireEvent.blur(input);
+
+    expect(screen.getByText('team=platform')).toBeDefined();
+  });
+
+  it('keeps an invalid label in the input with its error instead of adding a chip', () => {
+    const input = openMetadataWithSummary();
+
+    fireEvent.change(input, { target: { value: 'team=platform severity=info' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(screen.getByText('team=platform')).toBeDefined();
+    expect(screen.queryByText('severity=info', { selector: '.pf-v6-c-label__text' })).toBeNull();
+    expect(input.value).toBe('severity=info');
+    expect(screen.getByText('Set the severity with the Severity field, not a label')).toBeDefined();
+    expect(nextButton().disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(nextButton().disabled).toBe(false);
+  });
+
+  it('still explains a rejected label after leaving the step and coming back', () => {
+    const input = openMetadataWithSummary();
+    fireEvent.change(input, { target: { value: 'team' } });
+    fireEvent.blur(input);
+
+    fireEvent.click(byOuiaId(DataTestIDs.CreateAlertRuleWizard.BackButton));
+    fireEvent.click(nextButton());
+
+    expect(screen.getByText('Each label must be in key=value format')).toBeDefined();
+  });
+
+  it('does not lose a rejected label when focus leaves for the Next button', () => {
+    const input = openMetadataWithSummary();
+
+    fireEvent.change(input, { target: { value: 'team' } });
+    fireEvent.blur(input);
+    fireEvent.click(nextButton());
+
+    expect(sectionTitle()).toBe('Metadata and notifications');
+    expect(input.value).toBe('team');
+    expect(screen.getByText('Each label must be in key=value format')).toBeDefined();
+  });
+
+  it('keeps Create disabled when an earlier step is broken after reaching review', () => {
+    goToReview();
+    expect(createButton().disabled).toBe(false);
+
+    fireEvent.click(navItem('metadata'));
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput), {
+      target: { value: '' },
+    });
+    fireEvent.click(navItem('review'));
+
+    expect(createButton().disabled).toBe(true);
+  });
+
+  it('shows the runbook URL only once the checkbox is on, then requires a valid URL', () => {
+    renderPage();
+    fillRequiredFields();
+    fireEvent.click(nextButton());
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput), {
+      target: { value: 'Memory is high' },
+    });
+
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.RunbookUrlInput)).toBeNull();
+
+    const toggle = () => fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.RunbookToggle));
+
+    toggle();
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.RunbookUrlInput)).toBeDefined();
+    expect(nextButton().disabled).toBe(true);
+    expect(screen.getByText('Runbook URL is required')).toBeDefined();
+
+    toggle();
+    expect(nextButton().disabled).toBe(false);
+
+    toggle();
+    const urlInput = byTestId(DataTestIDs.CreateAlertRuleWizard.RunbookUrlInput);
+    fireEvent.change(urlInput, { target: { value: 'not-a-url' } });
+    expect(nextButton().disabled).toBe(true);
+
+    fireEvent.change(urlInput, { target: { value: 'https://example.com/runbook' } });
+    expect(nextButton().disabled).toBe(false);
+  });
+
+  it('offers a free-text value for components outside the built-in list', () => {
+    renderPage();
+    fillRequiredFields();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentSelect), {
+      target: { value: 'custom-component' },
+    });
+    const valueInput = byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput);
+    expect(valueInput).toBeDefined();
+
+    fireEvent.change(valueInput, { target: { value: '-invalid' } });
+    expect(nextButton().disabled).toBe(true);
+
+    fireEvent.change(valueInput, { target: { value: 'team-x' } });
+    expect(nextButton().disabled).toBe(false);
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentSelect), {
+      target: { value: 'etcd' },
+    });
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput)).toBeNull();
+  });
+
+  it('reports a non-PascalCase alert name as soon as the field has content', () => {
+    renderPage();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput), {
+      target: { value: 'high memory' },
+    });
+
+    expect(
+      screen.getByText(
+        'Alert name must be in PascalCase: no spaces, first letter of each word capitalized',
+      ),
+    ).toBeDefined();
+  });
+
+  it('targets the shared platform AlertingRule while Source is Platform', () => {
+    renderPage();
+
+    expect(
+      (byTestId(DataTestIDs.CreateAlertRuleWizard.PlatformTargetInput) as HTMLInputElement).value,
+    ).toBe('platform-alert-rules');
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect)).toBeNull();
+  });
+
+  it('swaps to the namespace and PrometheusRule pickers when Source is User', () => {
+    renderPage();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
+      target: { value: 'user' },
+    });
+
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect)).toBeDefined();
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect)).toBeDefined();
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PlatformTargetInput)).toBeNull();
+  });
+
+  it('asks for a label name only when the scope or component comes from a label', () => {
+    renderPage();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertScopeSelect), {
+      target: { value: 'from-label' },
+    });
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertScopeLabelInput)).toBeDefined();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertScopeSelect), {
+      target: { value: 'namespace' },
+    });
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertScopeLabelInput)).toBeNull();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentSelect), {
+      target: { value: 'etcd' },
+    });
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentLabelInput)).toBeNull();
+  });
+
+  it('reveals the For controls with the mockup default when firing after a period', () => {
+    renderPage();
+
+    expect(
+      document.querySelector(
+        `[data-test="${DataTestIDs.CreateAlertRuleWizard.FiringDurationInput}"]`,
+      ),
+    ).toBeNull();
+
+    fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.FiringAfter));
+
+    expect(
+      (byTestId(DataTestIDs.CreateAlertRuleWizard.FiringDurationInput) as HTMLInputElement).value,
+    ).toBe('5');
+    expect(
+      (byTestId(DataTestIDs.CreateAlertRuleWizard.FiringDurationUnit) as HTMLSelectElement).value,
+    ).toBe('m');
+  });
+
+  it('creates the rule with the mapped payload and returns to the rules page', async () => {
+    goToReview();
+
+    fireEvent.click(createButton());
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0][0]).toEqual({
+      data: {
+        alertingRule: {
+          alert: 'HighMemory',
+          expr: 'node_memory_usage > 0.9',
+          labels: { severity: 'critical' },
+          annotations: { summary: 'Memory is high' },
+        },
+      },
+    });
+    await waitFor(() => expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['/rules'] }));
+    await waitFor(() => expect(addToast).toHaveBeenCalledTimes(1));
+    expect(addToast.mock.calls[0][0]).toMatchObject({
+      variant: 'success',
+      timeout: 8000,
+      dismissible: true,
+    });
+    await waitFor(() =>
+      expect((document.querySelector('[data-test="location"]') as HTMLElement).textContent).toBe(
+        '/monitoring/v2/management/alertrules',
+      ),
+    );
+  });
+
+  it('shows the server message and stays on the review step when creation fails', async () => {
+    mutateAsync.mockRejectedValueOnce({
+      response: { status: 409 },
+      json: { error: 'alert rule "HighMemory" already exists in group "platform-alert-rules"' },
+    });
+    goToReview();
+
+    fireEvent.click(createButton());
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('alert rule "HighMemory" already exists in group "platform-alert-rules"'),
+      ).toBeDefined(),
+    );
+    expect((document.querySelector('[data-test="location"]') as HTMLElement).textContent).toBe(
+      '/monitoring/v2/management/alertrules/~new',
+    );
+    expect(addToast).not.toHaveBeenCalled();
+  });
+
+  it('jumps back to the step an Edit step link names', () => {
+    goToReview();
+    expect(sectionTitle()).toBe('Review and create');
+
+    const editLinks = screen.getAllByRole('button', { name: 'Edit step' });
+    fireEvent.click(editLinks[1]);
+
+    expect(sectionTitle()).toBe('Metadata and notifications');
+  });
+
+  it('returns to the rules page on Cancel', () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect((document.querySelector('[data-test="location"]') as HTMLElement).textContent).toBe(
+      '/monitoring/v2/management/alertrules',
+    );
+  });
+
+  it('drops the user target when Source goes back to Platform', () => {
+    renderPage();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
+      target: { value: 'user' },
+    });
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect)).toBeDefined();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
+      target: { value: 'platform' },
+    });
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect)).toBeNull();
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PlatformTargetInput)).toBeDefined();
+  });
+
+  it('shows labels and the runbook URL on the review step', () => {
+    renderPage();
+    fillRequiredFields();
+    fireEvent.click(nextButton());
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput), {
+      target: { value: 'Memory is high' },
+    });
+    const labelInput = byTestId(DataTestIDs.CreateAlertRuleWizard.LabelEntryInput);
+    fireEvent.change(labelInput, { target: { value: 'team=platform' } });
+    fireEvent.keyDown(labelInput, { key: 'Enter' });
+    fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.RunbookToggle));
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.RunbookUrlInput), {
+      target: { value: 'https://example.com/runbook' },
+    });
+    fireEvent.click(nextButton());
+
+    expect(screen.getByText('team=platform')).toBeDefined();
+    expect(screen.getByText('https://example.com/runbook')).toBeDefined();
+    expect(screen.getByText('Memory is high')).toBeDefined();
+  });
+
+  it('shows the severity status icon once chosen', () => {
+    renderPage();
+    selectSeverity('warning');
+
+    const toggle = byTestId(DataTestIDs.CreateAlertRuleWizard.SeveritySelect);
+    expect(toggle.querySelector('svg'), 'the toggle should carry the status icon').not.toBeNull();
+    expect(toggle.textContent).toContain('warning');
+  });
+});

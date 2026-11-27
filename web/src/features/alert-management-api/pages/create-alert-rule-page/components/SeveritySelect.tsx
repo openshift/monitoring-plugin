@@ -1,0 +1,87 @@
+import {
+  Flex,
+  FlexItem,
+  FormGroup,
+  MenuToggle,
+  Select,
+  SelectList,
+  SelectOption,
+} from '@patternfly/react-core';
+import type { MenuToggleElement } from '@patternfly/react-core';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { FieldError } from '@/features/alert-management-api/pages/create-alert-rule-page/components/FieldMessages';
+import type { DraftUpdate } from '@/features/alert-management-api/pages/create-alert-rule-page/hooks/useRuleDraft';
+import { SEVERITIES } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/draft';
+import type {
+  RuleDraft,
+  Severity,
+} from '@/features/alert-management-api/pages/create-alert-rule-page/utils/draft';
+import { validateSeverity } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/validate';
+import { SeverityIcon } from '@/shared/components/SeverityBadge';
+import { DataTestIDs } from '@/shared/constants/data-test';
+import { getSeverityColors } from '@/shared/utils/alerts/formatting';
+
+const SeverityLabel = ({ severity }: { severity: Severity }) => {
+  const { t } = useTranslation(process.env.I18N_NAMESPACE);
+
+  return (
+    <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+      <FlexItem>
+        <SeverityIcon severity={severity} color={getSeverityColors(severity).textColor} />
+      </FlexItem>
+      <FlexItem>{t(severity)}</FlexItem>
+    </Flex>
+  );
+};
+
+export const SeveritySelect = ({
+  draft,
+  onChange,
+}: {
+  draft: RuleDraft;
+  onChange: DraftUpdate;
+}) => {
+  const { t } = useTranslation(process.env.I18N_NAMESPACE);
+  const [isOpen, setIsOpen] = useState(false);
+
+  return (
+    <FormGroup label={t('Severity')} isRequired fieldId="create-alert-rule-severity">
+      <Select
+        isOpen={isOpen}
+        onOpenChange={setIsOpen}
+        selected={draft.severity}
+        onSelect={(_event, severity) => {
+          onChange('severity', severity as RuleDraft['severity']);
+          setIsOpen(false);
+        }}
+        toggle={(toggleRef: React.Ref<MenuToggleElement>) => (
+          <MenuToggle
+            ref={toggleRef}
+            id="create-alert-rule-severity"
+            data-test={DataTestIDs.CreateAlertRuleWizard.SeveritySelect}
+            onClick={() => setIsOpen((open) => !open)}
+            isExpanded={isOpen}
+            isFullWidth
+          >
+            {draft.severity === '' ? (
+              t('Select a severity')
+            ) : (
+              <SeverityLabel severity={draft.severity} />
+            )}
+          </MenuToggle>
+        )}
+      >
+        <SelectList>
+          {SEVERITIES.map((severity) => (
+            <SelectOption key={severity} value={severity} id={`severity-option-${severity}`}>
+              <SeverityLabel severity={severity} />
+            </SelectOption>
+          ))}
+        </SelectList>
+      </Select>
+      <FieldError message={draft.severity === '' ? null : validateSeverity(draft.severity, t)} />
+    </FormGroup>
+  );
+};

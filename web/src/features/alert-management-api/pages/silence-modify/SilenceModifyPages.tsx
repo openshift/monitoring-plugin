@@ -6,7 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 
 import { useSilencesQuery } from '@/features/alert-management-api/hooks/useSilencesQuery';
-import { getSilencesPageUrl, silencesPath } from '@/features/alert-management-api/utils/urls';
+import { SILENCES_PATH } from '@/features/alert-management-api/utils/alert-management-paths';
+import { getSilencesPageUrl } from '@/features/alert-management-api/utils/urls';
 import { SilenceEditInfo } from '@/shared/components/silences/SilenceEditInfo';
 import { SilenceFormContent } from '@/shared/components/silences/SilenceForm';
 import withFallback from '@/shared/console/console-shared/error/fallbacks/WithFallback';
@@ -50,7 +51,7 @@ const useSilenceFormActions = () => {
       if (state?.silenceCanGoBack === true) {
         navigate(-1);
       } else {
-        navigate(silencesPath, { replace: true });
+        navigate(SILENCES_PATH, { replace: true });
       }
     },
   };
