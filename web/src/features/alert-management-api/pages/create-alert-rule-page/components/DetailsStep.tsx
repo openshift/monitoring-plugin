@@ -10,6 +10,7 @@ import {
   TextArea,
   TextInput,
 } from '@patternfly/react-core';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AppendToField } from '@/features/alert-management-api/pages/create-alert-rule-page/components/AppendToField';
@@ -24,6 +25,7 @@ import { SourceField } from '@/features/alert-management-api/pages/create-alert-
 import type { DraftUpdate } from '@/features/alert-management-api/pages/create-alert-rule-page/hooks/useRuleDraft';
 import {
   defaultFiringPeriod,
+  DURATION_UNIT_LABELS,
   DURATION_UNITS,
 } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/draft';
 import type {
@@ -38,12 +40,9 @@ import {
 } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/validate';
 import { DataTestIDs } from '@/shared/constants/data-test';
 
-const UNIT_LABELS: Record<DurationUnit, string> = {
-  s: 'Seconds',
-  m: 'Minutes',
-  h: 'Hours',
-  d: 'Days',
-};
+const ALERT_NAME_ERROR_ID = 'create-alert-rule-name-error';
+const EXPRESSION_ERROR_ID = 'create-alert-rule-expression-error';
+const FIRING_ERROR_ID = 'create-alert-rule-for-error';
 
 type DetailsStepProps = {
   draft: RuleDraft;
@@ -64,6 +63,8 @@ const FiringPeriod = ({ draft, onChange }: DetailsStepProps) => {
       amount: String(Math.max(0, (Number(firing.amount) || 0) + delta)),
     });
 
+  const firingError = validateFiring(firing, t);
+
   return (
     <FormGroup
       label={t('For')}
@@ -82,7 +83,10 @@ const FiringPeriod = ({ draft, onChange }: DetailsStepProps) => {
             inputProps={{
               id: 'create-alert-rule-for',
               'data-test': DataTestIDs.CreateAlertRuleWizard.FiringDurationInput,
+              required: true,
+              'aria-describedby': firingError !== null ? FIRING_ERROR_ID : undefined,
             }}
+            validated={firingError !== null ? 'error' : 'default'}
             inputAriaLabel={t('For')}
             minusBtnAriaLabel={t('Decrease')}
             plusBtnAriaLabel={t('Increase')}
@@ -103,18 +107,24 @@ const FiringPeriod = ({ draft, onChange }: DetailsStepProps) => {
             }
           >
             {DURATION_UNITS.map((unit) => (
-              <FormSelectOption key={unit} value={unit} label={t(UNIT_LABELS[unit])} />
+              <FormSelectOption key={unit} value={unit} label={t(DURATION_UNIT_LABELS[unit])} />
             ))}
           </FormSelect>
         </FlexItem>
       </Flex>
-      <FieldError message={validateFiring(firing, t)} />
+      <FieldError id={FIRING_ERROR_ID} message={firingError} />
     </FormGroup>
   );
 };
 
 export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
+  const [touched, setTouched] = useState({ alertName: false, expression: false });
+
+  const alertNameError =
+    touched.alertName || draft.alertName !== '' ? validateAlertName(draft.alertName, t) : null;
+  const expressionError =
+    touched.expression || draft.expression !== '' ? validateExpression(draft.expression, t) : null;
 
   return (
     <Form>
@@ -133,6 +143,10 @@ export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
           data-test={DataTestIDs.CreateAlertRuleWizard.AlertNameInput}
           value={draft.alertName}
           onChange={(_event, value) => onChange('alertName', value)}
+          onBlur={() => setTouched((current) => ({ ...current, alertName: true }))}
+          isRequired
+          validated={alertNameError !== null ? 'error' : 'default'}
+          aria-describedby={alertNameError !== null ? ALERT_NAME_ERROR_ID : undefined}
           placeholder={t('e.g., NodeCPUHigh, EtcdLeaderElectionFailed')}
         />
         <FieldNote>
@@ -141,9 +155,7 @@ export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
         <FieldNote>
           {t('Must be in PascalCase (No spaces with the first letter of each word capitalized)')}
         </FieldNote>
-        <FieldError
-          message={draft.alertName === '' ? null : validateAlertName(draft.alertName, t)}
-        />
+        <FieldError id={ALERT_NAME_ERROR_ID} message={alertNameError} />
       </FormGroup>
 
       <FormGroup
@@ -161,11 +173,13 @@ export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
           data-test={DataTestIDs.CreateAlertRuleWizard.ExpressionInput}
           value={draft.expression}
           onChange={(_event, value) => onChange('expression', value)}
+          onBlur={() => setTouched((current) => ({ ...current, expression: true }))}
           rows={5}
+          isRequired
+          validated={expressionError !== null ? 'error' : 'default'}
+          aria-describedby={expressionError !== null ? EXPRESSION_ERROR_ID : undefined}
         />
-        <FieldError
-          message={draft.expression === '' ? null : validateExpression(draft.expression, t)}
-        />
+        <FieldError id={EXPRESSION_ERROR_ID} message={expressionError} />
       </FormGroup>
 
       <FormGroup label={t('Firing')} fieldId="create-alert-rule-firing" role="radiogroup">

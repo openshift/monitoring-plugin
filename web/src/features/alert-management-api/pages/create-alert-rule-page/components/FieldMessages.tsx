@@ -7,14 +7,16 @@ import {
 } from '@patternfly/react-core';
 import { useTranslation } from 'react-i18next';
 
-export const FieldError = ({ message }: { message: string | null }) => {
+export const FieldError = ({ message, id }: { message: string | null; id?: string }) => {
   if (message === null) {
     return null;
   }
   return (
     <FormHelperText>
       <HelperText>
-        <HelperTextItem variant="error">{message}</HelperTextItem>
+        <HelperTextItem id={id} variant="error">
+          {message}
+        </HelperTextItem>
       </HelperText>
     </FormHelperText>
   );

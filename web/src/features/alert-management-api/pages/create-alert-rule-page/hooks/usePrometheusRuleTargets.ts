@@ -13,5 +13,10 @@ export const usePrometheusRuleTargets = (namespace: string) => {
     queryFn: () => k8sListItems({ model: PrometheusRuleModel, queryParams: { ns: namespace } }),
   });
 
-  return { rules: toPrometheusRuleOptions(query.data ?? []) };
+  return {
+    rules: toPrometheusRuleOptions(query.data ?? []),
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
+  };
 };

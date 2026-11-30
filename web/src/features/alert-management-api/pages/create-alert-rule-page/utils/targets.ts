@@ -17,7 +17,45 @@ export type PrometheusRuleOption = {
   namespace: string;
 };
 
+// pkg/management/management.go: IsClusterMonitoringNamespace.
+const CLUSTER_MONITORING_LABEL = 'openshift.io/cluster-monitoring';
+// pkg/k8s/external_management.go: IsManagedByGitOps and ownerReferences.
+const GITOPS_KEY_PREFIX = 'argocd.argoproj.io/';
+const MANAGED_BY_LABEL = 'app.kubernetes.io/managed-by';
+const GITOPS_MANAGERS = ['openshift-gitops', 'argocd-cluster', 'argocd'];
+
+const hasGitOpsMetadata = (rule: K8sResourceKind): boolean => {
+  const metadata = rule.metadata ?? {};
+  const labels = metadata.labels ?? {};
+  const annotations = metadata.annotations ?? {};
+  if (
+    Object.keys(annotations).some((key) => key.startsWith(GITOPS_KEY_PREFIX)) ||
+    Object.keys(labels).some((key) => key.startsWith(GITOPS_KEY_PREFIX))
+  ) {
+    return true;
+  }
+  const managedBy = (labels[MANAGED_BY_LABEL] ?? '').trim().toLowerCase();
+  return GITOPS_MANAGERS.includes(managedBy) || managedBy.includes('gitops');
+};
+
+export const isExternallyManagedRule = (rule: K8sResourceKind): boolean =>
+  hasGitOpsMetadata(rule) || (rule.metadata?.ownerReferences?.length ?? 0) > 0;
+
+export const toTargetNamespaces = (projects: K8sResourceKind[]): string[] =>
+  [
+    ...new Set(
+      projects.flatMap((project) => {
+        const name = project.metadata?.name;
+        const clusterMonitoring = project.metadata?.labels?.[CLUSTER_MONITORING_LABEL] === 'true';
+        return name && !clusterMonitoring ? [name] : [];
+      }),
+    ),
+  ].sort();
+
 const toOption = (rule: K8sResourceKind): PrometheusRuleOption | null => {
+  if (isExternallyManagedRule(rule)) {
+    return null;
+  }
   const name = rule.metadata?.name;
   const namespace = rule.metadata?.namespace;
   return name && namespace ? { name, namespace } : null;

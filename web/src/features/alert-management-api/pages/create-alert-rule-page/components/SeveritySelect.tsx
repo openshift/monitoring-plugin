@@ -23,6 +23,8 @@ import { SeverityIcon } from '@/shared/components/SeverityBadge';
 import { DataTestIDs } from '@/shared/constants/data-test';
 import { getSeverityColors } from '@/shared/utils/alerts/formatting';
 
+const SEVERITY_ERROR_ID = 'create-alert-rule-severity-error';
+
 const SeverityLabel = ({ severity }: { severity: Severity }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
 
@@ -45,6 +47,7 @@ export const SeveritySelect = ({
 }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const [isOpen, setIsOpen] = useState(false);
+  const severityError = draft.severity === '' ? null : validateSeverity(draft.severity, t);
 
   return (
     <FormGroup label={t('Severity')} isRequired fieldId="create-alert-rule-severity">
@@ -64,6 +67,7 @@ export const SeveritySelect = ({
             onClick={() => setIsOpen((open) => !open)}
             isExpanded={isOpen}
             isFullWidth
+            aria-describedby={severityError !== null ? SEVERITY_ERROR_ID : undefined}
           >
             {draft.severity === '' ? (
               t('Select a severity')
@@ -81,7 +85,7 @@ export const SeveritySelect = ({
           ))}
         </SelectList>
       </Select>
-      <FieldError message={draft.severity === '' ? null : validateSeverity(draft.severity, t)} />
+      <FieldError id={SEVERITY_ERROR_ID} message={severityError} />
     </FormGroup>
   );
 };

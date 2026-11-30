@@ -78,7 +78,12 @@ export const CreateAlertRulePage = () => {
   const { addToast } = useToast();
   const createRule = useCreateAlertRule();
   const queryClient = useQueryClient();
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  // A failed create is tied to the draft it was submitted with, so the next
+  // edit hides the error without an effect.
+  const [submitError, setSubmitError] = useState<{ message: string; draft: RuleDraft } | null>(
+    null,
+  );
+  const visibleSubmitError = submitError?.draft === draft ? submitError.message : null;
 
   const submit = async () => {
     setSubmitError(null);
@@ -102,7 +107,7 @@ export const CreateAlertRulePage = () => {
       });
       navigate(ALERT_RULES_PATH);
     } catch (error) {
-      setSubmitError(mapCreateFailure(error, t));
+      setSubmitError({ message: mapCreateFailure(error, t), draft });
     }
   };
 
@@ -110,6 +115,7 @@ export const CreateAlertRulePage = () => {
     id: wizardStepId(step),
     name: t(STEP_TITLES[step]),
     navItem: { ouiaId: `${DataTestIDs.CreateAlertRuleWizard.StepNavItem}-${step}` },
+    isDisabled: createRule.isPending && step !== 'review',
   });
 
   const footer = (step: StepId): Partial<WizardFooterProps> => ({
@@ -135,7 +141,11 @@ export const CreateAlertRulePage = () => {
         <Wizard
           isVisitRequired
           navAriaLabel={t('Create alert rule steps')}
-          onClose={() => navigate(ALERT_RULES_PATH)}
+          onClose={() => {
+            if (!createRule.isPending) {
+              navigate(ALERT_RULES_PATH);
+            }
+          }}
         >
           <WizardStep {...stepProps('details')} footer={footer('details')}>
             <StepBody step="details">
@@ -156,6 +166,7 @@ export const CreateAlertRulePage = () => {
               // Earlier steps stay editable from the nav after review is
               // reached, so passing each step once is not enough to submit.
               isNextDisabled: !isDraftValid(draft) || createRule.isPending,
+              isBackDisabled: createRule.isPending,
               nextButtonProps: {
                 ouiaId: DataTestIDs.CreateAlertRuleWizard.CreateButton,
                 isLoading: createRule.isPending,
@@ -164,14 +175,14 @@ export const CreateAlertRulePage = () => {
           >
             <StepBody step="review">
               <ReviewWithEditLinks draft={draft} />
-              {submitError !== null && (
+              {visibleSubmitError !== null && (
                 <Alert
                   variant="danger"
                   isInline
                   title={t('The alert rule was not created')}
                   data-test={DataTestIDs.CreateAlertRuleWizard.SubmitError}
                 >
-                  {submitError}
+                  {visibleSubmitError}
                 </Alert>
               )}
             </StepBody>

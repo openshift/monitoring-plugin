@@ -17,6 +17,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import {
+  DURATION_UNIT_LABELS,
   PLATFORM_ALERTING_RULE,
   sourceOf,
   STEP_TITLES,
@@ -35,21 +36,29 @@ const describeChoice = (choice: ClassificationChoice<string>, t: TFunction): str
     case 'automatic':
       return t('Automatic');
     case 'from':
-      return choice.labelName;
+      return t('From label: {{label}}', { label: choice.labelName.trim() });
     default:
-      return choice.value;
+      return choice.value.trim();
   }
 };
 
 const describeFiring = ({ firing }: RuleDraft, t: TFunction): string =>
-  firing.mode === 'immediately' ? t('Immediately') : `${firing.amount} ${firing.unit}`;
+  firing.mode === 'immediately'
+    ? t('Immediately')
+    : t('{{amount}} {{unit}}', {
+        amount: firing.amount.trim(),
+        unit: t(DURATION_UNIT_LABELS[firing.unit]),
+      });
 
 const describeTarget = ({ placement }: RuleDraft, t: TFunction): string => {
   const { name, namespace } =
     placement.kind === 'platform'
       ? PLATFORM_ALERTING_RULE
       : { name: placement.prometheusRuleName, namespace: placement.namespace };
-  return t('{{name}} (namespace: {{namespace}})', { name, namespace });
+  return t('{{name}} (namespace: {{namespace}})', {
+    name: name.trim(),
+    namespace: namespace.trim(),
+  });
 };
 
 const Section = ({
@@ -107,10 +116,10 @@ export const ReviewStep = ({
   return (
     <Stack hasGutter>
       <Section title={STEP_TITLES.details} step="details" onEdit={onEdit}>
-        <Item term={t('Alert name')}>{draft.alertName}</Item>
+        <Item term={t('Alert name')}>{draft.alertName.trim()}</Item>
         <Item term={t('Expression')}>
           <CodeBlock>
-            <CodeBlockCode>{draft.expression}</CodeBlockCode>
+            <CodeBlockCode>{draft.expression.trim()}</CodeBlockCode>
           </CodeBlock>
         </Item>
         <Item term={t('For')}>{describeFiring(draft, t)}</Item>
@@ -126,8 +135,8 @@ export const ReviewStep = ({
       </Section>
 
       <Section title={STEP_TITLES.metadata} step="metadata" onEdit={onEdit}>
-        <Item term={t('Summary')}>{draft.annotations.summary}</Item>
-        <Item term={t('Description')}>{draft.annotations.description || '—'}</Item>
+        <Item term={t('Summary')}>{draft.annotations.summary.trim()}</Item>
+        <Item term={t('Description')}>{draft.annotations.description.trim() || '—'}</Item>
         <Item term={t('Labels')}>
           {labels.length === 0 ? (
             '—'
@@ -141,7 +150,7 @@ export const ReviewStep = ({
             </LabelGroup>
           )}
         </Item>
-        <Item term={t('Runbook URL')}>{draft.annotations.runbookUrl || '—'}</Item>
+        <Item term={t('Runbook URL')}>{draft.annotations.runbookUrl?.trim() || '—'}</Item>
       </Section>
     </Stack>
   );

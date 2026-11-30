@@ -33,6 +33,28 @@ describe('mapCreateError', () => {
     );
   });
 
+  it('surfaces the server message when the target rejects the rule', () => {
+    expect(
+      mapCreateError(
+        405,
+        {
+          error:
+            'cannot add user-defined alert rule to a platform-managed PrometheusRule; create an AlertingRule CR instead',
+        },
+        t,
+      ),
+    ).toBe(
+      'cannot add user-defined alert rule to a platform-managed PrometheusRule; create an AlertingRule CR instead',
+    );
+  });
+
+  it('falls back for a 405 without a message', () => {
+    expect(mapCreateError(405, null, t)).toBe('t:The rule cannot be added to the selected target.');
+    expect(mapCreateError(405, { error: '  ' }, t)).toBe(
+      't:The rule cannot be added to the selected target.',
+    );
+  });
+
   it('renders a generic message for anything else', () => {
     expect(mapCreateError(500, { error: 'boom' }, t)).toBe(
       't:The alert rule could not be created.',

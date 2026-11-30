@@ -1,4 +1,11 @@
-import { FormGroup, FormSelect, FormSelectOption, TextInput } from '@patternfly/react-core';
+import {
+  Alert,
+  Button,
+  FormGroup,
+  FormSelect,
+  FormSelectOption,
+  TextInput,
+} from '@patternfly/react-core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -19,6 +26,8 @@ import { validatePlacement } from '@/features/alert-management-api/pages/create-
 import { DataTestIDs } from '@/shared/constants/data-test';
 
 const CREATE_NEW = 'create-new';
+const NAMESPACE_ERROR_ID = 'create-alert-rule-target-namespace-error';
+const RULE_ERROR_ID = 'create-alert-rule-target-rule-error';
 
 const UserTargetFields = ({
   placement,
@@ -28,14 +37,26 @@ const UserTargetFields = ({
   onChange: DraftUpdate;
 }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
-  const { namespaces } = useNamespaceOptions();
-  const { rules } = usePrometheusRuleTargets(placement.namespace);
+  const {
+    namespaces,
+    isLoading: namespacesLoading,
+    isError: namespacesError,
+    refetch: refetchNamespaces,
+  } = useNamespaceOptions();
+  const {
+    rules,
+    isLoading: rulesLoading,
+    isError: rulesError,
+    refetch: refetchRules,
+  } = usePrometheusRuleTargets(placement.namespace);
   const [isNew, setIsNew] = useState(false);
 
   const update = (next: Partial<PrometheusRulePlacement>) =>
     onChange('placement', { ...placement, ...next });
 
-  const error = validatePlacement(placement, t);
+  const placementError = validatePlacement(placement, t);
+  const namespaceError = placement.namespace.trim() === '' ? placementError : null;
+  const ruleError = placement.namespace.trim() === '' ? null : placementError;
 
   return (
     <>
@@ -44,6 +65,9 @@ const UserTargetFields = ({
           id="create-alert-rule-target-namespace"
           data-test={DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect}
           value={placement.namespace}
+          isDisabled={namespacesLoading}
+          validated={namespaceError !== null ? 'error' : 'default'}
+          aria-describedby={namespaceError !== null ? NAMESPACE_ERROR_ID : undefined}
           onChange={(_event, namespace) => {
             setIsNew(false);
             update({ namespace, prometheusRuleName: '' });
@@ -54,6 +78,14 @@ const UserTargetFields = ({
             <FormSelectOption key={namespace} value={namespace} label={namespace} />
           ))}
         </FormSelect>
+        <FieldError id={NAMESPACE_ERROR_ID} message={namespaceError} />
+        {namespacesError && (
+          <Alert isInline variant="danger" title={t('Namespaces could not be loaded.')}>
+            <Button variant="link" isInline onClick={() => void refetchNamespaces()}>
+              {t('Retry')}
+            </Button>
+          </Alert>
+        )}
       </FormGroup>
 
       <FormGroup label={t('PrometheusRule')} isRequired fieldId="create-alert-rule-target-rule">
@@ -61,7 +93,9 @@ const UserTargetFields = ({
           id="create-alert-rule-target-rule"
           data-test={DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect}
           value={isNew ? CREATE_NEW : placement.prometheusRuleName}
-          isDisabled={placement.namespace === ''}
+          isDisabled={placement.namespace === '' || rulesLoading}
+          validated={ruleError !== null ? 'error' : 'default'}
+          aria-describedby={ruleError !== null ? RULE_ERROR_ID : undefined}
           onChange={(_event, value) => {
             if (value === CREATE_NEW) {
               setIsNew(true);
@@ -87,7 +121,14 @@ const UserTargetFields = ({
             placeholder={t('e.g., team-a-alert-rules')}
           />
         )}
-        <FieldError message={error} />
+        <FieldError id={RULE_ERROR_ID} message={ruleError} />
+        {rulesError && (
+          <Alert isInline variant="danger" title={t('PrometheusRules could not be loaded.')}>
+            <Button variant="link" isInline onClick={() => void refetchRules()}>
+              {t('Retry')}
+            </Button>
+          </Alert>
+        )}
       </FormGroup>
     </>
   );

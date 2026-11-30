@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { k8sListItems } from '@openshift-console/dynamic-plugin-sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -23,12 +24,29 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   ),
 }));
 
-vi.mock('@/shared/clients/alert-management-api/generated/api', async () => ({
-  ...(await vi.importActual<Record<string, unknown>>(
-    '@/shared/clients/alert-management-api/generated/api',
-  )),
-  useCreateAlertRule: () => ({ mutateAsync, isPending: false }),
-}));
+vi.mock('@/shared/clients/alert-management-api/generated/api', async () => {
+  // vi.mock factories are hoisted above static imports, so React is loaded
+  // inside the factory rather than from the module scope.
+  const React = await import('react');
+
+  return {
+    ...(await vi.importActual<Record<string, unknown>>(
+      '@/shared/clients/alert-management-api/generated/api',
+    )),
+    useCreateAlertRule: () => {
+      const [isPending, setIsPending] = React.useState(false);
+      const run = async (variables: unknown) => {
+        setIsPending(true);
+        try {
+          return await mutateAsync(variables);
+        } finally {
+          setIsPending(false);
+        }
+      };
+      return { mutateAsync: run, isPending };
+    },
+  };
+});
 
 const goToReview = () => {
   renderPage();
@@ -355,6 +373,38 @@ describe('CreateAlertRulePage', () => {
     ).toBeDefined();
   });
 
+  it('keeps the required alert name error after the field is cleared', () => {
+    renderPage();
+    const input = byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput) as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: 'HighMemory' } });
+    fireEvent.blur(input);
+    fireEvent.change(input, { target: { value: '' } });
+
+    expect(screen.getByText('Alert name is required')).toBeDefined();
+    expect(input.getAttribute('required')).toBe('');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('create-alert-rule-name-error');
+    expect(document.getElementById('create-alert-rule-name-error')?.textContent).toContain(
+      'Alert name is required',
+    );
+  });
+
+  it('keeps the required summary error after the field is cleared', () => {
+    renderPage();
+    fillRequiredFields();
+    fireEvent.click(nextButton());
+    const input = byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput) as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: 'Memory is high' } });
+    fireEvent.blur(input);
+    fireEvent.change(input, { target: { value: '' } });
+
+    expect(screen.getByText('Summary is required')).toBeDefined();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('create-alert-rule-summary-error');
+  });
+
   it('targets the shared platform AlertingRule while Source is Platform', () => {
     renderPage();
 
@@ -374,6 +424,38 @@ describe('CreateAlertRulePage', () => {
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect)).toBeDefined();
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect)).toBeDefined();
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PlatformTargetInput)).toBeNull();
+  });
+
+  it('shows a load error and retries when namespaces cannot be fetched', async () => {
+    vi.mocked(k8sListItems).mockRejectedValueOnce(new Error('forbidden'));
+    renderPage();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
+      target: { value: 'user' },
+    });
+
+    expect(await screen.findByText('Namespaces could not be loaded.')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByRole('option', { name: 'team-a' })).toBeDefined();
+  });
+
+  it('shows a load error when PrometheusRules cannot be fetched', async () => {
+    vi.mocked(k8sListItems)
+      .mockResolvedValueOnce([{ metadata: { name: 'team-a' } }])
+      .mockRejectedValueOnce(new Error('forbidden'));
+    renderPage();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
+      target: { value: 'user' },
+    });
+    await screen.findByRole('option', { name: 'team-a' });
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect), {
+      target: { value: 'team-a' },
+    });
+
+    expect(await screen.findByText('PrometheusRules could not be loaded.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
   });
 
   it('asks for a label name only when the scope or component comes from a label', () => {
@@ -437,6 +519,36 @@ describe('CreateAlertRulePage', () => {
       timeout: 8000,
       dismissible: true,
     });
+    await waitFor(() =>
+      expect((document.querySelector('[data-test="location"]') as HTMLElement).textContent).toBe(
+        '/monitoring/v2/management/alertrules',
+      ),
+    );
+  });
+
+  it('locks navigation while the create request is in flight', async () => {
+    let resolve!: (value: unknown) => void;
+    mutateAsync.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolve = res;
+        }),
+    );
+    goToReview();
+
+    fireEvent.click(createButton());
+
+    await waitFor(() =>
+      expect(byOuiaId(DataTestIDs.CreateAlertRuleWizard.BackButton).disabled).toBe(true),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect((document.querySelector('[data-test="location"]') as HTMLElement).textContent).toBe(
+      '/monitoring/v2/management/alertrules/~new',
+    );
+    expect(navItem('details').disabled).toBe(true);
+
+    resolve({ id: 'rid_created' });
+
     await waitFor(() =>
       expect((document.querySelector('[data-test="location"]') as HTMLElement).textContent).toBe(
         '/monitoring/v2/management/alertrules',
@@ -518,6 +630,49 @@ describe('CreateAlertRulePage', () => {
     expect(screen.getByText('team=platform')).toBeDefined();
     expect(screen.getByText('https://example.com/runbook')).toBeDefined();
     expect(screen.getByText('Memory is high')).toBeDefined();
+  });
+
+  it('names the classification source in the review', () => {
+    renderPage();
+    fillRequiredFields();
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertScopeSelect), {
+      target: { value: 'from-label' },
+    });
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertScopeLabelInput), {
+      target: { value: 'namespace' },
+    });
+    fireEvent.click(nextButton());
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput), {
+      target: { value: 'Memory is high' },
+    });
+    fireEvent.click(nextButton());
+
+    expect(screen.getByText('From label: namespace')).toBeDefined();
+  });
+
+  it('shows the firing period in words in the review', () => {
+    renderPage();
+    fillRequiredFields();
+    fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.FiringAfter));
+    fireEvent.click(nextButton());
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput), {
+      target: { value: 'Memory is high' },
+    });
+    fireEvent.click(nextButton());
+
+    expect(screen.getByText('5 Minutes')).toBeDefined();
+  });
+
+  it('shows trimmed values in the review', () => {
+    renderPage();
+    fillRequiredFields();
+    fireEvent.click(nextButton());
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput), {
+      target: { value: '  Memory high  ' },
+    });
+    fireEvent.click(nextButton());
+
+    expect(screen.getByText('Memory high').textContent).toBe('Memory high');
   });
 
   it('shows the severity status icon once chosen', () => {

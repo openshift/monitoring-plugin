@@ -50,6 +50,25 @@ describe('parseLabelText', () => {
     );
   });
 
+  it('accepts keys that also exist on the object prototype', () => {
+    expect(parseLabelText('constructor=team', t)).toEqual({
+      labels: { constructor: 'team' },
+      error: null,
+    });
+    expect(parseLabelText('hasOwnProperty=yes', t)).toEqual({
+      labels: { hasOwnProperty: 'yes' },
+      error: null,
+    });
+  });
+
+  it('stores __proto__ as an own label', () => {
+    const result = parseLabelText('__proto__=x', t);
+
+    expect(result.error).toBeNull();
+    expect(Object.prototype.hasOwnProperty.call(result.labels, '__proto__')).toBe(true);
+    expect(result.labels['__proto__']).toBe('x');
+  });
+
   it('rejects a key used twice', () => {
     expect(parseLabelText('team=a\nteam=b', t).error).toBe(
       't:Each label key may only be used once',

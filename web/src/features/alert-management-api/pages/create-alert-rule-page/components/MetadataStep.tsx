@@ -32,6 +32,10 @@ import {
 } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/validate';
 import { DataTestIDs } from '@/shared/constants/data-test';
 
+const SUMMARY_ERROR_ID = 'create-alert-rule-summary-error';
+const LABELS_ERROR_ID = 'create-alert-rule-labels-error';
+const RUNBOOK_URL_ERROR_ID = 'create-alert-rule-runbook-url-error';
+
 const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpdate }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const { labelsText, labelInput } = draft;
@@ -39,6 +43,7 @@ const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpd
   // already in the draft on mount was rejected before the user left the step.
   const [showError, setShowError] = useState(labelInput !== '');
   const entries = labelEntries(labelsText);
+  const labelsError = showError ? labelInputError(labelsText, labelInput, t) : null;
 
   const addTypedLabels = () => {
     if (labelInput.trim() === '') {
@@ -66,6 +71,7 @@ const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpd
           // TextInputGroupMain puts unknown props on its wrapper; these belong on the input.
           inputProps={{
             'data-test': DataTestIDs.CreateAlertRuleWizard.LabelEntryInput,
+            'aria-describedby': labelsError !== null ? LABELS_ERROR_ID : undefined,
             onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
@@ -93,7 +99,7 @@ const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpd
       <FieldNote>
         {t('Add labels as key=value, separated by spaces or commas, then press Enter.')}
       </FieldNote>
-      <FieldError message={showError ? labelInputError(labelsText, labelInput, t) : null} />
+      <FieldError id={LABELS_ERROR_ID} message={labelsError} />
     </>
   );
 };
@@ -101,6 +107,13 @@ const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpd
 export const MetadataStep = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpdate }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const { runbookUrl } = draft.annotations;
+  const [summaryTouched, setSummaryTouched] = useState(false);
+
+  const summaryError =
+    summaryTouched || draft.annotations.summary !== ''
+      ? validateSummary(draft.annotations.summary, t)
+      : null;
+  const runbookError = runbookUrl === null ? null : validateRunbookUrl(runbookUrl, t);
 
   const setAnnotation = <K extends keyof RuleDraft['annotations']>(
     key: K,
@@ -115,6 +128,10 @@ export const MetadataStep = ({ draft, onChange }: { draft: RuleDraft; onChange: 
           data-test={DataTestIDs.CreateAlertRuleWizard.SummaryInput}
           value={draft.annotations.summary}
           onChange={(_event, value) => setAnnotation('summary', value)}
+          onBlur={() => setSummaryTouched(true)}
+          isRequired
+          validated={summaryError !== null ? 'error' : 'default'}
+          aria-describedby={summaryError !== null ? SUMMARY_ERROR_ID : undefined}
           placeholder={t('Node CPU Critical - {{ $labels.instance }}')}
         />
         <FieldNote>
@@ -122,11 +139,7 @@ export const MetadataStep = ({ draft, onChange }: { draft: RuleDraft; onChange: 
             'Templating an annotation allows you to create a reusable structure for annotations with placeholders that can be filled with specific values when the annotation is applied.',
           )}
         </FieldNote>
-        <FieldError
-          message={
-            draft.annotations.summary === '' ? null : validateSummary(draft.annotations.summary, t)
-          }
-        />
+        <FieldError id={SUMMARY_ERROR_ID} message={summaryError} />
       </FormGroup>
 
       <FormGroup
@@ -181,9 +194,12 @@ export const MetadataStep = ({ draft, onChange }: { draft: RuleDraft; onChange: 
               data-test={DataTestIDs.CreateAlertRuleWizard.RunbookUrlInput}
               value={runbookUrl}
               onChange={(_event, value) => setAnnotation('runbookUrl', value)}
+              isRequired
+              validated={runbookError !== null ? 'error' : 'default'}
+              aria-describedby={runbookError !== null ? RUNBOOK_URL_ERROR_ID : undefined}
               placeholder="https://"
             />
-            <FieldError message={validateRunbookUrl(runbookUrl, t)} />
+            <FieldError id={RUNBOOK_URL_ERROR_ID} message={runbookError} />
           </FormGroup>
         )}
       </FormGroup>

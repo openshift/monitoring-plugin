@@ -19,6 +19,13 @@ export type Severity = (typeof SEVERITIES)[number];
 export const DURATION_UNITS = ['s', 'm', 'h', 'd'] as const;
 export type DurationUnit = (typeof DURATION_UNITS)[number];
 
+export const DURATION_UNIT_LABELS: Record<DurationUnit, string> = {
+  s: 'Seconds',
+  m: 'Minutes',
+  h: 'Hours',
+  d: 'Days',
+};
+
 export type Placement =
   | { kind: 'platform' }
   | { kind: 'prometheus-rule'; namespace: string; prometheusRuleName: string };

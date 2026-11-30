@@ -37,7 +37,7 @@ const parseEntry = (entry: string, labels: Record<string, string>, t: Translate)
   if (value === '') {
     return { error: t('Label values cannot be empty') };
   }
-  if (key in labels) {
+  if (Object.prototype.hasOwnProperty.call(labels, key)) {
     return { error: t('Each label key may only be used once') };
   }
   return { key, value };
@@ -59,7 +59,7 @@ export const splitLabelInput = (input: string): string[] =>
   input.split(/[\s,]+/).filter((entry) => entry !== '');
 
 export const parseLabelText = (text: string, t: Translate): LabelParseResult => {
-  const labels: Record<string, string> = {};
+  const labels = Object.create(null) as Record<string, string>;
 
   for (const entry of labelEntries(text)) {
     const parsed = parseEntry(entry, labels, t);

@@ -39,6 +39,9 @@ const COMPONENTS = [
   'Quota',
 ];
 
+const LAYER_ERROR_ID = 'create-alert-rule-layer-error';
+const COMPONENT_ERROR_ID = 'create-alert-rule-component-error';
+
 const AUTOMATIC = 'automatic';
 const FROM_LABEL = 'from-label';
 const CUSTOM_COMPONENT = 'custom-component';
@@ -99,6 +102,8 @@ export const ClassificationFields = ({
 }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const labels = optionLabels(t);
+  const layerError = validateLayer(draft.layer, t);
+  const componentError = validateComponent(draft.component, t);
 
   return (
     <Flex gap={{ default: 'gapMd' }} alignItems={{ default: 'alignItemsFlexStart' }}>
@@ -116,6 +121,8 @@ export const ClassificationFields = ({
             id="create-alert-rule-layer"
             data-test={DataTestIDs.CreateAlertRuleWizard.AlertScopeSelect}
             value={layerSelectValue(draft.layer)}
+            validated={layerError !== null ? 'error' : 'default'}
+            aria-describedby={layerError !== null ? LAYER_ERROR_ID : undefined}
             onChange={(_event, value) => onChange('layer', layerFromSelection(value))}
           >
             {[AUTOMATIC, ...LAYERS, FROM_LABEL].map((option) => (
@@ -127,10 +134,13 @@ export const ClassificationFields = ({
               aria-label={t('Alert scope label name')}
               data-test={DataTestIDs.CreateAlertRuleWizard.AlertScopeLabelInput}
               value={draft.layer.labelName}
+              isRequired
+              validated={layerError !== null ? 'error' : 'default'}
+              aria-describedby={layerError !== null ? LAYER_ERROR_ID : undefined}
               onChange={(_event, labelName) => onChange('layer', { mode: 'from', labelName })}
             />
           )}
-          <FieldError message={validateLayer(draft.layer, t)} />
+          <FieldError id={LAYER_ERROR_ID} message={layerError} />
         </FormGroup>
       </FlexItem>
 
@@ -148,6 +158,8 @@ export const ClassificationFields = ({
             id="create-alert-rule-component"
             data-test={DataTestIDs.CreateAlertRuleWizard.ComponentSelect}
             value={componentSelectValue(draft.component)}
+            validated={componentError !== null ? 'error' : 'default'}
+            aria-describedby={componentError !== null ? COMPONENT_ERROR_ID : undefined}
             onChange={(_event, value) => onChange('component', componentFromSelection(value))}
           >
             {[AUTOMATIC, ...COMPONENTS, CUSTOM_COMPONENT, FROM_LABEL].map((option) => (
@@ -159,6 +171,9 @@ export const ClassificationFields = ({
               aria-label={t('Component value')}
               data-test={DataTestIDs.CreateAlertRuleWizard.ComponentValueInput}
               value={draft.component.value}
+              isRequired
+              validated={componentError !== null ? 'error' : 'default'}
+              aria-describedby={componentError !== null ? COMPONENT_ERROR_ID : undefined}
               onChange={(_event, value) => onChange('component', { mode: 'value', value })}
               placeholder={t('e.g., kube-apiserver')}
             />
@@ -168,10 +183,13 @@ export const ClassificationFields = ({
               aria-label={t('Component label name')}
               data-test={DataTestIDs.CreateAlertRuleWizard.ComponentLabelInput}
               value={draft.component.labelName}
+              isRequired
+              validated={componentError !== null ? 'error' : 'default'}
+              aria-describedby={componentError !== null ? COMPONENT_ERROR_ID : undefined}
               onChange={(_event, labelName) => onChange('component', { mode: 'from', labelName })}
             />
           )}
-          <FieldError message={validateComponent(draft.component, t)} />
+          <FieldError id={COMPONENT_ERROR_ID} message={componentError} />
         </FormGroup>
       </FlexItem>
     </Flex>

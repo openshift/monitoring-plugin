@@ -22,6 +22,8 @@ export const mapCreateError = (status: number, body: unknown, t: Translate): str
       return t('You do not have permission to create alert rules.');
     case 409:
       return serverMessage(body) ?? t('An alert rule with the same definition already exists.');
+    case 405:
+      return serverMessage(body) ?? t('The rule cannot be added to the selected target.');
     default:
       return t('The alert rule could not be created.');
   }

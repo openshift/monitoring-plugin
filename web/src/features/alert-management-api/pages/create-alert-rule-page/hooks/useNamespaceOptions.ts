@@ -2,6 +2,7 @@ import { k8sListItems } from '@openshift-console/dynamic-plugin-sdk';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
+import { toTargetNamespaces } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/targets';
 import { ProjectModel } from '@/shared/console/models';
 
 export const useNamespaceOptions = () => {
@@ -10,17 +11,10 @@ export const useNamespaceOptions = () => {
     queryFn: () => k8sListItems({ model: ProjectModel, queryParams: {} }),
   });
 
-  const namespaces = useMemo(
-    () =>
-      [
-        ...new Set(
-          (query.data ?? []).flatMap((project) =>
-            project.metadata?.name ? [project.metadata.name] : [],
-          ),
-        ),
-      ].sort(),
-    [query.data],
-  );
-
-  return { namespaces };
+  return {
+    namespaces: useMemo(() => toTargetNamespaces(query.data ?? []), [query.data]),
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
+  };
 };
