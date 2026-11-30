@@ -105,7 +105,7 @@ Frontend for `POST /api/v1/alerting/rules`, at
 
 | Step | Fields |
 |---|---|
-| Alert rules details | Alert name (≤50 chars, PascalCase), expression, firing (immediately / after N + unit), severity (required), source (Platform \| User), alert scope, affected component, append to |
+| Alert rules details | Alert name (1–49 ASCII letters, either case), expression, firing (immediately / after N + unit), severity (required), source (Platform \| User), alert scope, affected component, append to |
 | Metadata and notifications | Summary (required), description, labels (`key=value` chips; spaces or commas separate them; `severity` and `openshift_io_alert_rule_*` are set by their own fields), optional runbook URL |
 | Review and create | Read-only summary with per-section "Edit step" links, then Create |
 
@@ -122,9 +122,6 @@ unchanged — see [alert-rule-classification.md](alert-rule-classification.md).
 **Decisions** where the ticket (OU-1435), the prototype and the mockups disagree or
 say nothing:
 
-- **Alert name**: PascalCase (`^[A-Z][A-Za-z0-9]*$`), at most 50 characters, as in the
-  prototype. The ticket's "less than 50, only upper and lower case characters" is
-  read loosely: digits stay allowed because the backend accepts them.
 - **Labels**: spaces, commas and newlines separate entries; Enter or leaving the
   field adds the valid ones as chips. Invalid entries stay in the input with their
   error and block Next and Create: no `=`, an invalid key, an empty value, a repeated

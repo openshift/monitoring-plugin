@@ -22,10 +22,10 @@ import { untranslated } from '@/features/alert-management-api/pages/create-alert
 // Mirrors pkg/classification/validation.go: labelValueRegexp.
 const LABEL_VALUE_PATTERN = /^[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?$/;
 
-export const MAX_ALERT_NAME_LENGTH = 50;
+export const MAX_ALERT_NAME_LENGTH = 49;
 export const MAX_COMPONENT_LENGTH = 253;
 
-const ALERT_NAME_PATTERN = /^[A-Z][A-Za-z0-9]*$/;
+const ALERT_NAME_PATTERN = /^[A-Za-z]+$/;
 
 export const validateAlertName = (value: string, t: Translate): string | null => {
   const name = value.trim();
@@ -34,10 +34,10 @@ export const validateAlertName = (value: string, t: Translate): string | null =>
     return t('Alert name is required');
   }
   if (name.length > MAX_ALERT_NAME_LENGTH) {
-    return t('Alert name must be 50 characters or fewer');
+    return t('Alert name must be fewer than 50 characters');
   }
   if (!ALERT_NAME_PATTERN.test(name)) {
-    return t('Alert name must be in PascalCase: no spaces, first letter of each word capitalized');
+    return t('Alert name must contain only uppercase and lowercase letters');
   }
   return null;
 };

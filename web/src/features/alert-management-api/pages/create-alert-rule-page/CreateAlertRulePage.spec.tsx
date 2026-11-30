@@ -140,7 +140,7 @@ describe('CreateAlertRulePage', () => {
     renderPage();
 
     fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput), {
-      target: { value: 'HighMemory' },
+      target: { value: 'highmemory' },
     });
     fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ExpressionInput), {
       target: { value: 'up == 0' },
@@ -359,19 +359,19 @@ describe('CreateAlertRulePage', () => {
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput)).toBeNull();
   });
 
-  it('reports a non-PascalCase alert name as soon as the field has content', () => {
-    renderPage();
+  it.each(['high memory', 'HighMemory2', 'A'.repeat(50)])(
+    'blocks progression for an invalid alert name: %s',
+    (alertName) => {
+      renderPage();
+      fillRequiredFields();
+      const input = byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput);
 
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput), {
-      target: { value: 'high memory' },
-    });
+      fireEvent.change(input, { target: { value: alertName } });
 
-    expect(
-      screen.getByText(
-        'Alert name must be in PascalCase: no spaces, first letter of each word capitalized',
-      ),
-    ).toBeDefined();
-  });
+      expect(nextButton().disabled).toBe(true);
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+    },
+  );
 
   it('keeps the required alert name error after the field is cleared', () => {
     renderPage();

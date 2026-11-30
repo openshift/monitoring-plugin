@@ -3,7 +3,6 @@ import type { Layer } from '@/features/alert-management-api/pages/create-alert-r
 import {
   isDraftValid,
   isStepValid,
-  MAX_ALERT_NAME_LENGTH,
   MAX_COMPONENT_LENGTH,
   validateAlertName,
   validateComponent,
@@ -25,28 +24,31 @@ describe('validateAlertName', () => {
     expect(validateAlertName('   ', t)).toBe('t:Alert name is required');
   });
 
-  it('rejects names longer than 50 characters', () => {
-    expect(validateAlertName('a'.repeat(MAX_ALERT_NAME_LENGTH + 1), t)).toBe(
-      't:Alert name must be 50 characters or fewer',
+  it.each([50, 51])('rejects a name of %i characters', (length) => {
+    expect(validateAlertName('a'.repeat(length), t)).toBe(
+      't:Alert name must be fewer than 50 characters',
     );
   });
 
-  it('accepts a name of exactly 50 characters', () => {
-    expect(validateAlertName(`H${'a'.repeat(MAX_ALERT_NAME_LENGTH - 1)}`, t)).toBeNull();
+  it('accepts a name of exactly 49 characters', () => {
+    expect(validateAlertName('a'.repeat(49), t)).toBeNull();
   });
 
-  it.each(['My alert', 'My-Alert', '1Alert', 'My.Alert', 'highMemory', 'My_Alert'])(
+  it.each(['My alert', 'My-Alert', '1Alert', 'HighMemory2', 'My.Alert', 'My_Alert', 'Mémoire'])(
     'rejects %s',
     (name) => {
       expect(validateAlertName(name, t)).toBe(
-        't:Alert name must be in PascalCase: no spaces, first letter of each word capitalized',
+        't:Alert name must contain only uppercase and lowercase letters',
       );
     },
   );
 
-  it.each(['HighMemory', 'NodeCPUHigh', 'EtcdLeaderElectionFailed'])('accepts %s', (name) => {
-    expect(validateAlertName(name, t)).toBeNull();
-  });
+  it.each(['HighMemory', 'highMemory', 'highmemory', 'NodeCPUHigh', 'EtcdLeaderElectionFailed'])(
+    'accepts %s',
+    (name) => {
+      expect(validateAlertName(name, t)).toBeNull();
+    },
+  );
 });
 
 describe('validateExpression', () => {

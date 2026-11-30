@@ -132,7 +132,7 @@ export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
         label={t('Alert name')}
         labelHelp={
           <FieldHelp field={t('Alert name')}>
-            {t('A unique name for the alert rule. Must be in PascalCase.')}
+            {t('A unique name for the alert rule. Use only uppercase and lowercase letters.')}
           </FieldHelp>
         }
         isRequired
@@ -153,7 +153,7 @@ export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
           {t('Must not exceed {{max}} characters', { max: MAX_ALERT_NAME_LENGTH })}
         </FieldNote>
         <FieldNote>
-          {t('Must be in PascalCase (No spaces with the first letter of each word capitalized)')}
+          {t('Use only uppercase and lowercase letters (A-Z, a-z)')}
         </FieldNote>
         <FieldError id={ALERT_NAME_ERROR_ID} message={alertNameError} />
       </FormGroup>
