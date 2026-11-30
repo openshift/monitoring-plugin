@@ -43,13 +43,13 @@ const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpd
   // already in the draft on mount was rejected before the user left the step.
   const [showError, setShowError] = useState(labelInput !== '');
   const entries = labelEntries(labelsText);
-  const labelsError = showError ? labelInputError(labelsText, labelInput, t) : null;
+  const labelsError = showError ? labelInputError(labelsText, labelInput) : null;
 
   const addTypedLabels = () => {
     if (labelInput.trim() === '') {
       return;
     }
-    const added = addLabelInput(labelsText, labelInput, t);
+    const added = addLabelInput(labelsText, labelInput);
     onChange('labelsText', added.labelsText);
     onChange('labelInput', added.rejected);
     setShowError(true);
@@ -111,9 +111,9 @@ export const MetadataStep = ({ draft, onChange }: { draft: RuleDraft; onChange: 
 
   const summaryError =
     summaryTouched || draft.annotations.summary !== ''
-      ? validateSummary(draft.annotations.summary, t)
+      ? validateSummary(draft.annotations.summary)
       : null;
-  const runbookError = runbookUrl === null ? null : validateRunbookUrl(runbookUrl, t);
+  const runbookError = runbookUrl === null ? null : validateRunbookUrl(runbookUrl);
 
   const setAnnotation = <K extends keyof RuleDraft['annotations']>(
     key: K,

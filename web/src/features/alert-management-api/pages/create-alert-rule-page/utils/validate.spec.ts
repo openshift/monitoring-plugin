@@ -15,30 +15,27 @@ import {
   validateSummary,
 } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/validate';
 
-// Marks translated copy so a message that skips t() fails the assertion.
-const t = (key: string) => `t:${key}`;
-
 describe('validateAlertName', () => {
   it('rejects empty and whitespace-only names', () => {
-    expect(validateAlertName('', t)).toBe('t:Alert name is required');
-    expect(validateAlertName('   ', t)).toBe('t:Alert name is required');
+    expect(validateAlertName('')).toBe('Alert name is required');
+    expect(validateAlertName('   ')).toBe('Alert name is required');
   });
 
   it.each([50, 51])('rejects a name of %i characters', (length) => {
-    expect(validateAlertName('a'.repeat(length), t)).toBe(
-      't:Alert name must be fewer than 50 characters',
+    expect(validateAlertName('a'.repeat(length))).toBe(
+      'Alert name must be fewer than 50 characters',
     );
   });
 
   it('accepts a name of exactly 49 characters', () => {
-    expect(validateAlertName('a'.repeat(49), t)).toBeNull();
+    expect(validateAlertName('a'.repeat(49))).toBeNull();
   });
 
   it.each(['My alert', 'My-Alert', '1Alert', 'HighMemory2', 'My.Alert', 'My_Alert', 'Mémoire'])(
     'rejects %s',
     (name) => {
-      expect(validateAlertName(name, t)).toBe(
-        't:Alert name must contain only uppercase and lowercase letters',
+      expect(validateAlertName(name)).toBe(
+        'Alert name must contain only uppercase and lowercase letters',
       );
     },
   );
@@ -46,145 +43,145 @@ describe('validateAlertName', () => {
   it.each(['HighMemory', 'highMemory', 'highmemory', 'NodeCPUHigh', 'EtcdLeaderElectionFailed'])(
     'accepts %s',
     (name) => {
-      expect(validateAlertName(name, t)).toBeNull();
+      expect(validateAlertName(name)).toBeNull();
     },
   );
 });
 
 describe('validateExpression', () => {
   it('rejects an empty or whitespace-only expression', () => {
-    expect(validateExpression('', t)).toBe('t:Expression is required');
-    expect(validateExpression('  \n ', t)).toBe('t:Expression is required');
+    expect(validateExpression('')).toBe('Expression is required');
+    expect(validateExpression('  \n ')).toBe('Expression is required');
   });
 
   it('accepts any non-empty expression, since MVP does not parse PromQL', () => {
-    expect(validateExpression('sum(rate(http_requests_total[5m])) > 10', t)).toBeNull();
-    expect(validateExpression('not valid promql at all', t)).toBeNull();
+    expect(validateExpression('sum(rate(http_requests_total[5m])) > 10')).toBeNull();
+    expect(validateExpression('not valid promql at all')).toBeNull();
   });
 });
 
 describe('validateFiring', () => {
   it('needs no period when firing immediately', () => {
-    expect(validateFiring({ mode: 'immediately' }, t)).toBeNull();
+    expect(validateFiring({ mode: 'immediately' })).toBeNull();
   });
 
   it('needs an amount when firing after a period', () => {
-    expect(validateFiring({ mode: 'after', amount: '  ', unit: 'm' }, t)).toBe(
-      't:A firing duration is required',
+    expect(validateFiring({ mode: 'after', amount: '  ', unit: 'm' })).toBe(
+      'A firing duration is required',
     );
   });
 
   it.each(['0', '1.5', '-5', 'five'])('rejects the amount %s', (amount) => {
-    expect(validateFiring({ mode: 'after', amount, unit: 'm' }, t)).toBe(
-      't:Enter a whole number above zero',
+    expect(validateFiring({ mode: 'after', amount, unit: 'm' })).toBe(
+      'Enter a whole number above zero',
     );
   });
 
   it.each(['1', '5', '90'])('accepts the amount %s', (amount) => {
-    expect(validateFiring({ mode: 'after', amount, unit: 'm' }, t)).toBeNull();
+    expect(validateFiring({ mode: 'after', amount, unit: 'm' })).toBeNull();
   });
 });
 
 describe('validateSeverity', () => {
   it('requires a severity, unlike the server which only validates it when present', () => {
-    expect(validateSeverity('', t)).toBe('t:Severity is required');
+    expect(validateSeverity('')).toBe('Severity is required');
   });
 
   it('rejects a value outside the server enum', () => {
-    expect(validateSeverity('fatal', t)).toBe(
-      't:Severity must be one of critical, warning, info or none',
+    expect(validateSeverity('fatal')).toBe(
+      'Severity must be one of critical, warning, info or none',
     );
   });
 
   it.each(['critical', 'warning', 'info', 'none'])('accepts %s', (severity) => {
-    expect(validateSeverity(severity, t)).toBeNull();
+    expect(validateSeverity(severity)).toBeNull();
   });
 });
 
 describe('annotations', () => {
   it('requires a summary', () => {
-    expect(validateSummary('', t)).toBe('t:Summary is required');
-    expect(validateSummary('   ', t)).toBe('t:Summary is required');
-    expect(validateSummary('The pod is crash looping', t)).toBeNull();
+    expect(validateSummary('')).toBe('Summary is required');
+    expect(validateSummary('   ')).toBe('Summary is required');
+    expect(validateSummary('The pod is crash looping')).toBeNull();
   });
 
   it('accepts no runbook URL, since it is optional', () => {
-    expect(validateRunbookUrl(null, t)).toBeNull();
+    expect(validateRunbookUrl(null)).toBeNull();
   });
 
   it('requires a runbook URL once the runbook is opted into', () => {
-    expect(validateRunbookUrl('', t)).toBe('t:Runbook URL is required');
-    expect(validateRunbookUrl('   ', t)).toBe('t:Runbook URL is required');
+    expect(validateRunbookUrl('')).toBe('Runbook URL is required');
+    expect(validateRunbookUrl('   ')).toBe('Runbook URL is required');
   });
 
   it.each(['not-a-url', 'example.com/runbook', 'ftp://example.com/runbook'])(
     'rejects %s',
     (url) => {
-      expect(validateRunbookUrl(url, t)).toBe('t:Runbook URL must be a valid http(s) URL');
+      expect(validateRunbookUrl(url)).toBe('Runbook URL must be a valid http(s) URL');
     },
   );
 
   it.each(['https://example.com/runbook', 'http://wiki.local/x'])('accepts %s', (url) => {
-    expect(validateRunbookUrl(url, t)).toBeNull();
+    expect(validateRunbookUrl(url)).toBeNull();
   });
 });
 
 describe('validateLayer', () => {
   it('accepts automatic without a value', () => {
-    expect(validateLayer({ mode: 'automatic' }, t)).toBeNull();
+    expect(validateLayer({ mode: 'automatic' })).toBeNull();
   });
 
   it.each(['cluster', 'namespace'])('accepts the value %s', (value) => {
-    expect(validateLayer({ mode: 'value', value: value as Layer }, t)).toBeNull();
+    expect(validateLayer({ mode: 'value', value: value as Layer })).toBeNull();
   });
 
   it('rejects a value outside the layer enum', () => {
-    expect(validateLayer({ mode: 'value', value: 'clusterish' as Layer }, t)).toBe(
-      't:Alert scope must be cluster or namespace',
+    expect(validateLayer({ mode: 'value', value: 'clusterish' as Layer })).toBe(
+      'Alert scope must be cluster or namespace',
     );
   });
 
   it('requires a valid label name when deriving from a label', () => {
-    expect(validateLayer({ mode: 'from', labelName: '' }, t)).toBe(
-      't:Alert scope label must be a valid Prometheus label name',
+    expect(validateLayer({ mode: 'from', labelName: '' })).toBe(
+      'Alert scope label must be a valid Prometheus label name',
     );
-    expect(validateLayer({ mode: 'from', labelName: 'team-name' }, t)).toBe(
-      't:Alert scope label must be a valid Prometheus label name',
+    expect(validateLayer({ mode: 'from', labelName: 'team-name' })).toBe(
+      'Alert scope label must be a valid Prometheus label name',
     );
-    expect(validateLayer({ mode: 'from', labelName: 'team' }, t)).toBeNull();
+    expect(validateLayer({ mode: 'from', labelName: 'team' })).toBeNull();
   });
 });
 
 describe('validateComponent', () => {
   it('accepts automatic without a value', () => {
-    expect(validateComponent({ mode: 'automatic' }, t)).toBeNull();
+    expect(validateComponent({ mode: 'automatic' })).toBeNull();
   });
 
   it('requires a value in value mode', () => {
-    expect(validateComponent({ mode: 'value', value: '  ' }, t)).toBe('t:Component is required');
+    expect(validateComponent({ mode: 'value', value: '  ' })).toBe('Component is required');
   });
 
   it('rejects a value longer than the server limit', () => {
-    expect(
-      validateComponent({ mode: 'value', value: 'a'.repeat(MAX_COMPONENT_LENGTH + 1) }, t),
-    ).toBe('t:Component must be 253 characters or fewer');
+    expect(validateComponent({ mode: 'value', value: 'a'.repeat(MAX_COMPONENT_LENGTH + 1) })).toBe(
+      'Component must be 253 characters or fewer',
+    );
   });
 
   it.each(['-kube', 'kube-', 'kube.apiserver!', 'kube apiserver'])('rejects %s', (value) => {
-    expect(validateComponent({ mode: 'value', value }, t)).toBe(
-      't:Component may only contain letters, digits, dots, dashes and underscores',
+    expect(validateComponent({ mode: 'value', value })).toBe(
+      'Component may only contain letters, digits, dots, dashes and underscores',
     );
   });
 
   it.each(['kube-apiserver', 'team.v1', 'Teams_1', 'a'])('accepts %s', (value) => {
-    expect(validateComponent({ mode: 'value', value }, t)).toBeNull();
+    expect(validateComponent({ mode: 'value', value })).toBeNull();
   });
 
   it('requires a valid label name when deriving from a label', () => {
-    expect(validateComponent({ mode: 'from', labelName: '1team' }, t)).toBe(
-      't:Component label must be a valid Prometheus label name',
+    expect(validateComponent({ mode: 'from', labelName: '1team' })).toBe(
+      'Component label must be a valid Prometheus label name',
     );
-    expect(validateComponent({ mode: 'from', labelName: 'team' }, t)).toBeNull();
+    expect(validateComponent({ mode: 'from', labelName: 'team' })).toBeNull();
   });
 });
 
@@ -197,23 +194,21 @@ describe('validatePlacement', () => {
   });
 
   it('needs no target for platform placement', () => {
-    expect(validatePlacement({ kind: 'platform' }, t)).toBeNull();
+    expect(validatePlacement({ kind: 'platform' })).toBeNull();
   });
 
   it('needs a namespace for user-defined placement', () => {
-    expect(validatePlacement(userDefined({ namespace: '  ' }), t)).toBe(
-      't:A namespace is required',
-    );
+    expect(validatePlacement(userDefined({ namespace: '  ' }))).toBe('A namespace is required');
   });
 
   it('needs a PrometheusRule name for user-defined placement', () => {
-    expect(validatePlacement(userDefined({ prometheusRuleName: '' }), t)).toBe(
-      't:A PrometheusRule name is required',
+    expect(validatePlacement(userDefined({ prometheusRuleName: '' }))).toBe(
+      'A PrometheusRule name is required',
     );
   });
 
   it('accepts a complete target', () => {
-    expect(validatePlacement(userDefined({}), t)).toBeNull();
+    expect(validatePlacement(userDefined({}))).toBeNull();
   });
 });
 

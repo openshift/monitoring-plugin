@@ -16,8 +16,35 @@ import {
   labelInputError,
   parseLabelText,
 } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/labels';
-import type { Translate } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/translate';
-import { untranslated } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/translate';
+import type { LabelMessage } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/labels';
+
+// Validators return message keys, not translated text: the UI translates them
+// at the point of display, and validity checks never need the copy at all.
+// The unions are finite so i18next-cli resolves t(message) and extracts each key.
+
+/** Every message a validator can return, plus the label parser's. */
+export type RuleMessage = ValidationMessage | LabelMessage;
+
+export type ValidationMessage =
+  | 'Alert name is required'
+  | 'Alert name must be fewer than 50 characters'
+  | 'Alert name must contain only uppercase and lowercase letters'
+  | 'Expression is required'
+  | 'A firing duration is required'
+  | 'Enter a whole number above zero'
+  | 'Severity is required'
+  | 'Severity must be one of critical, warning, info or none'
+  | 'Alert scope label must be a valid Prometheus label name'
+  | 'Alert scope must be cluster or namespace'
+  | 'Component label must be a valid Prometheus label name'
+  | 'Component is required'
+  | 'Component must be 253 characters or fewer'
+  | 'Component may only contain letters, digits, dots, dashes and underscores'
+  | 'Summary is required'
+  | 'Runbook URL is required'
+  | 'Runbook URL must be a valid http(s) URL'
+  | 'A namespace is required'
+  | 'A PrometheusRule name is required';
 
 // Mirrors pkg/classification/validation.go: labelValueRegexp.
 const LABEL_VALUE_PATTERN = /^[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?$/;
@@ -27,144 +54,137 @@ export const MAX_COMPONENT_LENGTH = 253;
 
 const ALERT_NAME_PATTERN = /^[A-Za-z]+$/;
 
-export const validateAlertName = (value: string, t: Translate): string | null => {
+export const validateAlertName = (value: string): ValidationMessage | null => {
   const name = value.trim();
 
   if (name === '') {
-    return t('Alert name is required');
+    return 'Alert name is required';
   }
   if (name.length > MAX_ALERT_NAME_LENGTH) {
-    return t('Alert name must be fewer than 50 characters');
+    return 'Alert name must be fewer than 50 characters';
   }
   if (!ALERT_NAME_PATTERN.test(name)) {
-    return t('Alert name must contain only uppercase and lowercase letters');
+    return 'Alert name must contain only uppercase and lowercase letters';
   }
   return null;
 };
 
-export const validateExpression = (value: string, t: Translate): string | null =>
-  value.trim() === '' ? t('Expression is required') : null;
+export const validateExpression = (value: string): ValidationMessage | null =>
+  value.trim() === '' ? 'Expression is required' : null;
 
-export const validateFiring = (firing: Firing, t: Translate): string | null => {
+export const validateFiring = (firing: Firing): ValidationMessage | null => {
   if (firing.mode === 'immediately') {
     return null;
   }
   const amount = firing.amount.trim();
   if (amount === '') {
-    return t('A firing duration is required');
+    return 'A firing duration is required';
   }
   if (!/^\d+$/.test(amount) || Number(amount) === 0) {
-    return t('Enter a whole number above zero');
+    return 'Enter a whole number above zero';
   }
   return null;
 };
 
-export const validateSeverity = (value: string, t: Translate): string | null => {
+export const validateSeverity = (value: string): ValidationMessage | null => {
   if (value === '') {
-    return t('Severity is required');
+    return 'Severity is required';
   }
   return (SEVERITIES as readonly string[]).includes(value)
     ? null
-    : t('Severity must be one of critical, warning, info or none');
+    : 'Severity must be one of critical, warning, info or none';
 };
 
-const validateSourceLabel = (labelName: string, error: string): string | null =>
-  LABEL_NAME_PATTERN.test(labelName.trim()) ? null : error;
-
-export const validateLayer = (choice: LayerChoice, t: Translate): string | null => {
+export const validateLayer = (choice: LayerChoice): ValidationMessage | null => {
   switch (choice.mode) {
     case 'automatic':
       return null;
     case 'from':
-      return validateSourceLabel(
-        choice.labelName,
-        t('Alert scope label must be a valid Prometheus label name'),
-      );
+      return LABEL_NAME_PATTERN.test(choice.labelName.trim())
+        ? null
+        : 'Alert scope label must be a valid Prometheus label name';
     default:
-      return LAYERS.includes(choice.value) ? null : t('Alert scope must be cluster or namespace');
+      return LAYERS.includes(choice.value) ? null : 'Alert scope must be cluster or namespace';
   }
 };
 
-export const validateComponent = (choice: ComponentChoice, t: Translate): string | null => {
+export const validateComponent = (choice: ComponentChoice): ValidationMessage | null => {
   switch (choice.mode) {
     case 'automatic':
       return null;
     case 'from':
-      return validateSourceLabel(
-        choice.labelName,
-        t('Component label must be a valid Prometheus label name'),
-      );
+      return LABEL_NAME_PATTERN.test(choice.labelName.trim())
+        ? null
+        : 'Component label must be a valid Prometheus label name';
     default: {
       const value = choice.value.trim();
       if (value === '') {
-        return t('Component is required');
+        return 'Component is required';
       }
       if (value.length > MAX_COMPONENT_LENGTH) {
-        return t('Component must be 253 characters or fewer');
+        return 'Component must be 253 characters or fewer';
       }
       return LABEL_VALUE_PATTERN.test(value)
         ? null
-        : t('Component may only contain letters, digits, dots, dashes and underscores');
+        : 'Component may only contain letters, digits, dots, dashes and underscores';
     }
   }
 };
 
-export const validateSummary = (value: string, t: Translate): string | null =>
-  value.trim() === '' ? t('Summary is required') : null;
+export const validateSummary = (value: string): ValidationMessage | null =>
+  value.trim() === '' ? 'Summary is required' : null;
 
-export const validateRunbookUrl = (value: string | null, t: Translate): string | null => {
+export const validateRunbookUrl = (value: string | null): ValidationMessage | null => {
   if (value === null) {
     return null;
   }
   const url = value.trim();
   if (url === '') {
-    return t('Runbook URL is required');
+    return 'Runbook URL is required';
   }
   try {
     const { protocol } = new URL(url);
     return protocol === 'http:' || protocol === 'https:'
       ? null
-      : t('Runbook URL must be a valid http(s) URL');
+      : 'Runbook URL must be a valid http(s) URL';
   } catch {
-    return t('Runbook URL must be a valid http(s) URL');
+    return 'Runbook URL must be a valid http(s) URL';
   }
 };
 
-export const validatePlacement = (placement: Placement, t: Translate): string | null => {
+export const validatePlacement = (placement: Placement): ValidationMessage | null => {
   if (placement.kind === 'platform') {
     return null;
   }
   if (placement.namespace.trim() === '') {
-    return t('A namespace is required');
+    return 'A namespace is required';
   }
   if (placement.prometheusRuleName.trim() === '') {
-    return t('A PrometheusRule name is required');
+    return 'A PrometheusRule name is required';
   }
   return null;
 };
 
-const metadataErrors = (draft: RuleDraft): Array<string | null> => [
-  validateSummary(draft.annotations.summary, untranslated),
-  validateRunbookUrl(draft.annotations.runbookUrl, untranslated),
-  parseLabelText(draft.labelsText, untranslated).error,
-  labelInputError(draft.labelsText, draft.labelInput, untranslated),
-];
-
 export const isStepValid = (draft: RuleDraft, step: StepId): boolean => {
-  const errors: Array<string | null> = (() => {
+  const errors: Array<RuleMessage | null> = (() => {
     switch (step) {
       case 'details':
         return [
-          validateAlertName(draft.alertName, untranslated),
-          validateExpression(draft.expression, untranslated),
-          validateFiring(draft.firing, untranslated),
-          validatePlacement(draft.placement, untranslated),
-          validateSeverity(draft.severity, untranslated),
-          validateLayer(draft.layer, untranslated),
-          validateComponent(draft.component, untranslated),
+          validateAlertName(draft.alertName),
+          validateExpression(draft.expression),
+          validateFiring(draft.firing),
+          validatePlacement(draft.placement),
+          validateSeverity(draft.severity),
+          validateLayer(draft.layer),
+          validateComponent(draft.component),
         ];
       case 'metadata':
-        return metadataErrors(draft);
+        return [
+          validateSummary(draft.annotations.summary),
+          validateRunbookUrl(draft.annotations.runbookUrl),
+          parseLabelText(draft.labelsText).error,
+          labelInputError(draft.labelsText, draft.labelInput),
+        ];
       case 'review':
         return [];
     }

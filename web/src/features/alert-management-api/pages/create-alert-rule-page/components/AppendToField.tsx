@@ -54,7 +54,7 @@ const UserTargetFields = ({
   const update = (next: Partial<PrometheusRulePlacement>) =>
     onChange('placement', { ...placement, ...next });
 
-  const placementError = validatePlacement(placement, t);
+  const placementError = validatePlacement(placement);
   const namespaceError = placement.namespace.trim() === '' ? placementError : null;
   const ruleError = placement.namespace.trim() === '' ? null : placementError;
 

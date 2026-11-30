@@ -102,8 +102,8 @@ export const ClassificationFields = ({
 }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const labels = optionLabels(t);
-  const layerError = validateLayer(draft.layer, t);
-  const componentError = validateComponent(draft.component, t);
+  const layerError = validateLayer(draft.layer);
+  const componentError = validateComponent(draft.component);
 
   return (
     <Flex gap={{ default: 'gapMd' }} alignItems={{ default: 'alignItemsFlexStart' }}>

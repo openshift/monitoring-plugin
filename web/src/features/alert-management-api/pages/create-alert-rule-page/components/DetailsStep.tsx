@@ -63,7 +63,7 @@ const FiringPeriod = ({ draft, onChange }: DetailsStepProps) => {
       amount: String(Math.max(0, (Number(firing.amount) || 0) + delta)),
     });
 
-  const firingError = validateFiring(firing, t);
+  const firingError = validateFiring(firing);
 
   return (
     <FormGroup
@@ -122,9 +122,9 @@ export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
   const [touched, setTouched] = useState({ alertName: false, expression: false });
 
   const alertNameError =
-    touched.alertName || draft.alertName !== '' ? validateAlertName(draft.alertName, t) : null;
+    touched.alertName || draft.alertName !== '' ? validateAlertName(draft.alertName) : null;
   const expressionError =
-    touched.expression || draft.expression !== '' ? validateExpression(draft.expression, t) : null;
+    touched.expression || draft.expression !== '' ? validateExpression(draft.expression) : null;
 
   return (
     <Form>

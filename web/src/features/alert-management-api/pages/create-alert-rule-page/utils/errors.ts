@@ -1,4 +1,4 @@
-import type { Translate } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/translate';
+import type { TFunction } from 'i18next';
 
 const serverMessage = (body: unknown): string | null => {
   const error = (body as { error?: unknown } | null | undefined)?.error;
@@ -10,11 +10,11 @@ const statusOf = (error: unknown): number => {
   return typeof status === 'number' ? status : 0;
 };
 
-export const mapCreateFailure = (error: unknown, t: Translate): string =>
+export const mapCreateFailure = (error: unknown, t: TFunction): string =>
   mapCreateError(statusOf(error), (error as { json?: unknown } | null)?.json, t);
 
 // Server messages are shown as sent: the backend does not localize them.
-export const mapCreateError = (status: number, body: unknown, t: Translate): string => {
+export const mapCreateError = (status: number, body: unknown, t: TFunction): string => {
   switch (status) {
     case 400:
       return serverMessage(body) ?? t('The alert rule is not valid.');

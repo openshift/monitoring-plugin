@@ -1,7 +1,6 @@
 import type { RuleDraft } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/draft';
 import type { PrometheusRulePlacement } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/draft';
 import { parseLabelText } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/labels';
-import { untranslated } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/translate';
 import type {
   AlertRuleSpec,
   CreateAlertRuleRequest,
@@ -38,7 +37,7 @@ const classificationLabels = (draft: RuleDraft): Record<string, string> => {
 };
 
 const buildLabels = (draft: RuleDraft): Record<string, string> => ({
-  ...parseLabelText(draft.labelsText, untranslated).labels,
+  ...parseLabelText(draft.labelsText).labels,
   // Derived values win over anything typed into the label field.
   severity: draft.severity,
   ...classificationLabels(draft),

@@ -1,7 +1,9 @@
+import type { TFunction } from 'i18next';
+
 import { mapCreateError } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/errors';
 
 // Marks translated copy so the tests tell it apart from server text.
-const t = (key: string) => `t:${key}`;
+const t = ((key: string) => `t:${key}`) as TFunction;
 
 describe('mapCreateError', () => {
   it('surfaces the server message for a rejected body', () => {

@@ -47,7 +47,7 @@ export const SeveritySelect = ({
 }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const [isOpen, setIsOpen] = useState(false);
-  const severityError = draft.severity === '' ? null : validateSeverity(draft.severity, t);
+  const severityError = draft.severity === '' ? null : validateSeverity(draft.severity);
 
   return (
     <FormGroup label={t('Severity')} isRequired fieldId="create-alert-rule-severity">

@@ -1,5 +1,3 @@
-import type { Translate } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/translate';
-
 // pkg/classification/validation.go: labelNameRegexp.
 export const LABEL_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -8,37 +6,47 @@ export const LABEL_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SEVERITY_KEY = 'severity';
 const CLASSIFICATION_KEY_PREFIX = 'openshift_io_alert_rule_';
 
+/** Every message the label parser can return; finite so t(message) extracts. */
+export type LabelMessage =
+  | 'Each label must be in key=value format'
+  | 'Label keys cannot be empty'
+  | 'Label keys may only contain letters, digits and underscores'
+  | 'Set the severity with the Severity field, not a label'
+  | 'Set the alert scope and component with their own fields, not a label'
+  | 'Label values cannot be empty'
+  | 'Each label key may only be used once';
+
 export type LabelParseResult = {
   labels: Record<string, string>;
-  error: string | null;
+  error: LabelMessage | null;
 };
 
-type ParsedEntry = { key: string; value: string } | { error: string };
+type ParsedEntry = { key: string; value: string } | { error: LabelMessage };
 
-const parseEntry = (entry: string, labels: Record<string, string>, t: Translate): ParsedEntry => {
+const parseEntry = (entry: string, labels: Record<string, string>): ParsedEntry => {
   const separator = entry.indexOf('=');
   if (separator === -1) {
-    return { error: t('Each label must be in key=value format') };
+    return { error: 'Each label must be in key=value format' };
   }
   const key = entry.slice(0, separator).trim();
   const value = entry.slice(separator + 1).trim();
   if (key === '') {
-    return { error: t('Label keys cannot be empty') };
+    return { error: 'Label keys cannot be empty' };
   }
   if (!LABEL_NAME_PATTERN.test(key)) {
-    return { error: t('Label keys may only contain letters, digits and underscores') };
+    return { error: 'Label keys may only contain letters, digits and underscores' };
   }
   if (key === SEVERITY_KEY) {
-    return { error: t('Set the severity with the Severity field, not a label') };
+    return { error: 'Set the severity with the Severity field, not a label' };
   }
   if (key.startsWith(CLASSIFICATION_KEY_PREFIX)) {
-    return { error: t('Set the alert scope and component with their own fields, not a label') };
+    return { error: 'Set the alert scope and component with their own fields, not a label' };
   }
   if (value === '') {
-    return { error: t('Label values cannot be empty') };
+    return { error: 'Label values cannot be empty' };
   }
   if (Object.prototype.hasOwnProperty.call(labels, key)) {
-    return { error: t('Each label key may only be used once') };
+    return { error: 'Each label key may only be used once' };
   }
   return { key, value };
 };
@@ -58,11 +66,11 @@ export const removeLabelEntry = (text: string, entry: string): string =>
 export const splitLabelInput = (input: string): string[] =>
   input.split(/[\s,]+/).filter((entry) => entry !== '');
 
-export const parseLabelText = (text: string, t: Translate): LabelParseResult => {
+export const parseLabelText = (text: string): LabelParseResult => {
   const labels = Object.create(null) as Record<string, string>;
 
   for (const entry of labelEntries(text)) {
-    const parsed = parseEntry(entry, labels, t);
+    const parsed = parseEntry(entry, labels);
     if ('error' in parsed) {
       return { labels: {}, error: parsed.error };
     }
@@ -76,14 +84,13 @@ export const parseLabelText = (text: string, t: Translate): LabelParseResult => 
 export const addLabelInput = (
   labelsText: string,
   input: string,
-  t: Translate,
 ): { labelsText: string; rejected: string } => {
-  const { labels } = parseLabelText(labelsText, t);
+  const { labels } = parseLabelText(labelsText);
   const accepted = labelEntries(labelsText);
   const rejected: string[] = [];
 
   for (const entry of splitLabelInput(input)) {
-    const parsed = parseEntry(entry, labels, t);
+    const parsed = parseEntry(entry, labels);
     if ('error' in parsed) {
       rejected.push(entry);
     } else {
@@ -95,5 +102,5 @@ export const addLabelInput = (
   return { labelsText: accepted.join('\n'), rejected: rejected.join(' ') };
 };
 
-export const labelInputError = (labelsText: string, input: string, t: Translate): string | null =>
-  parseLabelText([labelsText, ...splitLabelInput(input)].join('\n'), t).error;
+export const labelInputError = (labelsText: string, input: string): LabelMessage | null =>
+  parseLabelText([labelsText, ...splitLabelInput(input)].join('\n')).error;
