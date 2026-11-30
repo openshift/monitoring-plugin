@@ -28,9 +28,10 @@ export const SourceField = ({ draft, onChange }: { draft: RuleDraft; onChange: D
         id="create-alert-rule-source"
         data-test={DataTestIDs.CreateAlertRuleWizard.SourceSelect}
         value={sourceOf(draft.placement)}
-        onChange={(_event, source) =>
-          onChange('placement', placementForSource(source as RuleSource))
-        }
+        onChange={(_event, source) => {
+          onChange('placement', placementForSource(source as RuleSource));
+          onChange('targetMode', 'existing');
+        }}
       >
         {RULE_SOURCES.map((source) => (
           <FormSelectOption key={source} value={source} label={t(SOURCE_LABELS[source])} />

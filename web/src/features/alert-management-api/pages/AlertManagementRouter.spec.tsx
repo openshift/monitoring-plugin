@@ -65,14 +65,14 @@ describe('AlertManagementRouter', () => {
   it('renders the wizard without the list-data layout', () => {
     renderAt(CREATE_ALERT_RULE_PATH);
 
-    expect(document.querySelector('[data-test="chrome"]')).toBeDefined();
+    expect(document.querySelector('[data-test="chrome"]')).not.toBeNull();
     expect(document.querySelector('[data-test="layout"]')).toBeNull();
   });
 
   it('keeps the list layout for the list pages', () => {
     renderAt('/monitoring/v2/management/alertrules');
 
-    expect(document.querySelector('[data-test="layout"]')).toBeDefined();
+    expect(document.querySelector('[data-test="layout"]')).not.toBeNull();
     expect(document.querySelector('[data-test="chrome"]')).toBeNull();
   });
 });

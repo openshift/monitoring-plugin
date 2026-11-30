@@ -72,6 +72,7 @@ const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpd
           inputProps={{
             'data-test': DataTestIDs.CreateAlertRuleWizard.LabelEntryInput,
             'aria-describedby': labelsError !== null ? LABELS_ERROR_ID : undefined,
+            'aria-invalid': labelsError !== null,
             onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
               if (event.key === 'Enter') {
                 event.preventDefault();

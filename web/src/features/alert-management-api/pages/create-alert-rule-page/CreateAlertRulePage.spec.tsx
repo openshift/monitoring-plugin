@@ -20,7 +20,10 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   k8sListItems: vi.fn(async ({ model }) =>
     model.kind === 'Project'
       ? [{ metadata: { name: 'team-a' } }, { metadata: { name: 'team-b' } }]
-      : [{ metadata: { name: 'team-a-rules', namespace: 'team-a' } }],
+      : [
+          { metadata: { name: 'team-a-rules', namespace: 'team-a' } },
+          { metadata: { name: 'create-new', namespace: 'team-a' } },
+        ],
   ),
 }));
 
@@ -122,6 +125,17 @@ const fillRequiredFields = () => {
     target: { value: 'node_memory_usage > 0.9' },
   });
   selectSeverity('critical');
+};
+
+const openUserTarget = async () => {
+  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
+    target: { value: 'user' },
+  });
+  await screen.findByRole('option', { name: 'team-a' });
+  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect), {
+    target: { value: 'team-a' },
+  });
+  await screen.findByRole('option', { name: 'team-a-rules' });
 };
 
 describe('CreateAlertRulePage', () => {
@@ -233,6 +247,16 @@ describe('CreateAlertRulePage', () => {
 
     fireEvent.click(nextButton());
     expect(chips().getByText('team=platform')).toBeDefined();
+  });
+
+  it('marks the label input invalid when an entry is rejected', () => {
+    const input = openMetadataWithSummary();
+
+    fireEvent.change(input, { target: { value: 'no-equals' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('create-alert-rule-labels-error');
   });
 
   it('splits labels separated by spaces or commas into one chip each', () => {
@@ -357,6 +381,80 @@ describe('CreateAlertRulePage', () => {
       target: { value: 'etcd' },
     });
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput)).toBeNull();
+  });
+
+  it('keeps the custom component editor open while the typed value matches a preset', () => {
+    renderPage();
+    fillRequiredFields();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentSelect), {
+      target: { value: 'custom-component' },
+    });
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput), {
+      target: { value: 'Pod' },
+    });
+
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput)).not.toBeNull();
+    expect(
+      (byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentSelect) as HTMLSelectElement).value,
+    ).toBe('custom-component');
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentSelect), {
+      target: { value: 'etcd' },
+    });
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput)).toBeNull();
+  });
+
+  it('keeps the new-PrometheusRule mode after leaving and returning to the details step', async () => {
+    renderPage();
+    fillRequiredFields();
+    await openUserTarget();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect), {
+      target: { value: 'create-new' },
+    });
+    const newName = () =>
+      byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput) as HTMLInputElement;
+    fireEvent.change(newName(), { target: { value: 'team-a-extra-rules' } });
+
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Metadata and notifications');
+    fireEvent.click(byOuiaId(DataTestIDs.CreateAlertRuleWizard.BackButton));
+
+    expect(sectionTitle()).toBe('Alert rule definition');
+    expect(newName()).not.toBeNull();
+    expect(newName().value).toBe('team-a-extra-rules');
+  });
+
+  it('selects an existing PrometheusRule named create-new instead of starting a new one', async () => {
+    renderPage();
+    fillRequiredFields();
+    await openUserTarget();
+
+    const option = screen.getByRole('option', { name: 'create-new' }) as HTMLOptionElement;
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect), {
+      target: { value: option.value },
+    });
+
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput)).toBeNull();
+    expect(nextButton().disabled).toBe(false);
+  });
+
+  it('marks the new PrometheusRule name input required and invalid while empty', async () => {
+    renderPage();
+    fillRequiredFields();
+    await openUserTarget();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect), {
+      target: { value: 'create-new' },
+    });
+    const input = byTestId(
+      DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput,
+    ) as HTMLInputElement;
+
+    expect(input.required).toBe(true);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('create-alert-rule-target-rule-error');
   });
 
   it.each(['high memory', 'HighMemory2', 'A'.repeat(50)])(

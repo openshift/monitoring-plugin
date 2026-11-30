@@ -6,7 +6,6 @@ import {
   FormSelectOption,
   TextInput,
 } from '@patternfly/react-core';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -26,14 +25,19 @@ import { validatePlacement } from '@/features/alert-management-api/pages/create-
 import { DataTestIDs } from '@/shared/constants/data-test';
 
 const CREATE_NEW = 'create-new';
+// Existing rule names are prefixed so a rule literally named "create-new"
+// cannot be mistaken for the create action.
+const RULE_OPTION_PREFIX = 'rule:';
 const NAMESPACE_ERROR_ID = 'create-alert-rule-target-namespace-error';
 const RULE_ERROR_ID = 'create-alert-rule-target-rule-error';
 
 const UserTargetFields = ({
   placement,
+  isNew,
   onChange,
 }: {
   placement: PrometheusRulePlacement;
+  isNew: boolean;
   onChange: DraftUpdate;
 }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
@@ -49,7 +53,6 @@ const UserTargetFields = ({
     isError: rulesError,
     refetch: refetchRules,
   } = usePrometheusRuleTargets(placement.namespace);
-  const [isNew, setIsNew] = useState(false);
 
   const update = (next: Partial<PrometheusRulePlacement>) =>
     onChange('placement', { ...placement, ...next });
@@ -69,7 +72,7 @@ const UserTargetFields = ({
           validated={namespaceError !== null ? 'error' : 'default'}
           aria-describedby={namespaceError !== null ? NAMESPACE_ERROR_ID : undefined}
           onChange={(_event, namespace) => {
-            setIsNew(false);
+            onChange('targetMode', 'existing');
             update({ namespace, prometheusRuleName: '' });
           }}
         >
@@ -92,23 +95,37 @@ const UserTargetFields = ({
         <FormSelect
           id="create-alert-rule-target-rule"
           data-test={DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect}
-          value={isNew ? CREATE_NEW : placement.prometheusRuleName}
+          value={
+            isNew
+              ? CREATE_NEW
+              : placement.prometheusRuleName === ''
+                ? ''
+                : RULE_OPTION_PREFIX + placement.prometheusRuleName
+          }
           isDisabled={placement.namespace === '' || rulesLoading}
-          validated={ruleError !== null ? 'error' : 'default'}
-          aria-describedby={ruleError !== null ? RULE_ERROR_ID : undefined}
+          validated={!isNew && ruleError !== null ? 'error' : 'default'}
+          aria-describedby={!isNew && ruleError !== null ? RULE_ERROR_ID : undefined}
           onChange={(_event, value) => {
             if (value === CREATE_NEW) {
-              setIsNew(true);
+              onChange('targetMode', 'new');
               update({ prometheusRuleName: '' });
               return;
             }
-            setIsNew(false);
-            update({ prometheusRuleName: value });
+            onChange('targetMode', 'existing');
+            update({
+              prometheusRuleName: value.startsWith(RULE_OPTION_PREFIX)
+                ? value.slice(RULE_OPTION_PREFIX.length)
+                : '',
+            });
           }}
         >
           <FormSelectOption value="" label={t('Select an existing PrometheusRule')} isDisabled />
           {rules.map((rule) => (
-            <FormSelectOption key={rule.name} value={rule.name} label={rule.name} />
+            <FormSelectOption
+              key={rule.name}
+              value={RULE_OPTION_PREFIX + rule.name}
+              label={rule.name}
+            />
           ))}
           <FormSelectOption value={CREATE_NEW} label={t('Create a new PrometheusRule')} />
         </FormSelect>
@@ -117,6 +134,9 @@ const UserTargetFields = ({
             aria-label={t('New PrometheusRule name')}
             data-test={DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput}
             value={placement.prometheusRuleName}
+            isRequired
+            validated={ruleError !== null ? 'error' : 'default'}
+            aria-describedby={ruleError !== null ? RULE_ERROR_ID : undefined}
             onChange={(_event, prometheusRuleName) => update({ prometheusRuleName })}
             placeholder={t('e.g., team-a-alert-rules')}
           />
@@ -162,7 +182,11 @@ export const AppendToField = ({ draft, onChange }: { draft: RuleDraft; onChange:
         ) : null}
       </FormGroup>
       {placement.kind === 'prometheus-rule' && (
-        <UserTargetFields placement={placement} onChange={onChange} />
+        <UserTargetFields
+          placement={placement}
+          isNew={draft.targetMode === 'new'}
+          onChange={onChange}
+        />
       )}
       <FieldNote>
         {t(

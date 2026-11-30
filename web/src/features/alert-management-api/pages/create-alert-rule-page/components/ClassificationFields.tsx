@@ -77,7 +77,9 @@ const componentSelectValue = (choice: ComponentChoice): string => {
   if (choice.mode === 'from') {
     return FROM_LABEL;
   }
-  return COMPONENTS.includes(choice.value) ? choice.value : CUSTOM_COMPONENT;
+  return choice.custom === true || !COMPONENTS.includes(choice.value)
+    ? CUSTOM_COMPONENT
+    : choice.value;
 };
 
 const componentFromSelection = (value: string): ComponentChoice => {
@@ -88,7 +90,7 @@ const componentFromSelection = (value: string): ComponentChoice => {
     return { mode: 'from', labelName: '' };
   }
   if (value === CUSTOM_COMPONENT) {
-    return { mode: 'value', value: '' };
+    return { mode: 'value', value: '', custom: true };
   }
   return { mode: 'value', value };
 };
@@ -166,18 +168,21 @@ export const ClassificationFields = ({
               <FormSelectOption key={option} value={option} label={labels[option] ?? option} />
             ))}
           </FormSelect>
-          {draft.component.mode === 'value' && !COMPONENTS.includes(draft.component.value) && (
-            <TextInput
-              aria-label={t('Component value')}
-              data-test={DataTestIDs.CreateAlertRuleWizard.ComponentValueInput}
-              value={draft.component.value}
-              isRequired
-              validated={componentError !== null ? 'error' : 'default'}
-              aria-describedby={componentError !== null ? COMPONENT_ERROR_ID : undefined}
-              onChange={(_event, value) => onChange('component', { mode: 'value', value })}
-              placeholder={t('e.g., kube-apiserver')}
-            />
-          )}
+          {draft.component.mode === 'value' &&
+            (draft.component.custom === true || !COMPONENTS.includes(draft.component.value)) && (
+              <TextInput
+                aria-label={t('Component value')}
+                data-test={DataTestIDs.CreateAlertRuleWizard.ComponentValueInput}
+                value={draft.component.value}
+                isRequired
+                validated={componentError !== null ? 'error' : 'default'}
+                aria-describedby={componentError !== null ? COMPONENT_ERROR_ID : undefined}
+                onChange={(_event, value) =>
+                  onChange('component', { mode: 'value', value, custom: true })
+                }
+                placeholder={t('e.g., kube-apiserver')}
+              />
+            )}
           {draft.component.mode === 'from' && (
             <TextInput
               aria-label={t('Component label name')}

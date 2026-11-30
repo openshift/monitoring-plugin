@@ -38,6 +38,9 @@ export const PLATFORM_ALERTING_RULE = {
 
 export type PrometheusRulePlacement = Extract<Placement, { kind: 'prometheus-rule' }>;
 
+/** Whether the user picks an existing PrometheusRule or names a new one. */
+export type TargetMode = 'existing' | 'new';
+
 /** The prototype's "Source" field: platform AlertingRule vs user PrometheusRule. */
 export const RULE_SOURCES = ['platform', 'user'] as const;
 export type RuleSource = (typeof RULE_SOURCES)[number];
@@ -60,7 +63,11 @@ export type ClassificationChoice<Value extends string> =
   | { mode: 'from'; labelName: string };
 
 export type LayerChoice = ClassificationChoice<Layer>;
-export type ComponentChoice = ClassificationChoice<string>;
+/** `custom` keeps the free-text editor open even when the value names a preset. */
+export type ComponentChoice =
+  | { mode: 'automatic' }
+  | { mode: 'value'; value: string; custom?: boolean }
+  | { mode: 'from'; labelName: string };
 
 export type Annotations = {
   summary: string;
@@ -77,6 +84,7 @@ export type RuleDraft = {
   layer: LayerChoice;
   component: ComponentChoice;
   placement: Placement;
+  targetMode: TargetMode;
   annotations: Annotations;
   labelsText: string;
   // Typed but not yet a chip. Rejected entries wait here so they block Next
@@ -92,6 +100,7 @@ export const initialDraft = (): RuleDraft => ({
   layer: { mode: 'automatic' },
   component: { mode: 'automatic' },
   placement: { kind: 'platform' },
+  targetMode: 'existing',
   annotations: { summary: '', description: '', runbookUrl: null },
   labelsText: '',
   labelInput: '',
