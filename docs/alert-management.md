@@ -151,25 +151,25 @@ receivers, the YAML toggle and Download YAML, the expression editor with PromQL
 highlighting and "Run query" (OU-1459, together with the query graph), "Affected
 component" as one creatable typeahead (its own ticket), and Cypress coverage.
 
-### Local development: management API writes
+### Management API proxy
 
 The frontend calls the management API at
-`/api/plugins/monitoring-plugin/api/v1/alerting` (`ALERT_MANAGEMENT_API_BASE_PATH`).
-In the local dev console that path is handled by the console's **plugin asset**
-proxy, which only allows `GET` — so reads work but any write (`POST`/`PATCH`/
-`DELETE`) fails with `405 {"error":"Method unsupported, the only supported
-methods is GET"}`. Reads hid this because `useMockResponses` serves fixtures under
-`NODE_ENV=development`.
+`/api/proxy/plugin/monitoring-plugin/backend/api/v1/alerting`
+(`ALERT_MANAGEMENT_API_BASE_PATH`). This uses the `backend` service proxy declared
+by CMO in the `monitoring-plugin` `ConsolePlugin`, with `UserToken` authorization
+so the backend receives the end-user bearer token for RBAC checks.
 
-`scripts/start-console.sh` therefore registers a `BRIDGE_PLUGIN_PROXY` entry
-mapping that path to the plugin backend's `/api/v1/alerting/`, so writes reach the
-Go handler locally. Restart `make start-console` after changing it.
+Unlike the GET-only `/api/plugins/<name>/` asset proxy, the service proxy supports
+management API writes (`POST`/`PATCH`/`DELETE`) as well as reads. The proxy
+declaration is maintained in
+[CMO's monitoring-plugin component](https://github.com/openshift/cluster-monitoring-operator/blob/main/jsonnet/components/monitoring-plugin.libsonnet).
+Older CMO releases without the `backend` proxy alias need an update or backport.
 
-The deployed console has the same GET-only restriction for `/api/plugins/<name>/`,
-and the `monitoring-plugin` `ConsolePlugin` currently declares no `spec.proxy`.
-Writes against a deployed cluster will hit the same 405 until a proxy entry is
-added to the `ConsolePlugin` and the frontend base path moves to it. This affects
-`PATCH`/`DELETE` on rules too, not just this wizard.
+For local development, `scripts/start-console.sh` registers the same
+`/api/proxy/plugin/monitoring-plugin/backend/` route with `BRIDGE_PLUGIN_PROXY`,
+forwarding the remaining `/api/v1/alerting/...` path to the plugin backend.
+Restart `make start-console` after changing it. Alert and rule reads are mocked
+under `NODE_ENV=development`, so successful reads alone do not verify the proxy.
 
 ### Local development: the backend caches the plugin manifest
 

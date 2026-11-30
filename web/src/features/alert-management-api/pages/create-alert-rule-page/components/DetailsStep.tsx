@@ -152,9 +152,7 @@ export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
         <FieldNote>
           {t('Must not exceed {{max}} characters', { max: MAX_ALERT_NAME_LENGTH })}
         </FieldNote>
-        <FieldNote>
-          {t('Use only uppercase and lowercase letters (A-Z, a-z)')}
-        </FieldNote>
+        <FieldNote>{t('Use only uppercase and lowercase letters (A-Z, a-z)')}</FieldNote>
         <FieldError id={ALERT_NAME_ERROR_ID} message={alertNameError} />
       </FormGroup>
 
