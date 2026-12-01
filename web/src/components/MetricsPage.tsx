@@ -66,6 +66,7 @@ import { useMemo, useCallback, useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDispatch, useSelector } from 'react-redux';
 
+import { makeLabelColumnSorter, makeValueColumnSorter } from './table/sort-utils';
 import {
   queryBrowserAddQuery,
   queryBrowserDeleteAllQueries,
@@ -808,16 +809,12 @@ export const QueryTable: FC<QueryTableProps> = ({ index, namespace, customDataso
 
       rows = _.map(result, rowMapper);
       if (sortBy) {
-        // Sort Values column numerically and sort all the other columns alphabetically
         const valuesColIndex = allLabelKeys.length + 1;
-        const sort =
-          sortBy.index === valuesColIndex
-            ? (cells) => {
-                const v = Number(cells[valuesColIndex]);
-                return Number.isNaN(v) ? 0 : v;
-              }
-            : `${sortBy.index}`;
-        rows = _.orderBy(rows, [sort], [sortBy.direction]);
+        if (sortBy.index === valuesColIndex) {
+          rows = rows.sort(makeValueColumnSorter(valuesColIndex, sortBy.direction));
+        } else {
+          rows = rows.sort(makeLabelColumnSorter(sortBy.index, sortBy.direction));
+        }
       }
     }
 
