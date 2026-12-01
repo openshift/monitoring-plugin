@@ -2,10 +2,10 @@ import { CubesIcon } from '@patternfly/react-icons';
 import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { AlertFilterSelect } from '@/features/alert-management-api/components/filters/AlertFilterSelect';
+import { FilterSelect } from '@/features/alert-management-api/components/filters/FilterSelect';
 
 type NamespaceSelectorProps = Pick<
-  ComponentProps<typeof AlertFilterSelect>,
+  ComponentProps<typeof FilterSelect>,
   'options' | 'selected' | 'onChange' | 'toggleProps'
 > & { filterKey?: string };
 
@@ -16,7 +16,7 @@ export function NamespaceSelector({
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
 
   return (
-    <AlertFilterSelect
+    <FilterSelect
       filterKey={filterKey}
       label={t('Namespace')}
       icon={<CubesIcon aria-hidden />}

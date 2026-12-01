@@ -10,9 +10,12 @@ import { toManagedRule } from '@/features/alert-management-api/pages/rules-page/
 import {
   ManagedAlert,
   ManagedRule,
+  ManagedSilence,
   RuleWithEnablement,
 } from '@/features/alert-management-api/types/types';
 import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
+import { toManagedSilence } from '@/features/alert-management-api/utils/silences';
+import type { PrometheusAlert } from '@/shared/clients/alert-management-api/generated/api';
 
 export const makeRule = (overrides: Partial<RuleWithEnablement> = {}): RuleWithEnablement => ({
   id: 'rid_example',
@@ -56,5 +59,19 @@ export const makeSilence = (overrides: Partial<Silence> = {}): Silence => ({
   firingAlerts: [],
   matchers: [{ name: 'alertname', value: 'Example', isEqual: true, isRegex: false }],
   status: { state: SilenceStates.Active },
+  ...overrides,
+});
+
+export const makeManagedSilence = (overrides: Partial<ManagedSilence> = {}): ManagedSilence => ({
+  ...toManagedSilence(makeSilence(overrides)),
+  ...overrides,
+});
+
+export const makePrometheusAlert = (overrides: Partial<PrometheusAlert> = {}): PrometheusAlert => ({
+  activeAt: '2026-01-01T00:00:00Z',
+  annotations: {},
+  labels: { alertname: 'Example' },
+  state: 'firing',
+  value: '1',
   ...overrides,
 });

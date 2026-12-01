@@ -3,9 +3,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { AlertsFilterDrawer } from '@/features/alert-management-api/pages/alerts-page/components/AlertsFilterDrawer';
-import { testAlerts } from '@/features/alert-management-api/tests/fixtures/alerts-test-data';
-import { defaultAlertFilters } from '@/features/alert-management-api/utils/alerts';
+import { defaultAlertFilters, toManagedAlert } from '@/features/alert-management-api/utils/alerts';
+import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 import { getSeverityColors } from '@/shared/utils/alerts/formatting';
+
+const testAlerts = alertFixtures.map(toManagedAlert);
 
 it('dims only unselected severities while keeping them clickable', () => {
   const onChange = vi.fn();

@@ -126,6 +126,30 @@ describe('applySilences', () => {
     ).toBe(AlertStates.Silenced);
   });
 
+  it.each([
+    { isRegex: false, value: 'dev', matches: true },
+    { isRegex: true, value: 'dev.*', matches: true },
+    { isRegex: false, value: '', matches: false },
+    { isRegex: true, value: '.*', matches: false },
+  ])('evaluates a negative matcher against an empty string: %j', ({ isRegex, value, matches }) => {
+    const rule = createRule();
+    const missingLabel = createAlert(rule);
+    const emptyLabel = { ...missingLabel, labels: { ...missingLabel.labels, env: '' } };
+    const silence = createSilence();
+    silence.matchers.push({ isEqual: false, isRegex, name: 'env', value });
+
+    const result = applySilences({
+      alerts: [missingLabel, emptyLabel],
+      rules: [rule],
+      silences: [silence],
+    });
+
+    expect(result.alerts.map(({ state }) => state)).toEqual(
+      Array(2).fill(matches ? AlertStates.Silenced : AlertStates.Firing),
+    );
+    expect(result.silences[0].firingAlerts).toEqual(matches ? result.alerts : []);
+  });
+
   it('does not apply an equality matcher for a different alert name', () => {
     expectSilenceNotToApply(
       createSilence({

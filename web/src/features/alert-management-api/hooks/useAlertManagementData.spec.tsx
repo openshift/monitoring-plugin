@@ -2,7 +2,7 @@
 
 import { Silence } from '@openshift-console/dynamic-plugin-sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 import {
@@ -164,6 +164,39 @@ it('reuses processed data when query data and silence-loading state are unchange
   expect(result.current.data).toBe(data);
 });
 
+it('preserves the combined data reference after refetching identical responses', async () => {
+  const silences = [makeSilence()];
+  mocks.consoleFetchJSON.mockImplementation(() => Promise.resolve(structuredClone(silences)));
+  const { result } = mount();
+  await waitFor(() => expect(result.current.data?.alerts).toHaveLength(1));
+  const data = result.current.data;
+  const updatedAtMs = Math.max(
+    result.current.rulesQuery.dataUpdatedAt,
+    result.current.alertsQuery.dataUpdatedAt,
+    result.current.silencesQuery.dataUpdatedAt,
+  );
+  await waitFor(() => expect(Date.now()).toBeGreaterThan(updatedAtMs));
+
+  await act(async () => {
+    await Promise.all([
+      result.current.rulesQuery.refetch(),
+      result.current.alertsQuery.refetch(),
+      result.current.silencesQuery.refetch(),
+    ]);
+  });
+
+  await waitFor(() => {
+    for (const query of [
+      result.current.rulesQuery,
+      result.current.alertsQuery,
+      result.current.silencesQuery,
+    ]) {
+      expect(query.dataUpdatedAt).toBeGreaterThan(updatedAtMs);
+    }
+  });
+  expect(result.current.data).toBe(data);
+});
+
 it.each(['rules', 'alerts'] as const)(
   'keeps data unavailable until the %s response arrives',
   async (pendingRequest) => {
@@ -224,6 +257,30 @@ it('waits for the initial silences fetch before processing alerts and applying s
     expect.objectContaining({ id: silence.id }),
   ]);
   expect(result.current.data?.silences[0].firingAlerts).toHaveLength(1);
+});
+
+it('returns normalized managed silences without mutating the query data', async () => {
+  const silence = makeSilence({
+    name: 'ignored backend name',
+    matchers: [{ name: 'alertname', value: 'Example', isRegex: false }],
+    firingAlerts: undefined,
+  });
+  const original = structuredClone(silence);
+  mocks.consoleFetchJSON.mockResolvedValue([silence]);
+  const { result } = mount();
+
+  await waitFor(() => expect(result.current.data?.silences).toHaveLength(1));
+  const managed = result.current.data!.silences[0];
+  expect(managed.name).toBe('Example');
+  expect(managed.matchers[0].isEqual).toBe(true);
+  expect(managed.firingAlerts).toHaveLength(1);
+  expect(result.current.data!.alerts[0].silencedBy?.[0]).toMatchObject({
+    name: 'Example',
+    matchers: [{ name: 'alertname', value: 'Example', isRegex: false, isEqual: true }],
+  });
+
+  expect(result.current.silencesQuery.data?.[0]).toBe(silence);
+  expect(silence).toEqual(original);
 });
 
 it('keeps alerts and rules available when silences cannot be loaded', async () => {
