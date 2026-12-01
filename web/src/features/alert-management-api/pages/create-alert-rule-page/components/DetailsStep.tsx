@@ -74,6 +74,7 @@ const FiringPeriod = ({ draft, onChange }: DetailsStepProps) => {
         </FieldHelp>
       }
       fieldId="create-alert-rule-for"
+      isStack
     >
       <Flex spaceItems={{ default: 'spaceItemsSm' }} alignItems={{ default: 'alignItemsCenter' }}>
         <FlexItem>
@@ -180,7 +181,7 @@ export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
         <FieldError id={EXPRESSION_ERROR_ID} message={expressionError} />
       </FormGroup>
 
-      <FormGroup label={t('Firing')} fieldId="create-alert-rule-firing" role="radiogroup">
+      <FormGroup label={t('Firing')} fieldId="create-alert-rule-firing" role="radiogroup" isStack>
         <Radio
           id="create-alert-rule-firing-immediately"
           name="firing"

@@ -118,6 +118,7 @@ export const ClassificationFields = ({
             </FieldHelp>
           }
           fieldId="create-alert-rule-layer"
+          isStack
         >
           <FormSelect
             id="create-alert-rule-layer"
@@ -155,6 +156,7 @@ export const ClassificationFields = ({
             </FieldHelp>
           }
           fieldId="create-alert-rule-component"
+          isStack
         >
           <FormSelect
             id="create-alert-rule-component"

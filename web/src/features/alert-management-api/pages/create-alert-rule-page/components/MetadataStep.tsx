@@ -170,7 +170,7 @@ export const MetadataStep = ({ draft, onChange }: { draft: RuleDraft; onChange: 
         <LabelsField draft={draft} onChange={onChange} />
       </FormGroup>
 
-      <FormGroup fieldId="create-alert-rule-runbook">
+      <FormGroup fieldId="create-alert-rule-runbook" isStack>
         <Checkbox
           id="create-alert-rule-runbook-toggle"
           data-test={DataTestIDs.CreateAlertRuleWizard.RunbookToggle}
@@ -189,6 +189,7 @@ export const MetadataStep = ({ draft, onChange }: { draft: RuleDraft; onChange: 
             }
             isRequired
             fieldId="create-alert-rule-runbook-url"
+            isStack
           >
             <TextInput
               id="create-alert-rule-runbook-url"
