@@ -8,12 +8,12 @@ import {
 } from '@/features/alert-management-api/components/layout/AlertManagementLayout';
 import { AlertManagementAlertsPage } from '@/features/alert-management-api/pages/alerts-page/AlertsPage';
 import { CreateAlertRulePage } from '@/features/alert-management-api/pages/create-alert-rule-page/CreateAlertRulePage';
-import { SilencesManagementPage } from '@/features/alert-management-api/pages/PlaceholderPages';
 import { AlertRulesManagementPage } from '@/features/alert-management-api/pages/rules-page/RulesPage';
 import {
   SilenceManagementCreatePage,
   SilenceManagementEditPage,
 } from '@/features/alert-management-api/pages/silence-modify/SilenceModifyPages';
+import { SilencesManagementPage } from '@/features/alert-management-api/pages/silences-page/SilencesManagementPage';
 import {
   ALERT_RULES_PATH,
   ALERTS_PATH,

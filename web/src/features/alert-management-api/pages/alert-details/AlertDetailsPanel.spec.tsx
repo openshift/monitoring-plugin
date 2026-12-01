@@ -5,7 +5,8 @@ import { MemoryRouter as BaseMemoryRouter, useLocation, useNavigate } from 'reac
 import { QueryParamProvider } from 'use-query-params';
 
 import { AlertDetailsPanel } from '@/features/alert-management-api/pages/alert-details/AlertDetailsPanel';
-import { testAlerts } from '@/features/alert-management-api/tests/fixtures/alerts-test-data';
+import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
+import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
 vi.mock('@/shared/hooks/agentic-runs/useAgenticRunCheck', () => ({
@@ -27,6 +28,7 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   AlertSeverity: { Critical: 'critical', Warning: 'warning', Info: 'info', None: 'none' },
   AlertStates: { Firing: 'firing', Pending: 'pending', Silenced: 'silenced' },
   RuleStates: { Inactive: 'inactive' },
+  SilenceStates: { Active: 'active', Pending: 'pending', Expired: 'expired' },
   ResourceLink: ({ kind, name }: { kind: string; name: string }) => (
     <span>
       {kind}: {name}
@@ -36,7 +38,7 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-const alert = testAlerts[0];
+const alert = toManagedAlert(alertFixtures[0]);
 
 function MemoryRouter({ children, ...props }: ComponentProps<typeof BaseMemoryRouter>) {
   return (

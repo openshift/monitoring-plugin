@@ -10,6 +10,7 @@ import {
 import { AlertManagementData } from '@/features/alert-management-api/types/types';
 import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import { combineAlertsAndRules } from '@/features/alert-management-api/utils/combine-management-data';
+import { toManagedSilence } from '@/features/alert-management-api/utils/silences';
 import {
   GetAlertsResponse,
   GetRulesResponse,
@@ -17,7 +18,6 @@ import {
   useGetRules,
 } from '@/shared/clients/alert-management-api/generated/api';
 import { applySilences } from '@/shared/utils/alerts/apply-silences';
-import { getSilenceName } from '@/shared/utils/alerts/formatting';
 
 const useMockResponses = process.env.NODE_ENV === 'development';
 
@@ -65,10 +65,7 @@ export const processAlertManagementData = (
 
   const alerts = rules.flatMap((rule) => rule.alerts.map((alert) => ({ ...alert, rule })));
 
-  const silences = (silencesQuery.data ?? []).map((silence) => ({
-    ...silence,
-    name: getSilenceName(silence),
-  }));
+  const silences = (silencesQuery.data ?? []).map(toManagedSilence);
 
   // Add alerts to silences and vice versa
   const derived = applySilences({

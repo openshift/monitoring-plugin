@@ -7,10 +7,13 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { QueryParamProvider } from 'use-query-params';
 
 import { AlertManagementAlertsPage } from '@/features/alert-management-api/pages/alerts-page/AlertsPage';
-import { testAlerts } from '@/features/alert-management-api/tests/fixtures/alerts-test-data';
+import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import { getAlertDetailsSearch } from '@/features/alert-management-api/utils/urls';
 import { DataTestIDs } from '@/shared/constants/data-test';
+import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
+
+const testAlerts = alertFixtures.map(toManagedAlert);
 
 vi.mock('@/shared/hooks/agentic-runs/useAgenticRunCheck', () => ({
   useAgenticRunCheck: () => ({
@@ -62,6 +65,7 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   AlertSeverity: { Critical: 'critical', Warning: 'warning', Info: 'info', None: 'none' },
   AlertStates: { Firing: 'firing', Pending: 'pending', Silenced: 'silenced' },
   RuleStates: { Inactive: 'inactive' },
+  SilenceStates: { Active: 'active', Pending: 'pending', Expired: 'expired' },
   DocumentTitle: () => null,
   Timestamp: () => null,
   ListPageHeader: ({ title, children }: { title: string; children?: ReactNode }) => (
@@ -116,7 +120,7 @@ const alertNames = () =>
   screen
     .getAllByRole('row')
     .slice(1)
-    .map((row) => row.textContent?.match(/Alert\d/)?.[0]);
+    .map((row) => within(row).getByText(/^Alert\d+$/).textContent);
 
 const AlertsPage = () => (
   <QueryParamProvider adapter={ReactRouter7Adapter}>
@@ -154,7 +158,9 @@ it('replaces history when typing or clearing the alert-name search', () => {
     fireEvent.change(search, { target: { value: name } });
     expect(queryParams().get('name')).toBe(name);
   }
-  expect(screen.getAllByRole('link', { name: 'Alert1' })).toHaveLength(2);
+  expect(
+    screen.getAllByRole('link', { name: /^Alert1\d$/ }).map((link) => link.textContent),
+  ).toEqual(['Alert13', 'Alert12']);
   expect(queryParams().get('page')).toBe('1');
   expect(queryParams().get('perPage')).toBe('2');
   expect(queryParams().get('sortDirection')).toBe('desc');
@@ -352,12 +358,20 @@ it('sorts from each column header and saves column and direction in the URL', ()
     </MemoryRouter>,
   );
 
-  expect(alertNames(), 'Alerts should start in the default name order').toEqual([
+  expect(alertNames(), 'Alerts should start in the default severity order').toEqual([
     'Alert1',
     'Alert3',
     'Alert4',
     'Alert5',
     'Alert1',
+    'Alert6',
+    'Alert7',
+    'Alert8',
+    'Alert9',
+    'Alert10',
+    'Alert13',
+    'Alert12',
+    'Alert11',
   ]);
   for (const heading of [
     'Alert name',
@@ -377,15 +391,31 @@ it('sorts from each column header and saves column and direction in the URL', ()
   expect(alertNames(), 'First name sort should order alerts ascending').toEqual([
     'Alert1',
     'Alert1',
+    'Alert10',
+    'Alert11',
+    'Alert12',
+    'Alert13',
     'Alert3',
     'Alert4',
     'Alert5',
+    'Alert6',
+    'Alert7',
+    'Alert8',
+    'Alert9',
   ]);
   fireEvent.click(screen.getByRole('button', { name: 'Alert name' }));
   expect(alertNames(), 'Second name sort should order alerts descending').toEqual([
+    'Alert9',
+    'Alert8',
+    'Alert7',
+    'Alert6',
     'Alert5',
     'Alert4',
     'Alert3',
+    'Alert13',
+    'Alert12',
+    'Alert11',
+    'Alert10',
     'Alert1',
     'Alert1',
   ]);
@@ -409,6 +439,14 @@ it('sorts from each column header and saves column and direction in the URL', ()
     'Alert4',
     'Alert5',
     'Alert1',
+    'Alert6',
+    'Alert7',
+    'Alert8',
+    'Alert9',
+    'Alert10',
+    'Alert13',
+    'Alert12',
+    'Alert11',
   ]);
   expect(
     queryParams().has('sort'),
@@ -676,7 +714,7 @@ it('clears selected filters and firing-time query state', () => {
 it.each([
   ['severity', 'Severity', 'Severity: Critical (5 alerts)'],
   ['scope', 'Alert scope', 'Alert scope: Cluster (4 alerts)'],
-  ['component', 'Component', 'Component: component (6 alerts)'],
+  ['component', 'Component', 'Component: component (14 alerts)'],
 ])(
   'restores %s grouping from the URL with groups closed and aggregates collapsed',
   (value, label, summary) => {
@@ -696,16 +734,16 @@ it.each([
       'Restored groups should start collapsed',
     ).toBe('false');
     expect(
-      screen.queryByText(/^Alert\d$/),
+      screen.queryByText(/^Alert\d+$/),
       'Restored collapsed groups should hide alert rows',
     ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Expand all groups on this page' }));
     expect(
-      screen.getAllByText(/^Alert\d$/),
-      'Expanding restored groups should reveal all five aggregates',
-    ).toHaveLength(5);
+      screen.getAllByText(/^Alert\d+$/),
+      'Expanding restored groups should reveal all 13 aggregates',
+    ).toHaveLength(13);
     expect(
-      screen.queryByRole('link', { name: /^Alert\d$/ }),
+      screen.queryByRole('link', { name: /^Alert\d+$/ }),
       'Expanded aggregate rows should remain collapsed individually',
     ).toBeNull();
   },
@@ -725,9 +763,17 @@ it('falls back to a flat table for an invalid URL grouping', () => {
     'An invalid groupBy value should fall back to no grouping',
   ).toContain('None');
   expect(alertNames(), 'Invalid grouping should preserve the requested descending sort').toEqual([
+    'Alert9',
+    'Alert8',
+    'Alert7',
+    'Alert6',
     'Alert5',
     'Alert4',
     'Alert3',
+    'Alert13',
+    'Alert12',
+    'Alert11',
+    'Alert10',
     'Alert1',
     'Alert1',
   ]);
@@ -752,7 +798,7 @@ it('limits group collapse and expansion to the current page', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Collapse all groups on this page' }));
   fireEvent.click(screen.getAllByRole('button', { name: 'Go to next page' })[0]);
   expect(
-    screen.queryByText(/^Alert\d$/),
+    screen.queryByText(/^Alert\d+$/),
     'A newly selected page should start with its groups collapsed',
   ).toBeNull();
   screen.getAllByRole('button', { name: /^Toggle group:/ }).forEach((button) => {
@@ -773,7 +819,7 @@ it('limits group collapse and expansion to the current page', () => {
 
   fireEvent.click(screen.getAllByRole('button', { name: 'Go to previous page' })[0]);
   expect(
-    screen.queryByText(/^Alert\d$/),
+    screen.queryByText(/^Alert\d+$/),
     'Returning to the previous page should start with its groups collapsed',
   ).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Expand all groups on this page' }));
@@ -814,7 +860,7 @@ it('exports all filtered aggregates across pages and collapsed groups without gr
       );
     });
     expect(
-      screen.queryByText(/^Alert\d$/),
+      screen.queryByText(/^Alert\d+$/),
       'Collapsed groups should hide alert rows before export',
     ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Export as CSV' }));
@@ -841,15 +887,29 @@ it('exports all filtered aggregates across pages and collapsed groups without gr
     expect(csv).toContain(`"'openshift-monitoring"`);
     expect(
       rows,
-      'The CSV should contain a header and all five filtered alert aggregates',
-    ).toHaveLength(6);
+      'The CSV should contain a header and all 13 filtered alert aggregates',
+    ).toHaveLength(14);
     expect(
       rows
         .slice(1)
         .map((row) => row.split(',')[0])
         .sort(),
       'The CSV should export every filtered aggregate across pages',
-    ).toEqual([`"'Alert1"`, `"'Alert1"`, `"'Alert3"`, `"'Alert4"`, `"'Alert5"`]);
+    ).toEqual([
+      `"'Alert1"`,
+      `"'Alert1"`,
+      `"'Alert10"`,
+      `"'Alert11"`,
+      `"'Alert12"`,
+      `"'Alert13"`,
+      `"'Alert3"`,
+      `"'Alert4"`,
+      `"'Alert5"`,
+      `"'Alert6"`,
+      `"'Alert7"`,
+      `"'Alert8"`,
+      `"'Alert9"`,
+    ]);
     expect(
       rows.filter((row) => row.startsWith(`"'Alert1",`)).map((row) => row.split(',')[2]),
       'The CSV should preserve the individual totals for duplicate alert aggregates',
@@ -889,8 +949,8 @@ it('clears firing-time URL state and restores alerts when Any time is selected',
     queryParams().has('endTime'),
     'Selecting Any time should clear the range end URL parameter',
   ).toBe(false);
-  expect(alertNames(), 'Selecting Any time should restore all five alert aggregates').toHaveLength(
-    5,
+  expect(alertNames(), 'Selecting Any time should restore all 13 alert aggregates').toHaveLength(
+    13,
   );
 });
 
