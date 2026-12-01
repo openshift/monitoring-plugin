@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -73,7 +74,7 @@ func TestCreateHTTPServer(t *testing.T) {
 		},
 	} {
 		t.Run("", func(t *testing.T) {
-			_, err := createHTTPServer(context.Background(), tc.cfg)
+			_, _, err := createHTTPServer(context.Background(), tc.cfg)
 			if tc.err {
 				require.Error(t, err)
 				return
@@ -610,6 +611,94 @@ func TestNoCORSHeaders(t *testing.T) {
 				require.NotContains(t, header, "Access-Control-", "unexpected %s on %s", header, path)
 			}
 		})
+	}
+}
+
+// TestShutdownDrainsProxyServers verifies that Shutdown waits for in-flight
+// requests served by the ACM proxy servers, not only by the main server.
+func TestShutdownDrainsProxyServers(t *testing.T) {
+	var once sync.Once
+	started := make(chan struct{})
+	release := make(chan struct{})
+	// Idempotent so both the failure path and the normal flow can unblock
+	// the handler; otherwise the deferred proxy.Close() deadlocks.
+	var releaseOnce sync.Once
+	releaseHandler := func() { releaseOnce.Do(func() { close(release) }) }
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(started) })
+		<-release
+	})
+
+	main := httptest.NewServer(handler)
+	defer main.Close()
+	proxy := httptest.NewServer(handler)
+	defer proxy.Close()
+	// Every failure path must release the handler before the deferred
+	// server closes wait for it; registered last so it runs first, and
+	// idempotent so the normal flow can reuse the same release.
+	defer releaseHandler()
+
+	s := &PluginServer{
+		Server:       main.Config,
+		proxyServers: []*http.Server{proxy.Config},
+	}
+
+	// Start an in-flight request against the proxy server. Its own context
+	// bounds the request, and any error goes to the test goroutine instead
+	// of being swallowed, so a failure before handler entry cannot hang
+	// the test on the started channel below.
+	reqDone := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, proxy.URL, nil)
+		if err != nil {
+			reqDone <- err
+			return
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			reqDone <- err
+			return
+		}
+		reqDone <- resp.Body.Close()
+	}()
+	select {
+	case <-started:
+	case err := <-reqDone:
+		t.Fatalf("in-flight request failed before reaching the handler: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("in-flight request did not reach the handler")
+	}
+
+	shutdownDone := make(chan error, 1)
+	go func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		shutdownDone <- s.Shutdown(shutdownCtx)
+	}()
+
+	// Shutdown must wait for the in-flight proxy request to complete.
+	select {
+	case err := <-shutdownDone:
+		t.Fatalf("Shutdown returned before the in-flight proxy request completed: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	releaseHandler()
+
+	select {
+	case err := <-shutdownDone:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown did not return after the in-flight request completed")
+	}
+
+	select {
+	case err := <-reqDone:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("in-flight request did not complete")
 	}
 }
 
