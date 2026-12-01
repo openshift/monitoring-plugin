@@ -115,7 +115,7 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		t.Setenv("KUBECONFIG", filepath.Join(dir, "missing-kubeconfig"))
 		certFile, keyFile := filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
 		require.NoError(t, generateCertificate(t, certFile, keyFile, testHostname))
-		server, err := createHTTPServer(ctx, &Config{
+		server, _, err := createHTTPServer(ctx, &Config{
 			CertFile: certFile, PrivateKeyFile: keyFile, ClientCAFile: caFile,
 			Features: map[Feature]bool{Alerting: true},
 		})
@@ -241,7 +241,7 @@ func TestMetricsClientCAConfiguration(t *testing.T) {
 // TestMetricsClientCARequiresTLS verifies that configuring a client CA file
 // without TLS is rejected at startup.
 func TestMetricsClientCARequiresTLS(t *testing.T) {
-	_, err := createHTTPServer(context.Background(), &Config{
+	_, _, err := createHTTPServer(context.Background(), &Config{
 		ClientCAFile: filepath.Join(t.TempDir(), "client-ca.crt"),
 		Features:     map[Feature]bool{Alerting: true},
 	})

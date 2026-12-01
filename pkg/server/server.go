@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/handlers"
@@ -61,6 +62,9 @@ func (c *Config) IsTLSEnabled() bool {
 type PluginServer struct {
 	*http.Server
 	Config *Config
+	// proxyServers holds the ACM proxy servers started in ACM mode; they are
+	// drained alongside the main server on Shutdown.
+	proxyServers []*http.Server
 }
 
 type PluginConfig struct {
@@ -98,14 +102,15 @@ func (pluginConfig *PluginConfig) MarshalJSON() ([]byte, error) {
 }
 
 func CreateServer(ctx context.Context, cfg *Config) (*PluginServer, error) {
-	httpServer, err := createHTTPServer(ctx, cfg)
+	httpServer, proxyServers, err := createHTTPServer(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 
 	return &PluginServer{
-		Config: cfg,
-		Server: httpServer,
+		Config:       cfg,
+		Server:       httpServer,
+		proxyServers: proxyServers,
 	}, nil
 }
 
@@ -118,14 +123,37 @@ func (s *PluginServer) StartHTTPServer() error {
 	return s.ListenAndServe()
 }
 
+// Shutdown gracefully shuts down the main HTTP server and the ACM proxy
+// servers if any, draining in-flight requests on all of them concurrently.
 func (s *PluginServer) Shutdown(ctx context.Context) error {
+	servers := make([]*http.Server, 0, 1+len(s.proxyServers))
 	if s.Server != nil {
-		return s.Server.Shutdown(ctx)
+		servers = append(servers, s.Server)
 	}
-	return nil
+	servers = append(servers, s.proxyServers...)
+
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		errs = make([]error, 0, len(servers))
+	)
+	for _, srv := range servers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := srv.Shutdown(ctx); err != nil {
+				mu.Lock()
+				errs = append(errs, err)
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+
+	return errors.Join(errs...)
 }
 
-func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, error) {
+func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, []*http.Server, error) {
 	hasFeatures := false
 	for _, enabled := range cfg.Features {
 		if enabled {
@@ -134,7 +162,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, error) {
 		}
 	}
 	if !hasFeatures {
-		return nil, fmt.Errorf("cannot start server without any features selected")
+		return nil, nil, fmt.Errorf("cannot start server without any features selected")
 	}
 
 	acmMode := cfg.Features[AcmAlerting]
@@ -143,18 +171,18 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, error) {
 	acmLocationsLength := len(cfg.AlertmanagerUrl) + len(cfg.ThanosQuerierUrl)
 
 	if acmLocationsLength > 0 && !acmMode {
-		return nil, fmt.Errorf("alertmanager and thanos-querier cannot be set without the 'acm-alerting' feature flag")
+		return nil, nil, fmt.Errorf("alertmanager and thanos-querier cannot be set without the 'acm-alerting' feature flag")
 	}
 	if acmLocationsLength == 0 && acmMode {
-		return nil, fmt.Errorf("alertmanager and thanos-querier must be set to use the 'acm-alerting' feature flag")
+		return nil, nil, fmt.Errorf("alertmanager and thanos-querier must be set to use the 'acm-alerting' feature flag")
 	}
 
 	if cfg.Port == int(monitoring.AlertmanagerPort) || cfg.Port == int(monitoring.ThanosQuerierPort) {
-		return nil, fmt.Errorf("cannot set default port to reserved port %d", cfg.Port)
+		return nil, nil, fmt.Errorf("cannot set default port to reserved port %d", cfg.Port)
 	}
 
 	if cfg.ClientCAFile != "" && !cfg.IsTLSEnabled() {
-		return nil, fmt.Errorf("client CA file requires TLS to be enabled")
+		return nil, nil, fmt.Errorf("client CA file requires TLS to be enabled")
 	}
 
 	var k8sconfig *rest.Config
@@ -163,12 +191,12 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, error) {
 	if acmMode || alertManagementAPIMode || tracingMode {
 		k8sconfig, err = loadKubeConfig()
 		if err != nil {
-			return nil, fmt.Errorf("cannot load kubernetes config: %w", err)
+			return nil, nil, fmt.Errorf("cannot load kubernetes config: %w", err)
 		}
 
 		k8sclient, err = dynamic.NewForConfig(k8sconfig)
 		if err != nil {
-			return nil, fmt.Errorf("error creating dynamicClient: %w", err)
+			return nil, nil, fmt.Errorf("error creating dynamicClient: %w", err)
 		}
 	} else {
 		k8sclient = nil
@@ -192,7 +220,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, error) {
 		// relabeled-rules cache freezes.
 		k8sClient, err := k8s.NewClient(ctx, k8sconfig)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create k8s client for alert management API: %w", err)
+			return nil, nil, fmt.Errorf("failed to create k8s client for alert management API: %w", err)
 		}
 
 		const initTimeout = 30 * time.Second
@@ -200,7 +228,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, error) {
 		defer initCancel()
 
 		if err := k8sClient.TestConnection(initCtx); err != nil {
-			return nil, fmt.Errorf("failed to connect to kubernetes cluster for alert management API: %w", err)
+			return nil, nil, fmt.Errorf("failed to connect to kubernetes cluster for alert management API: %w", err)
 		}
 
 		managementClient = management.New(ctx, k8sClient)
@@ -215,7 +243,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, error) {
 		if cfg.ClientCAFile != "" {
 			clientCA, err := metricsClientCA(ctx, cfg.ClientCAFile)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			metricsAuthorizer = func(next http.Handler) http.Handler {
 				return authorizeMetrics(clientCA, next)
@@ -235,7 +263,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, error) {
 	if tlsEnabled {
 		baseTLSConfig, err := newBaseTLSConfig(cfg)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		tlsConfig = baseTLSConfig
 
@@ -300,12 +328,15 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, error) {
 	}
 
 	// Start proxy servers if in ACM mode
+	var proxyServers []*http.Server
 	if tlsEnabled && acmMode {
-		startProxy(cfg, k8sclient, tlsConfig, timeout, monitoring.AlertManagerKind, monitoring.AlertmanagerPort)
-		startProxy(cfg, k8sclient, tlsConfig, timeout, monitoring.ThanosQuerierKind, monitoring.ThanosQuerierPort)
+		proxyServers = append(proxyServers,
+			startProxy(cfg, k8sclient, tlsConfig, timeout, monitoring.AlertManagerKind, monitoring.AlertmanagerPort),
+			startProxy(cfg, k8sclient, tlsConfig, timeout, monitoring.ThanosQuerierKind, monitoring.ThanosQuerierPort),
+		)
 	}
 
-	return httpServer, nil
+	return httpServer, proxyServers, nil
 }
 
 func setupRoutes(cfg *Config, managementClient management.Client, tracingClient *dynamic.DynamicClient, metricsAuthorizer mux.MiddlewareFunc) (*mux.Router, *PluginConfig) {
@@ -474,7 +505,7 @@ func loadKubeConfig() (*rest.Config, error) {
 	return cfg, nil
 }
 
-func startProxy(cfg *Config, k8sclient *dynamic.DynamicClient, tlsConfig *tls.Config, timeout time.Duration, kind monitoring.KindType, port monitoring.ProxyPort) {
+func startProxy(cfg *Config, k8sclient *dynamic.DynamicClient, tlsConfig *tls.Config, timeout time.Duration, kind monitoring.KindType, port monitoring.ProxyPort) *http.Server {
 	proxyRouter := setupProxyRoutes(cfg, k8sclient, kind)
 	proxyServer := &http.Server{
 		Handler:      proxyRouter,
@@ -486,6 +517,12 @@ func startProxy(cfg *Config, k8sclient *dynamic.DynamicClient, tlsConfig *tls.Co
 	log.Infof("%s proxy listening for https on %s", kind, proxyServer.Addr)
 
 	go func() {
-		panic(proxyServer.ListenAndServeTLS(cfg.CertFile, cfg.PrivateKeyFile))
+		// http.ErrServerClosed is returned once Shutdown has been called;
+		// it is the expected exit path, not an error.
+		if err := proxyServer.ListenAndServeTLS(cfg.CertFile, cfg.PrivateKeyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			panic(err)
+		}
 	}()
+
+	return proxyServer
 }
