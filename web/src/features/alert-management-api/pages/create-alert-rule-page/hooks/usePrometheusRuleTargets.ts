@@ -17,6 +17,7 @@ export const usePrometheusRuleTargets = (namespace: string) => {
     rules: toPrometheusRuleOptions(query.data ?? []),
     isLoading: query.isLoading,
     isError: query.isError,
+    isSuccess: query.isSuccess,
     refetch: query.refetch,
   };
 };

@@ -56,12 +56,13 @@ const UserTargetFields = ({
     rules,
     isLoading: rulesLoading,
     isError: rulesError,
+    isSuccess: rulesLoaded,
     refetch: refetchRules,
   } = usePrometheusRuleTargets(placement.namespace);
 
-  // Default to new rule if no rule exists in namespace
+  // Only default to a new rule after successfully loading an empty list.
   const isNew =
-    isNewRule || (!rulesLoading && rules.length === 0 && placement.prometheusRuleName === '');
+    isNewRule || (rulesLoaded && rules.length === 0 && placement.prometheusRuleName === '');
 
   const update = (next: Partial<PrometheusRulePlacement>) =>
     onChange('placement', { ...placement, ...next });
