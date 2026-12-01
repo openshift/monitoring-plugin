@@ -4,9 +4,9 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AlertFilterSelect } from '@/features/alert-management-api/components/filters/AlertFilterSelect';
-import { NamespaceFilter } from '@/features/alert-management-api/components/filters/NamespaceFilter';
 import { ScopeFilter } from '@/features/alert-management-api/components/filters/ScopeFilter';
 import { SeverityFilter } from '@/features/alert-management-api/components/filters/SeverityFilter';
+import { NamespaceSelector } from '@/features/alert-management-api/components/NamespaceSelector';
 import { getRuleFilterOptions } from '@/features/alert-management-api/pages/rules-page/utils/rule-filter-options';
 import {
   defaultRuleFilters,
@@ -42,7 +42,7 @@ export function RulesFilterPanel({ rules, filters, onChange, onClose }: RulesFil
         </Title>
         <Button variant="plain" aria-label={t('Close')} icon={<TimesIcon />} onClick={onClose} />
       </Flex>
-      <NamespaceFilter
+      <NamespaceSelector
         filterKey="rule-namespace"
         options={options.namespace}
         selected={filters.namespace}

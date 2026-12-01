@@ -8,6 +8,7 @@ import {
 } from '@patternfly/react-core';
 import { useTranslation } from 'react-i18next';
 
+import { NamespaceSelector } from '@/features/alert-management-api/components/NamespaceSelector';
 import {
   FieldError,
   FieldHelp,
@@ -28,7 +29,8 @@ const CREATE_NEW = 'create-new';
 // Existing rule names are prefixed so a rule literally named "create-new"
 // cannot be mistaken for the create action.
 const RULE_OPTION_PREFIX = 'rule:';
-const NAMESPACE_ERROR_ID = 'create-alert-rule-target-namespace-error';
+const NAMESPACE_FIELD_ID = 'create-alert-rule-target-namespace';
+const NAMESPACE_ERROR_ID = `${NAMESPACE_FIELD_ID}-error`;
 const RULE_ERROR_ID = 'create-alert-rule-target-rule-error';
 
 const UserTargetFields = ({
@@ -63,24 +65,24 @@ const UserTargetFields = ({
 
   return (
     <>
-      <FormGroup label={t('Namespace')} isRequired fieldId="create-alert-rule-target-namespace">
-        <FormSelect
-          id="create-alert-rule-target-namespace"
-          data-test={DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect}
-          value={placement.namespace}
-          isDisabled={namespacesLoading}
-          validated={namespaceError !== null ? 'error' : 'default'}
-          aria-describedby={namespaceError !== null ? NAMESPACE_ERROR_ID : undefined}
-          onChange={(_event, namespace) => {
+      <FormGroup label={t('Namespace')} isRequired fieldId={NAMESPACE_FIELD_ID}>
+        <NamespaceSelector
+          isSingleSelect
+          options={namespaces.map((namespace) => ({ value: namespace, label: namespace }))}
+          selected={placement.namespace === '' ? [] : [placement.namespace]}
+          toggleProps={{
+            id: NAMESPACE_FIELD_ID,
+            'data-test': DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect,
+            isDisabled: namespacesLoading,
+            status: namespaceError !== null ? 'danger' : undefined,
+            'aria-invalid': namespaceError !== null,
+            'aria-describedby': namespaceError !== null ? NAMESPACE_ERROR_ID : undefined,
+          }}
+          onChange={([namespace]) => {
             onChange('targetMode', 'existing');
             update({ namespace, prometheusRuleName: '' });
           }}
-        >
-          <FormSelectOption value="" label={t('Select a namespace')} isDisabled />
-          {namespaces.map((namespace) => (
-            <FormSelectOption key={namespace} value={namespace} label={namespace} />
-          ))}
-        </FormSelect>
+        />
         <FieldError id={NAMESPACE_ERROR_ID} message={namespaceError} />
         {namespacesError && (
           <Alert isInline variant="danger" title={t('Namespaces could not be loaded.')}>

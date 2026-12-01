@@ -2,7 +2,7 @@
 
 import { k8sListItems } from '@openshift-console/dynamic-plugin-sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import type { MockInstance } from 'vitest';
 
@@ -128,14 +128,21 @@ const fillRequiredFields = () => {
   selectSeverity('critical');
 };
 
+const openNamespaceSelector = async () => {
+  const toggle = byTestId(
+    DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect,
+  ) as HTMLButtonElement;
+  await waitFor(() => expect(toggle.disabled).toBe(false));
+  await act(async () => fireEvent.click(toggle));
+  return toggle;
+};
+
 const openUserTarget = async () => {
   fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
     target: { value: 'user' },
   });
-  await screen.findByRole('option', { name: 'team-a' });
-  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect), {
-    target: { value: 'team-a' },
-  });
+  await openNamespaceSelector();
+  fireEvent.click(screen.getByRole('option', { name: 'team-a' }));
   await screen.findByRole('option', { name: 'team-a-rules' });
 };
 
@@ -520,9 +527,47 @@ describe('CreateAlertRulePage', () => {
       target: { value: 'user' },
     });
 
-    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect)).toBeDefined();
-    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect)).toBeDefined();
+    const namespace = screen.getByRole('button', { name: 'Namespace' });
+    expect(namespace).toBe(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect));
+    expect(namespace.getAttribute('aria-invalid')).toBe('true');
+    expect(namespace.getAttribute('aria-describedby')).toBe(
+      'create-alert-rule-target-namespace-error',
+    );
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect)).not.toBeNull();
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PlatformTargetInput)).toBeNull();
+  });
+
+  it('searches namespaces, selects just one, and resets the PrometheusRule when switching', async () => {
+    renderPage();
+    await openUserTarget();
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect), {
+      target: { value: 'create-new' },
+    });
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput), {
+      target: { value: 'team-a-extra-rules' },
+    });
+
+    const toggle = await openNamespaceSelector();
+    const search = screen.getByRole('textbox', { name: 'Search namespaces' });
+    expect(document.activeElement).toBe(search);
+    await act(async () => fireEvent.change(search, { target: { value: 'TEAM-B' } }));
+    expect(screen.queryByRole('option', { name: 'team-a' })).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole('option', { name: 'team-b' })));
+
+    expect(toggle.textContent).toContain('team-b');
+    expect(toggle.getAttribute('aria-invalid')).toBe('false');
+    expect(document.activeElement).toBe(toggle);
+    expect(screen.queryByRole('textbox', { name: 'Search namespaces' })).toBeNull();
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput)).toBeNull();
+    const rule = byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect) as HTMLSelectElement;
+    expect(rule.value).toBe('');
+    expect(k8sListItems).toHaveBeenCalledWith(
+      expect.objectContaining({ queryParams: { ns: 'team-b' } }),
+    );
+
+    await openNamespaceSelector();
+    expect(screen.getByRole('option', { name: 'team-a', selected: false })).toBeDefined();
+    expect(screen.getByRole('option', { name: 'team-b', selected: true })).toBeDefined();
   });
 
   it('shows a load error and retries when namespaces cannot be fetched', async () => {
@@ -535,8 +580,10 @@ describe('CreateAlertRulePage', () => {
 
     expect(await screen.findByText('Namespaces could not be loaded.')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText('Namespaces could not be loaded.')).toBeNull());
 
-    expect(await screen.findByRole('option', { name: 'team-a' })).toBeDefined();
+    await openNamespaceSelector();
+    expect(screen.getByRole('option', { name: 'team-a' })).toBeDefined();
   });
 
   it('shows a load error when PrometheusRules cannot be fetched', async () => {
@@ -548,10 +595,8 @@ describe('CreateAlertRulePage', () => {
     fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
       target: { value: 'user' },
     });
-    await screen.findByRole('option', { name: 'team-a' });
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect), {
-      target: { value: 'team-a' },
-    });
+    await openNamespaceSelector();
+    fireEvent.click(screen.getByRole('option', { name: 'team-a' }));
 
     expect(await screen.findByText('PrometheusRules could not be loaded.')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();

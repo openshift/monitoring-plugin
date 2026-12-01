@@ -10,6 +10,7 @@ import {
   SelectList,
   SelectOption,
 } from '@patternfly/react-core';
+import type { MenuToggleProps } from '@patternfly/react-core';
 import { ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,14 +18,22 @@ import { AlertFilterLabel } from '@/features/alert-management-api/components/fil
 import { AlertFilterOption } from '@/features/alert-management-api/types/types';
 import { DataTestIDs } from '@/shared/constants/data-test';
 
+type Option = Omit<AlertFilterOption, 'count'> & { count?: number };
+
+type SelectToggleProps = Pick<
+  MenuToggleProps,
+  'id' | 'isDisabled' | 'status' | 'aria-invalid' | 'aria-describedby'
+> & { 'data-test'?: string };
+
 // Display text is translated by the caller; option values remain unchanged.
 type Props = {
   filterKey: string;
   label: string;
   hideLabel?: boolean;
   placeholder: string;
-  options: AlertFilterOption[];
-  renderOptionLabel?: (option: AlertFilterOption) => ReactNode;
+  options: Option[];
+  renderOptionLabel?: (option: Option) => ReactNode;
+  isSingleSelect?: boolean;
   selected: string[];
   onChange: (selected: string[]) => void;
   emptyHint?: string;
@@ -33,6 +42,7 @@ type Props = {
   labelTooltip?: string;
   searchLabel?: string;
   searchPlaceholder?: string;
+  toggleProps?: SelectToggleProps;
 };
 
 export function AlertFilterSelect({
@@ -42,6 +52,7 @@ export function AlertFilterSelect({
   placeholder,
   options,
   renderOptionLabel,
+  isSingleSelect = false,
   selected,
   onChange,
   emptyHint,
@@ -50,6 +61,7 @@ export function AlertFilterSelect({
   labelTooltip,
   searchLabel,
   searchPlaceholder,
+  toggleProps,
 }: Props) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const [isOpen, setOpen] = useState(false);
@@ -83,13 +95,22 @@ export function AlertFilterSelect({
         ))}
       <Select
         id={`${DataTestIDs.AlertManagementAPI.FilterSelectPrefix}-${filterKey}`}
-        role="menu"
+        role={isSingleSelect ? 'listbox' : 'menu'}
         aria-label={label}
         isOpen={isOpen}
-        selected={selected}
+        selected={isSingleSelect ? selected[0] : selected}
         onOpenChange={setOpenState}
         onSelect={(_event, value) => {
-          if (typeof value !== 'string') return;
+          if (typeof value !== 'string') {
+            return;
+          }
+          if (isSingleSelect) {
+            if (value !== selected[0]) {
+              onChange([value]);
+            }
+            setOpenState(false);
+            return;
+          }
           onChange(
             selected.includes(value)
               ? selected.filter((selectedValue) => selectedValue !== value)
@@ -98,7 +119,9 @@ export function AlertFilterSelect({
         }}
         toggle={(toggleRef) => (
           <MenuToggle
+            {...toggleProps}
             ref={toggleRef}
+            aria-haspopup={isSingleSelect ? 'listbox' : 'menu'}
             isExpanded={isOpen}
             isFullWidth
             isInForm
@@ -114,6 +137,13 @@ export function AlertFilterSelect({
           <MenuSearch>
             <MenuSearchInput>
               <SearchInput
+                ref={
+                  isSingleSelect
+                    ? (input: HTMLInputElement | null) => {
+                        input?.focus();
+                      }
+                    : undefined
+                }
                 id={`${DataTestIDs.AlertManagementAPI.FilterSearchInputPrefix}-${filterKey}`}
                 aria-label={searchLabel}
                 placeholder={searchPlaceholder ?? searchLabel}
@@ -135,10 +165,11 @@ export function AlertFilterSelect({
               <SelectOption
                 key={option.value}
                 value={option.value}
-                hasCheckbox
+                hasCheckbox={!isSingleSelect}
                 isSelected={selected.includes(option.value)}
               >
-                {renderOptionLabel ? renderOptionLabel(option) : option.label} ({option.count})
+                {renderOptionLabel ? renderOptionLabel(option) : option.label}
+                {option.count !== undefined && ` (${option.count})`}
               </SelectOption>
             ))
           )}
