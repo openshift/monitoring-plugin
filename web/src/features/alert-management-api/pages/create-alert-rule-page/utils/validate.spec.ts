@@ -207,6 +207,32 @@ describe('validatePlacement', () => {
     );
   });
 
+  it.each([
+    'TeamARules',
+    '-team-a-rules',
+    'team-a-rules-',
+    'team_a_rules',
+    'team a rules',
+    'team..a.rules',
+  ])('rejects the PrometheusRule name %s', (prometheusRuleName) => {
+    expect(validatePlacement(userDefined({ prometheusRuleName }))).toBe(
+      'PrometheusRule name must be a valid DNS subdomain name',
+    );
+  });
+
+  it('rejects a PrometheusRule name longer than 253 characters', () => {
+    expect(validatePlacement(userDefined({ prometheusRuleName: 'a'.repeat(254) }))).toBe(
+      'PrometheusRule name must be a valid DNS subdomain name',
+    );
+  });
+
+  it.each(['rules', 'team-a-rules', 'team.a.rules', '0-rules', 'a'.repeat(253)])(
+    'accepts the PrometheusRule name %s',
+    (prometheusRuleName) => {
+      expect(validatePlacement(userDefined({ prometheusRuleName }))).toBeNull();
+    },
+  );
+
   it('accepts a complete target', () => {
     expect(validatePlacement(userDefined({}))).toBeNull();
   });

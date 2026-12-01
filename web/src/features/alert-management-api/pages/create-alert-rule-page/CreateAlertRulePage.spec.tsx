@@ -4,6 +4,7 @@ import { k8sListItems } from '@openshift-console/dynamic-plugin-sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
+import type { MockInstance } from 'vitest';
 
 import { CreateAlertRulePage } from '@/features/alert-management-api/pages/create-alert-rule-page/CreateAlertRulePage';
 import { DataTestIDs } from '@/shared/constants/data-test';
@@ -68,7 +69,7 @@ const LocationProbe = () => {
 
 // The user-source target pickers read namespaces and PrometheusRules through
 // react-query, so the page needs a client once that branch renders.
-let invalidateQueries: ReturnType<typeof vi.spyOn>;
+let invalidateQueries: MockInstance;
 
 const renderPage = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -616,6 +617,7 @@ describe('CreateAlertRulePage', () => {
       variant: 'success',
       timeout: 8000,
       dismissible: true,
+      content: 'HighMemory was added to platform-alert-rules.',
     });
     await waitFor(() =>
       expect((document.querySelector('[data-test="location"]') as HTMLElement).textContent).toBe(

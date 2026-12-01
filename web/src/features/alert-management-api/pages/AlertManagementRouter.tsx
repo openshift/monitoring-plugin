@@ -20,7 +20,7 @@ import {
   CREATE_ALERT_RULE_PATH,
   INCIDENTS_PATH,
   SILENCES_PATH,
-} from '@/features/alert-management-api/utils/alert-management-paths';
+} from '@/features/alert-management-api/utils/urls';
 import { McpCmoAlertingPage } from '@/features/incidents/pages/IncidentsPage';
 import { MonitoringProvider } from '@/shared/contexts/MonitoringContext';
 import type { MonitoringPlugins, Prometheus } from '@/shared/utils/utils';

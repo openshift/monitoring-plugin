@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import { MpCmoAlertManagementRouter } from '@/features/alert-management-api/pages/AlertManagementRouter';
-import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/alert-management-paths';
+import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/urls';
 
 // The router's default branch redirects to the alerts page, so an unhandled
 // path looks like "the button does nothing" rather than a 404. These tests pin

@@ -606,6 +606,7 @@
   "Project is required for fetching project dashboards": "Project is required for fetching project dashboards",
   "Prometheus": "Prometheus",
   "PrometheusRule": "PrometheusRule",
+  "PrometheusRule name must be a valid DNS subdomain name": "PrometheusRule name must be a valid DNS subdomain name",
   "PrometheusRules could not be loaded.": "PrometheusRules could not be loaded.",
   "Querier": "Querier",
   "Queries": "Queries",

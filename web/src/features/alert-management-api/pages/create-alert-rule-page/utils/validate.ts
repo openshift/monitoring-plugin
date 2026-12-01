@@ -44,15 +44,19 @@ export type ValidationMessage =
   | 'Runbook URL is required'
   | 'Runbook URL must be a valid http(s) URL'
   | 'A namespace is required'
-  | 'A PrometheusRule name is required';
+  | 'A PrometheusRule name is required'
+  | 'PrometheusRule name must be a valid DNS subdomain name';
 
 // Mirrors pkg/classification/validation.go: labelValueRegexp.
 const LABEL_VALUE_PATTERN = /^[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?$/;
 
 export const MAX_ALERT_NAME_LENGTH = 49;
 export const MAX_COMPONENT_LENGTH = 253;
+export const MAX_PROMETHEUS_RULE_NAME_LENGTH = 253;
 
 const ALERT_NAME_PATTERN = /^[A-Za-z]+$/;
+// RFC 1123 DNS subdomain name, required for most Kubernetes object metadata.name values.
+const DNS_SUBDOMAIN_PATTERN = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/;
 
 export const validateAlertName = (value: string): ValidationMessage | null => {
   const name = value.trim();
@@ -159,8 +163,12 @@ export const validatePlacement = (placement: Placement): ValidationMessage | nul
   if (placement.namespace.trim() === '') {
     return 'A namespace is required';
   }
-  if (placement.prometheusRuleName.trim() === '') {
+  const name = placement.prometheusRuleName.trim();
+  if (name === '') {
     return 'A PrometheusRule name is required';
+  }
+  if (name.length > MAX_PROMETHEUS_RULE_NAME_LENGTH || !DNS_SUBDOMAIN_PATTERN.test(name)) {
+    return 'PrometheusRule name must be a valid DNS subdomain name';
   }
   return null;
 };

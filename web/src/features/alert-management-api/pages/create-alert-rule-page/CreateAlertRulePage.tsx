@@ -36,7 +36,7 @@ import {
   isDraftValid,
   isStepValid,
 } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/validate';
-import { ALERT_RULES_PATH } from '@/features/alert-management-api/utils/alert-management-paths';
+import { ALERT_RULES_PATH } from '@/features/alert-management-api/utils/urls';
 import {
   getGetRulesQueryKey,
   useCreateAlertRule,
@@ -87,19 +87,17 @@ export const CreateAlertRulePage = () => {
 
   const submit = async () => {
     setSubmitError(null);
+    const request = toCreateAlertRuleRequest(draft);
     try {
-      await createRule.mutateAsync({ data: toCreateAlertRuleRequest(draft) });
+      await createRule.mutateAsync({ data: request });
       // The rules table caches its rows; drop them so the new rule shows up.
       await queryClient.invalidateQueries({ queryKey: getGetRulesQueryKey() });
       addToast({
         title: t('Alert rule created'),
         variant: AlertVariant.success,
         content: t('{{name}} was added to {{source}}.', {
-          name: draft.alertName.trim(),
-          source:
-            draft.placement.kind === 'platform'
-              ? PLATFORM_ALERTING_RULE.name
-              : draft.placement.prometheusRuleName,
+          name: request.alertingRule.alert,
+          source: request.prometheusRule?.prometheusRuleName ?? PLATFORM_ALERTING_RULE.name,
         }),
         // Console keeps toasts on screen unless told otherwise.
         timeout: 8000,

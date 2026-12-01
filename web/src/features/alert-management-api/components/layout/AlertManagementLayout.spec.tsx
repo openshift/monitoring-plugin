@@ -12,7 +12,7 @@ import {
 import { AlertManagementProvider } from '@/features/alert-management-api/pages/AlertManagementRouter';
 import { SilencesManagementPage } from '@/features/alert-management-api/pages/PlaceholderPages';
 import { AlertRulesManagementPage } from '@/features/alert-management-api/pages/rules-page/RulesPage';
-import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/alert-management-paths';
+import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/urls';
 import { McpCmoAlertingPage } from '@/features/incidents/pages/IncidentsPage';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 

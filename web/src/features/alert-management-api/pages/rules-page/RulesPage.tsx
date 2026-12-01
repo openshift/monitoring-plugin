@@ -15,9 +15,10 @@ import {
 } from '@patternfly/react-core';
 import { RhUiFilterFillIcon } from '@patternfly/react-icons';
 import { InnerScrollContainer } from '@patternfly/react-table';
+import type { ComponentProps } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 
 import { SelectedFilters } from '@/features/alert-management-api/components/filters/SelectedFilters';
 import { PageWithFilters } from '@/features/alert-management-api/components/layout/PageWithFilters';
@@ -39,12 +40,12 @@ import {
   toManagedRule,
 } from '@/features/alert-management-api/pages/rules-page/utils/rules';
 import { RuleFilterKey, RuleFilters } from '@/features/alert-management-api/types/types';
-import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/alert-management-paths';
 import {
   parseFilterParams,
   serializeFilterParams,
 } from '@/features/alert-management-api/utils/filter-params';
 import { defaultRuleSort, sortRules } from '@/features/alert-management-api/utils/sort-rules';
+import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/urls';
 import { useTablePagination } from '@/shared/components/table/hooks/useTablePagination';
 import { TablePagination } from '@/shared/components/table/TablePagination';
 import { AccessDenied } from '@/shared/console/console-shared/src/components/empty-state/AccessDenied';
@@ -56,6 +57,11 @@ import { startCase } from '@/shared/utils/strings';
 
 const filterKeys = Object.keys(ruleFilterLabels) as RuleFilterKey[];
 const filtersId = 'alert-rule-filters';
+
+// Button's component prop does not forward router props, so bind the route here.
+const CreateAlertRuleLink = (props: ComponentProps<typeof Link>) => (
+  <Link {...props} to={CREATE_ALERT_RULE_PATH} />
+);
 
 export function AlertRulesManagementPage() {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
@@ -186,8 +192,7 @@ export function AlertRulesManagementPage() {
                 <FlexItem>
                   <Button
                     variant="primary"
-                    component="a"
-                    href={CREATE_ALERT_RULE_PATH}
+                    component={CreateAlertRuleLink}
                     data-test={DataTestIDs.CreateAlertRuleButton}
                   >
                     {t('Create a new alert rule')}

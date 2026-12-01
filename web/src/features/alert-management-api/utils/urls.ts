@@ -1,14 +1,19 @@
 import type { PrometheusLabels, Rule } from '@openshift-console/dynamic-plugin-sdk';
 
 import type { ManagedAlert } from '@/features/alert-management-api/types/types';
-import { SILENCES_PATH } from '@/features/alert-management-api/utils/alert-management-paths';
 import { QueryParams } from '@/shared/constants/query-params';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 import { labelsToParams } from '@/shared/utils/utils';
 
+export const ALERTS_PATH = '/monitoring/v2/alerts';
+export const INCIDENTS_PATH = '/monitoring/v2/incidents';
+export const ALERT_RULES_PATH = '/monitoring/v2/management/alertrules';
+export const SILENCES_PATH = '/monitoring/v2/management/silences';
+export const CREATE_ALERT_RULE_PATH = `${ALERT_RULES_PATH}/~new`;
+
 // To be updated when rule detail page is implemented
 export function getAlertRuleDetailsUrl(rule: Pick<Rule, 'id'>) {
-  return `/monitoring/v2/management/alertrules${getAlertRuleDetailsSearch('', rule)}`;
+  return `${ALERT_RULES_PATH}${getAlertRuleDetailsSearch('', rule)}`;
 }
 
 export function getAlertRuleDetailsSearch(search: string, rule: Pick<Rule, 'id'>) {

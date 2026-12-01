@@ -1,16 +1,24 @@
+import {
+  ALERT_RULES_PATH,
+  ALERTS_PATH,
+  CREATE_ALERT_RULE_PATH,
+  INCIDENTS_PATH,
+  SILENCES_PATH,
+} from '@/features/alert-management-api/utils/urls';
+
 export const topLevelTabs = {
   alerts: {
-    href: '/monitoring/v2/alerts',
+    href: ALERTS_PATH,
     // t('Alerts')
     name: 'Alerts',
   },
   incidents: {
-    href: '/monitoring/v2/incidents',
+    href: INCIDENTS_PATH,
     // t('Incidents')
     name: 'Incidents',
   },
   management: {
-    href: '/monitoring/v2/management/alertrules',
+    href: ALERT_RULES_PATH,
     // t('Management')
     name: 'Management',
   },
@@ -18,18 +26,16 @@ export const topLevelTabs = {
 
 export const managementTabs = [
   {
-    href: '/monitoring/v2/management/alertrules',
+    href: ALERT_RULES_PATH,
     // t('Alert rules')
     name: 'Alert rules',
   },
   {
-    href: '/monitoring/v2/management/silences',
+    href: SILENCES_PATH,
     // t('Silences')
     name: 'Silences',
   },
 ];
-
-import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/alert-management-paths';
 
 // Nested pages get a section crumb plus their own leaf, matching the prototype's
 // "Observe > ... > Management > Create alert rule" trail.

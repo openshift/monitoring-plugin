@@ -1,11 +1,11 @@
 import { testAlerts } from '@/features/alert-management-api/tests/fixtures/alerts-test-data';
-import { SILENCES_PATH } from '@/features/alert-management-api/utils/alert-management-paths';
 import {
   getAlertDetailsSearch,
   getAlertRuleDetailsSearch,
   getAlertRuleDetailsUrl,
   getCreateSilenceUrl,
   getSilencesPageUrl,
+  SILENCES_PATH,
 } from '@/features/alert-management-api/utils/urls';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 

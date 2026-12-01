@@ -161,26 +161,26 @@ export const AppendToField = ({ draft, onChange }: { draft: RuleDraft; onChange:
 
   return (
     <>
-      <FormGroup
-        label={t('Append to')}
-        labelHelp={
-          <FieldHelp field={t('Append to')}>
-            {t('Select which {{kind}} Custom Resource will contain this alert definition.', {
-              kind,
-            })}
-          </FieldHelp>
-        }
-        fieldId="create-alert-rule-append-to"
-      >
-        {placement.kind === 'platform' ? (
+      {placement.kind === 'platform' && (
+        <FormGroup
+          label={t('Append to')}
+          labelHelp={
+            <FieldHelp field={t('Append to')}>
+              {t('Select which {{kind}} Custom Resource will contain this alert definition.', {
+                kind,
+              })}
+            </FieldHelp>
+          }
+          fieldId="create-alert-rule-append-to"
+        >
           <TextInput
             id="create-alert-rule-append-to"
             data-test={DataTestIDs.CreateAlertRuleWizard.PlatformTargetInput}
             value={PLATFORM_ALERTING_RULE.name}
-            isDisabled
+            readOnlyVariant="default"
           />
-        ) : null}
-      </FormGroup>
+        </FormGroup>
+      )}
       {placement.kind === 'prometheus-rule' && (
         <UserTargetFields
           placement={placement}
