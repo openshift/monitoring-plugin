@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
+import '@/features/alert-management-api/pages/create-alert-rule-page/create-alert-rule-page.css';
 import { DetailsStep } from '@/features/alert-management-api/pages/create-alert-rule-page/components/DetailsStep';
 import { MetadataStep } from '@/features/alert-management-api/pages/create-alert-rule-page/components/MetadataStep';
 import { ReviewStep } from '@/features/alert-management-api/pages/create-alert-rule-page/components/ReviewStep';
@@ -117,6 +118,7 @@ export const CreateAlertRulePage = () => {
   });
 
   const footer = (step: StepId): Partial<WizardFooterProps> => ({
+    className: 'alert-management-api__create-alert-rule-footer',
     isNextDisabled: !isStepValid(draft, step),
     nextButtonProps: { ouiaId: DataTestIDs.CreateAlertRuleWizard.NextButton },
     backButtonProps: { ouiaId: DataTestIDs.CreateAlertRuleWizard.BackButton },
