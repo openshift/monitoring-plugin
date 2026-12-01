@@ -595,9 +595,14 @@ export const queryFromFilters = ({
   const contentPipelineStage = getContentPipelineStage(filters);
 
   if (contentPipelineStage) {
-    query.removePipelineStage({ operator: '|=' }).addPipelineStage(contentPipelineStage, {
-      placement: 'start',
-    });
+    const existingContentPipelineStageIdx = query.indexOfPipelineStage({ operator: '|=' });
+    if (existingContentPipelineStageIdx !== -1) {
+      query.replacePipelineStage(existingContentPipelineStageIdx, contentPipelineStage);
+    } else {
+      query.addPipelineStage(contentPipelineStage, {
+        placement: 'start',
+      });
+    }
   }
 
   if (filters?.content === undefined || filters.content.size === 0) {
