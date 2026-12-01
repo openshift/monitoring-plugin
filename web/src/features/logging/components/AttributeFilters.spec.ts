@@ -1,8 +1,3 @@
-vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
-  consoleFetchJSON: vi.fn(),
-  K8sResourceCommon: {},
-}));
-
 import {
   filtersFromQuery,
   getContentPipelineStage,
@@ -19,6 +14,11 @@ import {
 } from '@/features/logging/components/ParseResources';
 import { LabelMatcher, PipelineStage } from '@/features/logging/utils/logql-query';
 import { Schema } from '@/features/logging/utils/logs-types';
+
+vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
+  consoleFetchJSON: vi.fn(),
+  K8sResourceCommon: {},
+}));
 
 const availableAttributes = (schema: Schema): AttributeList => {
   const labelMatchers = getStreamLabelsFromSchema(schema);

@@ -1,8 +1,8 @@
-export {};
-
 import { nav } from '../../views/nav';
 import { listPersesDashboardsPage } from '../../views/perses-dashboards-list-dashboards';
 import { listPersesDashboardsOUIAIDs } from '@/shared/constants/data-test';
+
+export {};
 
 // Display name prefixes/exact matches for test-created PersesDashboards to delete before
 // Perses tests.
