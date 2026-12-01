@@ -464,6 +464,7 @@ describe('CreateAlertRulePage', () => {
       DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput,
     ) as HTMLInputElement;
 
+    expect(input.labels?.[0]?.textContent).toContain('New PrometheusRule name');
     expect(input.required).toBe(true);
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')).toBe('create-alert-rule-target-rule-error');

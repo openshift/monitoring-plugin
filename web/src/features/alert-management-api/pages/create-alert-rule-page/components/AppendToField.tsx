@@ -1,6 +1,8 @@
 import {
   Alert,
   Button,
+  Flex,
+  FlexItem,
   FormGroup,
   FormSelect,
   FormSelectOption,
@@ -31,6 +33,7 @@ const CREATE_NEW = 'create-new';
 const RULE_OPTION_PREFIX = 'rule:';
 const NAMESPACE_FIELD_ID = 'create-alert-rule-target-namespace';
 const NAMESPACE_ERROR_ID = `${NAMESPACE_FIELD_ID}-error`;
+const RULE_NAME_FIELD_ID = 'create-alert-rule-target-rule-name';
 const RULE_ERROR_ID = 'create-alert-rule-target-rule-error';
 
 const UserTargetFields = ({
@@ -97,68 +100,81 @@ const UserTargetFields = ({
         )}
       </FormGroup>
 
-      <FormGroup label={t('PrometheusRule')} isRequired fieldId="create-alert-rule-target-rule">
-        <FormSelect
-          id="create-alert-rule-target-rule"
-          data-test={DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect}
-          value={
-            isNew
-              ? CREATE_NEW
-              : placement.prometheusRuleName === ''
-                ? ''
-                : RULE_OPTION_PREFIX + placement.prometheusRuleName
-          }
-          isDisabled={placement.namespace === '' || rulesLoading}
-          validated={!isNew && ruleError !== null ? 'error' : 'default'}
-          aria-describedby={!isNew && ruleError !== null ? RULE_ERROR_ID : undefined}
-          onChange={(_event, value) => {
-            if (value === CREATE_NEW) {
-              onChange('targetMode', 'new');
-              update({ prometheusRuleName: '' });
-              return;
-            }
-            onChange('targetMode', 'existing');
-            update({
-              prometheusRuleName: value.startsWith(RULE_OPTION_PREFIX)
-                ? value.slice(RULE_OPTION_PREFIX.length)
-                : '',
-            });
-          }}
-        >
-          <FormSelectOption value="" label={t('Select an existing PrometheusRule')} isDisabled />
-          {rules.map((rule) => (
-            <FormSelectOption
-              key={rule.name}
-              value={RULE_OPTION_PREFIX + rule.name}
-              label={rule.name}
-            />
-          ))}
-          <FormSelectOption value={CREATE_NEW} label={t('Create a new PrometheusRule')} />
-        </FormSelect>
+      <Flex gap={{ default: 'gapMd' }} alignItems={{ default: 'alignItemsFlexStart' }}>
+        <FlexItem flex={{ default: 'flex_1' }}>
+          <FormGroup label={t('PrometheusRule')} isRequired fieldId="create-alert-rule-target-rule">
+            <FormSelect
+              id="create-alert-rule-target-rule"
+              data-test={DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect}
+              value={
+                isNew
+                  ? CREATE_NEW
+                  : placement.prometheusRuleName === ''
+                    ? ''
+                    : RULE_OPTION_PREFIX + placement.prometheusRuleName
+              }
+              isDisabled={placement.namespace === '' || rulesLoading}
+              validated={!isNew && ruleError !== null ? 'error' : 'default'}
+              aria-describedby={!isNew && ruleError !== null ? RULE_ERROR_ID : undefined}
+              onChange={(_event, value) => {
+                if (value === CREATE_NEW) {
+                  onChange('targetMode', 'new');
+                  update({ prometheusRuleName: '' });
+                  return;
+                }
+                onChange('targetMode', 'existing');
+                update({
+                  prometheusRuleName: value.startsWith(RULE_OPTION_PREFIX)
+                    ? value.slice(RULE_OPTION_PREFIX.length)
+                    : '',
+                });
+              }}
+            >
+              <FormSelectOption
+                value=""
+                label={t('Select an existing PrometheusRule')}
+                isDisabled
+              />
+              {rules.map((rule) => (
+                <FormSelectOption
+                  key={rule.name}
+                  value={RULE_OPTION_PREFIX + rule.name}
+                  label={rule.name}
+                />
+              ))}
+              <FormSelectOption value={CREATE_NEW} label={t('Create a new PrometheusRule')} />
+            </FormSelect>
+            {!isNew && <FieldError id={RULE_ERROR_ID} message={ruleError} />}
+            {rulesError && (
+              <Alert isInline variant="danger" title={t('PrometheusRules could not be loaded.')}>
+                <Button variant="link" isInline onClick={() => void refetchRules()}>
+                  {t('Retry')}
+                </Button>
+              </Alert>
+            )}
+          </FormGroup>
+        </FlexItem>
         {isNew && (
-          <TextInput
-            aria-label={t('New PrometheusRule name')}
-            data-test={DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput}
-            value={placement.prometheusRuleName}
-            isRequired
-            validated={ruleError !== null ? 'error' : 'default'}
-            aria-describedby={ruleError !== null ? RULE_ERROR_ID : undefined}
-            onChange={(_event, prometheusRuleName) => {
-              onChange('targetMode', 'new');
-              update({ prometheusRuleName });
-            }}
-            placeholder={t('e.g., team-a-alert-rules')}
-          />
+          <FlexItem flex={{ default: 'flex_1' }}>
+            <FormGroup label={t('New PrometheusRule name')} isRequired fieldId={RULE_NAME_FIELD_ID}>
+              <TextInput
+                id={RULE_NAME_FIELD_ID}
+                data-test={DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput}
+                value={placement.prometheusRuleName}
+                isRequired
+                validated={ruleError !== null ? 'error' : 'default'}
+                aria-describedby={ruleError !== null ? RULE_ERROR_ID : undefined}
+                onChange={(_event, prometheusRuleName) => {
+                  onChange('targetMode', 'new');
+                  update({ prometheusRuleName });
+                }}
+                placeholder={t('e.g., team-a-alert-rules')}
+              />
+              <FieldError id={RULE_ERROR_ID} message={ruleError} />
+            </FormGroup>
+          </FlexItem>
         )}
-        <FieldError id={RULE_ERROR_ID} message={ruleError} />
-        {rulesError && (
-          <Alert isInline variant="danger" title={t('PrometheusRules could not be loaded.')}>
-            <Button variant="link" isInline onClick={() => void refetchRules()}>
-              {t('Retry')}
-            </Button>
-          </Alert>
-        )}
-      </FormGroup>
+      </Flex>
     </>
   );
 };
