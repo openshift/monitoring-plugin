@@ -839,12 +839,18 @@ describe('CreateAlertRulePage', () => {
     expect(screen.getByText('Memory high').textContent).toBe('Memory high');
   });
 
-  it('shows the severity status icon once chosen', () => {
-    renderPage();
-    selectSeverity('warning');
+  it.each(['Critical', 'Warning', 'Info', 'None'])(
+    'shows %s in the severity menu and in the toggle with its status icon',
+    async (label) => {
+      renderPage();
 
-    const toggle = byTestId(DataTestIDs.CreateAlertRuleWizard.SeveritySelect);
-    expect(toggle.querySelector('svg'), 'the toggle should carry the status icon').not.toBeNull();
-    expect(toggle.textContent).toContain('warning');
-  });
+      const toggle = byTestId(DataTestIDs.CreateAlertRuleWizard.SeveritySelect);
+      await act(async () => fireEvent.click(toggle));
+      const menu = within(screen.getByRole('listbox'));
+      fireEvent.click(menu.getByRole('option', { name: label }));
+
+      expect(toggle.querySelector('svg'), 'the toggle should carry the status icon').not.toBeNull();
+      expect(toggle.textContent).toBe(label);
+    },
+  );
 });

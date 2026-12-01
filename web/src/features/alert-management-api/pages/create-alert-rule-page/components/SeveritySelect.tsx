@@ -22,6 +22,7 @@ import { validateSeverity } from '@/features/alert-management-api/pages/create-a
 import { SeverityIcon } from '@/shared/components/SeverityBadge';
 import { DataTestIDs } from '@/shared/constants/data-test';
 import { getSeverityColors } from '@/shared/utils/alerts/formatting';
+import { startCase } from '@/shared/utils/strings';
 
 const SEVERITY_ERROR_ID = 'create-alert-rule-severity-error';
 
@@ -33,7 +34,7 @@ const SeverityLabel = ({ severity }: { severity: Severity }) => {
       <FlexItem>
         <SeverityIcon severity={severity} color={getSeverityColors(severity).textColor} />
       </FlexItem>
-      <FlexItem>{t(severity)}</FlexItem>
+      <FlexItem>{t(startCase(severity))}</FlexItem>
     </Flex>
   );
 };
