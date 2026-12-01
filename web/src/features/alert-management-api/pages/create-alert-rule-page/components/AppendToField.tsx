@@ -35,11 +35,11 @@ const RULE_ERROR_ID = 'create-alert-rule-target-rule-error';
 
 const UserTargetFields = ({
   placement,
-  isNew,
+  isNewRule,
   onChange,
 }: {
   placement: PrometheusRulePlacement;
-  isNew: boolean;
+  isNewRule: boolean;
   onChange: DraftUpdate;
 }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
@@ -55,6 +55,10 @@ const UserTargetFields = ({
     isError: rulesError,
     refetch: refetchRules,
   } = usePrometheusRuleTargets(placement.namespace);
+
+  // Default to new rule if no rule exists in namespace
+  const isNew =
+    isNewRule || (!rulesLoading && rules.length === 0 && placement.prometheusRuleName === '');
 
   const update = (next: Partial<PrometheusRulePlacement>) =>
     onChange('placement', { ...placement, ...next });
@@ -139,7 +143,10 @@ const UserTargetFields = ({
             isRequired
             validated={ruleError !== null ? 'error' : 'default'}
             aria-describedby={ruleError !== null ? RULE_ERROR_ID : undefined}
-            onChange={(_event, prometheusRuleName) => update({ prometheusRuleName })}
+            onChange={(_event, prometheusRuleName) => {
+              onChange('targetMode', 'new');
+              update({ prometheusRuleName });
+            }}
             placeholder={t('e.g., team-a-alert-rules')}
           />
         )}
@@ -186,7 +193,7 @@ export const AppendToField = ({ draft, onChange }: { draft: RuleDraft; onChange:
       {placement.kind === 'prometheus-rule' && (
         <UserTargetFields
           placement={placement}
-          isNew={draft.targetMode === 'new'}
+          isNewRule={draft.targetMode === 'new'}
           onChange={onChange}
         />
       )}

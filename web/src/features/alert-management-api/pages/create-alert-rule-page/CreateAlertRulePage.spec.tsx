@@ -137,12 +137,16 @@ const openNamespaceSelector = async () => {
   return toggle;
 };
 
-const openUserTarget = async () => {
+const selectUserNamespace = async () => {
   fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
     target: { value: 'user' },
   });
   await openNamespaceSelector();
   fireEvent.click(screen.getByRole('option', { name: 'team-a' }));
+};
+
+const openUserTarget = async () => {
+  await selectUserNamespace();
   await screen.findByRole('option', { name: 'team-a-rules' });
 };
 
@@ -586,20 +590,34 @@ describe('CreateAlertRulePage', () => {
     expect(screen.getByRole('option', { name: 'team-a' })).toBeDefined();
   });
 
-  it('shows a load error when PrometheusRules cannot be fetched', async () => {
+  it('defaults to creating a PrometheusRule when the selected namespace has none', async () => {
+    vi.mocked(k8sListItems)
+      .mockResolvedValueOnce([{ metadata: { name: 'team-a' } }])
+      .mockResolvedValueOnce([]);
+    renderPage();
+    fillRequiredFields();
+    await selectUserNamespace();
+
+    const input = await screen.findByRole('textbox', { name: 'New PrometheusRule name' });
+    const rule = screen.getByRole('combobox', { name: 'PrometheusRule' }) as HTMLSelectElement;
+    expect(rule.value).toBe('create-new');
+    expect(nextButton().disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: 'team-a-alert-rules' } });
+    expect(rule.value).toBe('create-new');
+    expect(nextButton().disabled).toBe(false);
+  });
+
+  it('shows a load error without choosing Create when PrometheusRules cannot be fetched', async () => {
     vi.mocked(k8sListItems)
       .mockResolvedValueOnce([{ metadata: { name: 'team-a' } }])
       .mockRejectedValueOnce(new Error('forbidden'));
     renderPage();
-
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
-      target: { value: 'user' },
-    });
-    await openNamespaceSelector();
-    fireEvent.click(screen.getByRole('option', { name: 'team-a' }));
+    await selectUserNamespace();
 
     expect(await screen.findByText('PrometheusRules could not be loaded.')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
+    expect(screen.queryByRole('textbox', { name: 'New PrometheusRule name' })).toBeNull();
   });
 
   it('asks for a label name only when the scope or component comes from a label', () => {
