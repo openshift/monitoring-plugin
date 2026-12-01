@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -73,7 +74,7 @@ func TestCreateHTTPServer(t *testing.T) {
 		},
 	} {
 		t.Run("", func(t *testing.T) {
-			_, err := createHTTPServer(context.Background(), tc.cfg)
+			_, _, err := createHTTPServer(context.Background(), tc.cfg)
 			if tc.err {
 				require.Error(t, err)
 				return
@@ -610,6 +611,73 @@ func TestNoCORSHeaders(t *testing.T) {
 				require.NotContains(t, header, "Access-Control-", "unexpected %s on %s", header, path)
 			}
 		})
+	}
+}
+
+// TestShutdownDrainsProxyServers verifies that Shutdown waits for in-flight
+// requests served by the ACM proxy servers, not only by the main server.
+func TestShutdownDrainsProxyServers(t *testing.T) {
+	var once sync.Once
+	started := make(chan struct{})
+	release := make(chan struct{})
+	// Idempotent so both the failure path and the normal flow can unblock
+	// the handler; otherwise the deferred proxy.Close() deadlocks.
+	var releaseOnce sync.Once
+	releaseHandler := func() { releaseOnce.Do(func() { close(release) }) }
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(started) })
+		<-release
+	})
+
+	main := httptest.NewServer(handler)
+	defer main.Close()
+	proxy := httptest.NewServer(handler)
+	defer proxy.Close()
+
+	s := &PluginServer{
+		Server:       main.Config,
+		proxyServers: []*http.Server{proxy.Config},
+	}
+
+	// Start an in-flight request against the proxy server.
+	reqDone := make(chan struct{})
+	go func() {
+		defer close(reqDone)
+		resp, err := http.Get(proxy.URL)
+		if err == nil {
+			resp.Body.Close()
+		}
+	}()
+	<-started
+
+	shutdownDone := make(chan error, 1)
+	go func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		shutdownDone <- s.Shutdown(shutdownCtx)
+	}()
+
+	// Shutdown must wait for the in-flight proxy request to complete.
+	select {
+	case err := <-shutdownDone:
+		releaseHandler()
+		t.Fatalf("Shutdown returned before the in-flight proxy request completed: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	releaseHandler()
+
+	select {
+	case err := <-shutdownDone:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown did not return after the in-flight request completed")
+	}
+
+	select {
+	case <-reqDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("in-flight request did not complete")
 	}
 }
 

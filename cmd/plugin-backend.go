@@ -3,15 +3,26 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
+	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/sirupsen/logrus"
 
 	server "github.com/openshift/monitoring-plugin/pkg/server"
 )
+
+// shutdownGracePeriod bounds the HTTP server drain after SIGTERM. It stays
+// just under the deployment's termination grace period (30 seconds by
+// default) so in-flight requests get as close as possible to the server's
+// 30 seconds request timeout to complete before the kubelet sends SIGKILL.
+const shutdownGracePeriod = 25 * time.Second
 
 var (
 	portArg             = flag.Int("port", 9443, "server port to listen on\nports 9444 and 9445 reserved for other use")
@@ -89,7 +100,12 @@ func main() {
 		log.Infof("TLS curves: %q", tlsCurvePrefs)
 	}
 
-	srv, err := server.CreateServer(context.Background(), &server.Config{
+	// Cancel the server context on SIGINT/SIGTERM to shut the HTTP server
+	// down gracefully instead of letting the signal terminate the process.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	srv, err := server.CreateServer(ctx, &server.Config{
 		Port:                port,
 		CertFile:            cert,
 		PrivateKeyFile:      key,
@@ -107,12 +123,48 @@ func main() {
 	})
 
 	if err != nil {
+		// A SIGTERM during startup cancels the context and fails the
+		// informer cache sync in CreateServer; that is an orderly exit,
+		// not a crash.
+		if ctx.Err() != nil {
+			log.WithError(err).Info("received shutdown signal during startup, exiting")
+			return
+		}
 		panic(err)
 	}
 
-	if err = srv.StartHTTPServer(); err != nil {
+	// The goroutine drains in-flight requests when the context is cancelled;
+	// StartHTTPServer returns as soon as Shutdown is called, so main has to
+	// wait on shutdownDone for the drain to finish before exiting.
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+
+		<-ctx.Done()
+		// Restore default signal handling so a second SIGINT/SIGTERM
+		// terminates the process instead of waiting for the drain.
+		stop()
+
+		log.Info("received shutdown signal, draining in-flight requests")
+		start := time.Now()
+
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGracePeriod)
+		defer cancel()
+
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.WithError(err).Warn("HTTP server shutdown failed")
+			return
+		}
+		log.Infof("HTTP server shut down gracefully in %s", time.Since(start).Round(time.Millisecond))
+	}()
+
+	// http.ErrServerClosed is returned by StartHTTPServer once Shutdown has
+	// been called; it is the expected exit path, not an error.
+	if err = srv.StartHTTPServer(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}
+
+	<-shutdownDone
 }
 
 func mergeEnvValue(key string, arg string) string {
