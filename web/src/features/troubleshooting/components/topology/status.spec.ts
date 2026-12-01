@@ -1,13 +1,3 @@
-vi.mock('@patternfly/react-topology', () => ({
-  NodeStatus: {
-    default: 'default',
-    info: 'info',
-    success: 'success',
-    warning: 'warning',
-    danger: 'danger',
-  },
-}));
-
 import {
   mergeStatusCounts,
   Status,
@@ -17,6 +7,16 @@ import {
 } from '@/features/troubleshooting/components/topology/status';
 import * as api from '@/features/troubleshooting/korrel8r/client';
 import * as korrel8r from '@/features/troubleshooting/korrel8r/types';
+
+vi.mock('@patternfly/react-topology', () => ({
+  NodeStatus: {
+    default: 'default',
+    info: 'info',
+    success: 'success',
+    warning: 'warning',
+    danger: 'danger',
+  },
+}));
 
 describe('Status enum', () => {
   it('has ordered severity levels', () => {
