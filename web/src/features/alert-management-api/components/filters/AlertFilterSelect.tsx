@@ -45,6 +45,10 @@ type Props = {
   toggleProps?: SelectToggleProps;
 };
 
+const focusSearch = (input: HTMLInputElement | null) => {
+  input?.focus();
+};
+
 export function AlertFilterSelect({
   filterKey,
   label,
@@ -137,13 +141,7 @@ export function AlertFilterSelect({
           <MenuSearch>
             <MenuSearchInput>
               <SearchInput
-                ref={
-                  isSingleSelect
-                    ? (input: HTMLInputElement | null) => {
-                        input?.focus();
-                      }
-                    : undefined
-                }
+                ref={isSingleSelect ? focusSearch : undefined}
                 id={`${DataTestIDs.AlertManagementAPI.FilterSearchInputPrefix}-${filterKey}`}
                 aria-label={searchLabel}
                 placeholder={searchPlaceholder ?? searchLabel}
