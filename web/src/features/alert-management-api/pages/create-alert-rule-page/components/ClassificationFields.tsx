@@ -105,7 +105,14 @@ export const ClassificationFields = ({
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const labels = optionLabels(t);
   const layerError = validateLayer(draft.layer);
+  // Selecting "From label" or "Other component" is valid; only the value
+  // field underneath carries the error.
+  const layerSelectError = draft.layer.mode === 'value' ? layerError : null;
+  const layerLabelError = draft.layer.mode === 'from' ? layerError : null;
   const componentError = validateComponent(draft.component);
+  const componentSelectError =
+    draft.component.mode === 'value' && draft.component.custom !== true ? componentError : null;
+  const componentInputError = componentSelectError === null ? componentError : null;
 
   return (
     <Flex gap={{ default: 'gapMd' }} alignItems={{ default: 'alignItemsFlexStart' }}>
@@ -124,8 +131,8 @@ export const ClassificationFields = ({
             id="create-alert-rule-layer"
             data-test={DataTestIDs.CreateAlertRuleWizard.AlertScopeSelect}
             value={layerSelectValue(draft.layer)}
-            validated={layerError !== null ? 'error' : 'default'}
-            aria-describedby={layerError !== null ? LAYER_ERROR_ID : undefined}
+            validated={layerSelectError !== null ? 'error' : 'default'}
+            aria-describedby={layerSelectError !== null ? LAYER_ERROR_ID : undefined}
             onChange={(_event, value) => onChange('layer', layerFromSelection(value))}
           >
             {[AUTOMATIC, ...LAYERS, FROM_LABEL].map((option) => (
@@ -138,8 +145,8 @@ export const ClassificationFields = ({
               data-test={DataTestIDs.CreateAlertRuleWizard.AlertScopeLabelInput}
               value={draft.layer.labelName}
               isRequired
-              validated={layerError !== null ? 'error' : 'default'}
-              aria-describedby={layerError !== null ? LAYER_ERROR_ID : undefined}
+              validated={layerLabelError !== null ? 'error' : 'default'}
+              aria-describedby={layerLabelError !== null ? LAYER_ERROR_ID : undefined}
               onChange={(_event, labelName) => onChange('layer', { mode: 'from', labelName })}
             />
           )}
@@ -162,8 +169,8 @@ export const ClassificationFields = ({
             id="create-alert-rule-component"
             data-test={DataTestIDs.CreateAlertRuleWizard.ComponentSelect}
             value={componentSelectValue(draft.component)}
-            validated={componentError !== null ? 'error' : 'default'}
-            aria-describedby={componentError !== null ? COMPONENT_ERROR_ID : undefined}
+            validated={componentSelectError !== null ? 'error' : 'default'}
+            aria-describedby={componentSelectError !== null ? COMPONENT_ERROR_ID : undefined}
             onChange={(_event, value) => onChange('component', componentFromSelection(value))}
           >
             {[AUTOMATIC, ...COMPONENTS, CUSTOM_COMPONENT, FROM_LABEL].map((option) => (
@@ -177,8 +184,8 @@ export const ClassificationFields = ({
                 data-test={DataTestIDs.CreateAlertRuleWizard.ComponentValueInput}
                 value={draft.component.value}
                 isRequired
-                validated={componentError !== null ? 'error' : 'default'}
-                aria-describedby={componentError !== null ? COMPONENT_ERROR_ID : undefined}
+                validated={componentInputError !== null ? 'error' : 'default'}
+                aria-describedby={componentInputError !== null ? COMPONENT_ERROR_ID : undefined}
                 onChange={(_event, value) =>
                   onChange('component', { mode: 'value', value, custom: true })
                 }
@@ -191,8 +198,8 @@ export const ClassificationFields = ({
               data-test={DataTestIDs.CreateAlertRuleWizard.ComponentLabelInput}
               value={draft.component.labelName}
               isRequired
-              validated={componentError !== null ? 'error' : 'default'}
-              aria-describedby={componentError !== null ? COMPONENT_ERROR_ID : undefined}
+              validated={componentInputError !== null ? 'error' : 'default'}
+              aria-describedby={componentInputError !== null ? COMPONENT_ERROR_ID : undefined}
               onChange={(_event, labelName) => onChange('component', { mode: 'from', labelName })}
             />
           )}

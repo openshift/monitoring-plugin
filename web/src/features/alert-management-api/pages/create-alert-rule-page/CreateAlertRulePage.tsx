@@ -10,11 +10,12 @@ import {
   Title,
   useWizardContext,
   Wizard,
+  WizardFooter,
   WizardStep,
 } from '@patternfly/react-core';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
-import { useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -53,16 +54,69 @@ const SECTION_TITLES: Record<StepId, string> = {
 // Wizard renders step ids as DOM ids on its nav buttons, so keep them namespaced.
 const wizardStepId = (step: StepId) => `create-alert-rule-${step}`;
 
-const StepBody = ({ step, children }: { step: StepId; children: ReactNode }) => {
+const StepBody = ({
+  step,
+  contentRef,
+  children,
+}: {
+  step: StepId;
+  contentRef: RefObject<HTMLDivElement>;
+  children: ReactNode;
+}) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
 
   return (
-    <Stack hasGutter>
-      <Title headingLevel="h2" data-test={DataTestIDs.CreateAlertRuleWizard.StepTitle}>
-        {t(SECTION_TITLES[step])}
-      </Title>
-      {children}
-    </Stack>
+    <div ref={contentRef}>
+      <Stack hasGutter>
+        <Title headingLevel="h2" data-test={DataTestIDs.CreateAlertRuleWizard.StepTitle}>
+          {t(SECTION_TITLES[step])}
+        </Title>
+        {children}
+      </Stack>
+    </div>
+  );
+};
+
+// The footer, rather than the step body, owns the click: keeping Next enabled
+// means validation has to run before navigating, and the step body cannot stop
+// PatternFly's default next-step handler.
+const StepFooter = ({
+  step,
+  draft,
+  contentRef,
+  onInvalid,
+}: {
+  step: StepId;
+  draft: RuleDraft;
+  contentRef: RefObject<HTMLDivElement>;
+  onInvalid: () => void;
+}) => {
+  const { activeStep, goToNextStep, goToPrevStep, close } = useWizardContext();
+  const isValid = isStepValid(draft, step);
+
+  return (
+    <WizardFooter
+      activeStep={activeStep}
+      className="alert-management-api__create-alert-rule-footer"
+      isNextDisabled={false}
+      isBackDisabled={activeStep.index === 1}
+      nextButtonProps={{ ouiaId: DataTestIDs.CreateAlertRuleWizard.NextButton }}
+      backButtonProps={{ ouiaId: DataTestIDs.CreateAlertRuleWizard.BackButton }}
+      onNext={() => {
+        if (isValid) {
+          void goToNextStep();
+          return;
+        }
+        onInvalid();
+        // Errors render on the next frame; move focus to the first one so a
+        // field above the fold is not missed.
+        requestAnimationFrame(() => {
+          contentRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+        });
+      }}
+      onBack={goToPrevStep}
+      onClose={close}
+    />
   );
 };
 
@@ -84,6 +138,12 @@ export const CreateAlertRulePage = () => {
   const [submitError, setSubmitError] = useState<{ message: string; draft: RuleDraft } | null>(
     null,
   );
+  // Next stays enabled, so required-field errors wait for the first attempt
+  // unless a field already has content to validate.
+  const [showErrors, setShowErrors] = useState<Partial<Record<StepId, boolean>>>({});
+  // Only the active step body is mounted, so one ref always points at the
+  // content the footer is validating.
+  const contentRef = useRef<HTMLDivElement>(null);
   const visibleSubmitError = submitError?.draft === draft ? submitError.message : null;
 
   const submit = async () => {
@@ -117,10 +177,31 @@ export const CreateAlertRulePage = () => {
     isDisabled: createRule.isPending && step !== 'review',
   });
 
-  const footer = (step: StepId): Partial<WizardFooterProps> => ({
+  const stepFooter = (step: StepId) => (
+    <StepFooter
+      step={step}
+      draft={draft}
+      contentRef={contentRef}
+      onInvalid={() =>
+        setShowErrors((current) =>
+          current[step] === true ? current : { ...current, [step]: true },
+        )
+      }
+    />
+  );
+
+  // Review has no fields of its own: it stays disabled when an earlier step
+  // was broken after review was reached.
+  const reviewFooter = (): Partial<WizardFooterProps> => ({
     className: 'alert-management-api__create-alert-rule-footer',
-    isNextDisabled: !isStepValid(draft, step),
-    nextButtonProps: { ouiaId: DataTestIDs.CreateAlertRuleWizard.NextButton },
+    nextButtonText: t('Create alert rule'),
+    onNext: submit,
+    isNextDisabled: !isDraftValid(draft) || createRule.isPending,
+    isBackDisabled: createRule.isPending,
+    nextButtonProps: {
+      ouiaId: DataTestIDs.CreateAlertRuleWizard.CreateButton,
+      isLoading: createRule.isPending,
+    },
     backButtonProps: { ouiaId: DataTestIDs.CreateAlertRuleWizard.BackButton },
   });
 
@@ -147,33 +228,26 @@ export const CreateAlertRulePage = () => {
             }
           }}
         >
-          <WizardStep {...stepProps('details')} footer={footer('details')}>
-            <StepBody step="details">
-              <DetailsStep draft={draft} onChange={update} />
+          <WizardStep {...stepProps('details')} footer={stepFooter('details')}>
+            <StepBody step="details" contentRef={contentRef}>
+              <DetailsStep
+                draft={draft}
+                onChange={update}
+                showErrors={showErrors.details === true}
+              />
             </StepBody>
           </WizardStep>
-          <WizardStep {...stepProps('metadata')} footer={footer('metadata')}>
-            <StepBody step="metadata">
-              <MetadataStep draft={draft} onChange={update} />
+          <WizardStep {...stepProps('metadata')} footer={stepFooter('metadata')}>
+            <StepBody step="metadata" contentRef={contentRef}>
+              <MetadataStep
+                draft={draft}
+                onChange={update}
+                showErrors={showErrors.metadata === true}
+              />
             </StepBody>
           </WizardStep>
-          <WizardStep
-            {...stepProps('review')}
-            footer={{
-              ...footer('review'),
-              nextButtonText: t('Create alert rule'),
-              onNext: submit,
-              // Earlier steps stay editable from the nav after review is
-              // reached, so passing each step once is not enough to submit.
-              isNextDisabled: !isDraftValid(draft) || createRule.isPending,
-              isBackDisabled: createRule.isPending,
-              nextButtonProps: {
-                ouiaId: DataTestIDs.CreateAlertRuleWizard.CreateButton,
-                isLoading: createRule.isPending,
-              },
-            }}
-          >
-            <StepBody step="review">
+          <WizardStep {...stepProps('review')} footer={reviewFooter()}>
+            <StepBody step="review" contentRef={contentRef}>
               <ReviewWithEditLinks draft={draft} />
               {visibleSubmitError !== null && (
                 <Alert

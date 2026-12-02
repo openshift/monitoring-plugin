@@ -151,30 +151,46 @@ const openUserTarget = async () => {
 };
 
 describe('CreateAlertRulePage', () => {
-  it('opens on the first of the three MVP steps, with Next disabled', () => {
+  it('opens on the first of the three MVP steps, with Next enabled', () => {
     renderPage();
 
     expect(sectionTitle()).toBe('Alert rule definition');
-    expect(nextButton().disabled).toBe(true);
+    expect(nextButton().disabled).toBe(false);
+    expect(byOuiaId(DataTestIDs.CreateAlertRuleWizard.BackButton).disabled).toBe(true);
     expect(navItem('details').textContent).toContain('Alert rules details');
     expect(navItem('metadata').textContent).toContain('Metadata and notifications');
     expect(navItem('review').textContent).toContain('Review and create');
     expect(navItem('targets')).toBeNull();
   });
 
-  it('enables Next only once name, expression and severity are all valid', () => {
+  it('stays on the details step and shows required errors when Next is clicked too early', async () => {
     renderPage();
 
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput), {
-      target: { value: 'highmemory' },
-    });
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ExpressionInput), {
-      target: { value: 'up == 0' },
-    });
-    expect(nextButton().disabled).toBe(true);
+    fireEvent.click(nextButton());
 
-    selectSeverity('critical');
+    expect(sectionTitle()).toBe('Alert rule definition');
+    expect(screen.getByText('Alert name is required')).toBeDefined();
+    expect(screen.getByText('Expression is required')).toBeDefined();
+    expect(screen.getByText('Severity is required')).toBeDefined();
+
+    const name = byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput);
+    const expression = byTestId(DataTestIDs.CreateAlertRuleWizard.ExpressionInput);
+    const severity = byTestId(DataTestIDs.CreateAlertRuleWizard.SeveritySelect);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(expression.getAttribute('aria-invalid')).toBe('true');
+    expect(severity.getAttribute('aria-invalid')).toBe('true');
     expect(nextButton().disabled).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(name));
+  });
+
+  it('advances once the details step is valid', () => {
+    renderPage();
+    fillRequiredFields();
+
+    expect(screen.queryByText('Alert name is required')).toBeNull();
+    fireEvent.click(nextButton());
+
+    expect(sectionTitle()).toBe('Metadata and notifications');
   });
 
   it('advances to the metadata step and keeps values when going back', () => {
@@ -202,17 +218,27 @@ describe('CreateAlertRulePage', () => {
     expect(navItem('review').disabled).toBe(true);
   });
 
-  it('keeps Next disabled on the metadata step until a summary is entered', () => {
+  it('reports the missing summary on the metadata step instead of disabling Next', () => {
     renderPage();
     fillRequiredFields();
     fireEvent.click(nextButton());
 
-    expect(nextButton().disabled).toBe(true);
+    expect(nextButton().disabled).toBe(false);
+    fireEvent.click(nextButton());
+
+    expect(sectionTitle()).toBe('Metadata and notifications');
+    expect(screen.getByText('Summary is required')).toBeDefined();
+    expect(
+      byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput).getAttribute('aria-invalid'),
+    ).toBe('true');
 
     fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SummaryInput), {
       target: { value: 'Memory is high' },
     });
-    expect(nextButton().disabled).toBe(false);
+    expect(screen.queryByText('Summary is required')).toBeNull();
+
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Review and create');
   });
 
   it('adds a label chip on Enter and removes it again', () => {
@@ -302,10 +328,21 @@ describe('CreateAlertRulePage', () => {
     expect(screen.queryByText('severity=info', { selector: '.pf-v6-c-label__text' })).toBeNull();
     expect(input.value).toBe('severity=info');
     expect(screen.getByText('Set the severity with the Severity field, not a label')).toBeDefined();
-    expect(nextButton().disabled).toBe(true);
+    expect(nextButton().disabled).toBe(false);
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Metadata and notifications');
+
+    // Editing after a failed attempt hides the error until the entry is
+    // committed again, but the uncommitted text still blocks Next.
+    fireEvent.change(input, { target: { value: 'other-bad' } });
+    expect(screen.queryByText('Set the severity with the Severity field, not a label')).toBeNull();
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Metadata and notifications');
 
     fireEvent.change(input, { target: { value: '' } });
-    expect(nextButton().disabled).toBe(false);
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Review and create');
   });
 
   it('still explains a rejected label after leaving the step and coming back', () => {
@@ -358,19 +395,25 @@ describe('CreateAlertRulePage', () => {
 
     toggle();
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.RunbookUrlInput)).toBeDefined();
-    expect(nextButton().disabled).toBe(true);
+    expect(nextButton().disabled).toBe(false);
     expect(screen.getByText('Runbook URL is required')).toBeDefined();
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Metadata and notifications');
 
     toggle();
-    expect(nextButton().disabled).toBe(false);
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Review and create');
 
+    fireEvent.click(navItem('metadata'));
     toggle();
     const urlInput = byTestId(DataTestIDs.CreateAlertRuleWizard.RunbookUrlInput);
     fireEvent.change(urlInput, { target: { value: 'not-a-url' } });
-    expect(nextButton().disabled).toBe(true);
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Metadata and notifications');
 
     fireEvent.change(urlInput, { target: { value: 'https://example.com/runbook' } });
-    expect(nextButton().disabled).toBe(false);
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Review and create');
   });
 
   it('offers a free-text value for components outside the built-in list', () => {
@@ -384,15 +427,22 @@ describe('CreateAlertRulePage', () => {
     expect(valueInput).toBeDefined();
 
     fireEvent.change(valueInput, { target: { value: '-invalid' } });
-    expect(nextButton().disabled).toBe(true);
-
-    fireEvent.change(valueInput, { target: { value: 'team-x' } });
-    expect(nextButton().disabled).toBe(false);
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Alert rule definition');
 
     fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentSelect), {
       target: { value: 'etcd' },
     });
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput)).toBeNull();
+
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentSelect), {
+      target: { value: 'custom-component' },
+    });
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput), {
+      target: { value: 'team-x' },
+    });
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Metadata and notifications');
   });
 
   it('keeps the custom component editor open while the typed value matches a preset', () => {
@@ -449,7 +499,8 @@ describe('CreateAlertRulePage', () => {
     });
 
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput)).toBeNull();
-    expect(nextButton().disabled).toBe(false);
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Metadata and notifications');
   });
 
   it('marks the new PrometheusRule name input required and invalid while empty', async () => {
@@ -478,8 +529,9 @@ describe('CreateAlertRulePage', () => {
       const input = byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput);
 
       fireEvent.change(input, { target: { value: alertName } });
+      fireEvent.click(nextButton());
 
-      expect(nextButton().disabled).toBe(true);
+      expect(sectionTitle()).toBe('Alert rule definition');
       expect(input.getAttribute('aria-invalid')).toBe('true');
     },
   );
@@ -602,11 +654,13 @@ describe('CreateAlertRulePage', () => {
     const input = await screen.findByRole('textbox', { name: 'New PrometheusRule name' });
     const rule = screen.getByRole('combobox', { name: 'PrometheusRule' }) as HTMLSelectElement;
     expect(rule.value).toBe('create-new');
-    expect(nextButton().disabled).toBe(true);
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Alert rule definition');
 
     fireEvent.change(input, { target: { value: 'team-a-alert-rules' } });
     expect(rule.value).toBe('create-new');
-    expect(nextButton().disabled).toBe(false);
+    fireEvent.click(nextButton());
+    expect(sectionTitle()).toBe('Metadata and notifications');
   });
 
   it('shows a load error without choosing Create when PrometheusRules cannot be fetched', async () => {
@@ -638,6 +692,35 @@ describe('CreateAlertRulePage', () => {
       target: { value: 'etcd' },
     });
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentLabelInput)).toBeNull();
+  });
+
+  it('marks only the empty value field, not the from-label selection', () => {
+    renderPage();
+    const scopeSelect = () => byTestId(DataTestIDs.CreateAlertRuleWizard.AlertScopeSelect);
+    const componentSelect = () => byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentSelect);
+
+    fireEvent.change(scopeSelect(), { target: { value: 'from-label' } });
+    expect(scopeSelect().getAttribute('aria-invalid')).toBe('false');
+    expect(
+      byTestId(DataTestIDs.CreateAlertRuleWizard.AlertScopeLabelInput).getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(
+      screen.getByText('Alert scope label must be a valid Prometheus label name'),
+    ).toBeDefined();
+
+    fireEvent.change(componentSelect(), { target: { value: 'from-label' } });
+    expect(componentSelect().getAttribute('aria-invalid')).toBe('false');
+    expect(
+      byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentLabelInput).getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(screen.getByText('Component label must be a valid Prometheus label name')).toBeDefined();
+
+    fireEvent.change(componentSelect(), { target: { value: 'custom-component' } });
+    expect(componentSelect().getAttribute('aria-invalid')).toBe('false');
+    expect(
+      byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput).getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(screen.getByText('Component is required')).toBeDefined();
   });
 
   it('reveals the For controls with the mockup default when firing after a period', () => {

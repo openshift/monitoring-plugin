@@ -47,9 +47,10 @@ const FIRING_ERROR_ID = 'create-alert-rule-for-error';
 type DetailsStepProps = {
   draft: RuleDraft;
   onChange: DraftUpdate;
+  showErrors: boolean;
 };
 
-const FiringPeriod = ({ draft, onChange }: DetailsStepProps) => {
+const FiringPeriod = ({ draft, onChange }: Pick<DetailsStepProps, 'draft' | 'onChange'>) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const firing = draft.firing;
 
@@ -118,14 +119,18 @@ const FiringPeriod = ({ draft, onChange }: DetailsStepProps) => {
   );
 };
 
-export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
+export const DetailsStep = ({ draft, onChange, showErrors }: DetailsStepProps) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const [touched, setTouched] = useState({ alertName: false, expression: false });
 
   const alertNameError =
-    touched.alertName || draft.alertName !== '' ? validateAlertName(draft.alertName) : null;
+    showErrors || touched.alertName || draft.alertName !== ''
+      ? validateAlertName(draft.alertName)
+      : null;
   const expressionError =
-    touched.expression || draft.expression !== '' ? validateExpression(draft.expression) : null;
+    showErrors || touched.expression || draft.expression !== ''
+      ? validateExpression(draft.expression)
+      : null;
 
   return (
     <Form>
@@ -207,7 +212,7 @@ export const DetailsStep = ({ draft, onChange }: DetailsStepProps) => {
 
       <SourceField draft={draft} onChange={onChange} />
 
-      <SeveritySelect draft={draft} onChange={onChange} />
+      <SeveritySelect draft={draft} onChange={onChange} showErrors={showErrors} />
 
       <ClassificationFields draft={draft} onChange={onChange} />
       <AppendToField draft={draft} onChange={onChange} />

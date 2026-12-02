@@ -42,13 +42,16 @@ const SeverityLabel = ({ severity }: { severity: Severity }) => {
 export const SeveritySelect = ({
   draft,
   onChange,
+  showErrors,
 }: {
   draft: RuleDraft;
   onChange: DraftUpdate;
+  showErrors: boolean;
 }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const [isOpen, setIsOpen] = useState(false);
-  const severityError = draft.severity === '' ? null : validateSeverity(draft.severity);
+  const severityError =
+    showErrors || draft.severity !== '' ? validateSeverity(draft.severity) : null;
 
   return (
     <FormGroup label={t('Severity')} isRequired fieldId="create-alert-rule-severity">
@@ -68,6 +71,8 @@ export const SeveritySelect = ({
             onClick={() => setIsOpen((open) => !open)}
             isExpanded={isOpen}
             isFullWidth
+            status={severityError !== null ? 'danger' : undefined}
+            aria-invalid={severityError !== null}
             aria-describedby={severityError !== null ? SEVERITY_ERROR_ID : undefined}
           >
             {draft.severity === '' ? (

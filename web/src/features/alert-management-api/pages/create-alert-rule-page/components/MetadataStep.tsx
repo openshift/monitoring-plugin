@@ -36,14 +36,26 @@ const SUMMARY_ERROR_ID = 'create-alert-rule-summary-error';
 const LABELS_ERROR_ID = 'create-alert-rule-labels-error';
 const RUNBOOK_URL_ERROR_ID = 'create-alert-rule-runbook-url-error';
 
-const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpdate }) => {
+const LabelsField = ({
+  draft,
+  onChange,
+  showErrors,
+}: {
+  draft: RuleDraft;
+  onChange: DraftUpdate;
+  showErrors: boolean;
+}) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const { labelsText, labelInput } = draft;
   // Errors wait for an add attempt so a half-typed label is not flagged. Text
   // already in the draft on mount was rejected before the user left the step.
   const [showError, setShowError] = useState(labelInput !== '');
+  // An attempt reveals the error, but editing the input hides it until the
+  // entry is committed again.
+  const [dismissed, setDismissed] = useState(false);
   const entries = labelEntries(labelsText);
-  const labelsError = showError ? labelInputError(labelsText, labelInput) : null;
+  const labelsError =
+    showError || (showErrors && !dismissed) ? labelInputError(labelsText, labelInput) : null;
 
   const addTypedLabels = () => {
     if (labelInput.trim() === '') {
@@ -52,6 +64,7 @@ const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpd
     const added = addLabelInput(labelsText, labelInput);
     onChange('labelsText', added.labelsText);
     onChange('labelInput', added.rejected);
+    setDismissed(false);
     setShowError(true);
   };
 
@@ -65,6 +78,7 @@ const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpd
           placeholder={t('e.g. team=platform')}
           onChange={(_event, value) => {
             onChange('labelInput', value);
+            setDismissed(true);
             setShowError(false);
           }}
           onBlur={addTypedLabels}
@@ -105,13 +119,21 @@ const LabelsField = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpd
   );
 };
 
-export const MetadataStep = ({ draft, onChange }: { draft: RuleDraft; onChange: DraftUpdate }) => {
+export const MetadataStep = ({
+  draft,
+  onChange,
+  showErrors,
+}: {
+  draft: RuleDraft;
+  onChange: DraftUpdate;
+  showErrors: boolean;
+}) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const { runbookUrl } = draft.annotations;
   const [summaryTouched, setSummaryTouched] = useState(false);
 
   const summaryError =
-    summaryTouched || draft.annotations.summary !== ''
+    showErrors || summaryTouched || draft.annotations.summary !== ''
       ? validateSummary(draft.annotations.summary)
       : null;
   const runbookError = runbookUrl === null ? null : validateRunbookUrl(runbookUrl);
@@ -167,7 +189,7 @@ export const MetadataStep = ({ draft, onChange }: { draft: RuleDraft; onChange: 
       </FormGroup>
 
       <FormGroup label={t('Labels (key=value)')} fieldId="create-alert-rule-labels">
-        <LabelsField draft={draft} onChange={onChange} />
+        <LabelsField draft={draft} onChange={onChange} showErrors={showErrors} />
       </FormGroup>
 
       <FormGroup fieldId="create-alert-rule-runbook" isStack>
