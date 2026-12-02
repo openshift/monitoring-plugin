@@ -32,8 +32,12 @@ import { LogTableData, Schema } from '@/features/logging/utils/logs-types';
 import { getSeverityColor, Severity } from '@/features/logging/utils/severity';
 import { TestIds } from '@/features/logging/utils/test-ids';
 
+export type LogsRowData = {
+  expandedItems: Set<number>;
+};
+
 interface VirtualizedLogsTableProps<D> {
-  Row: ComponentType<RowProps<D>>;
+  Row: ComponentType<RowProps<D, LogsRowData>>;
   data: Array<D>;
   columns: TableColumn<D>[];
   getSortParams: (index: number) => ThProps['sort'];
@@ -163,7 +167,7 @@ const VirtualizedTableBody = ({
   scrollToIndex,
   expandedItems,
   showResources,
-}: VirtualizedTableBodyProps<LogTableData>) => {
+}: VirtualizedTableBodyProps<LogTableData, LogsRowData>) => {
   const cellMeasurementCache = useMemo(
     () =>
       new CellMeasurerCache({
@@ -330,6 +334,10 @@ export const VirtualizedLogsTable = ({
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const colSpan = columns.length + 3;
   const scrollerRef = useRef<WindowScroller>(null);
+  const rowData = useMemo<LogsRowData>(
+    () => ({ expandedItems: expandedItems ?? new Set() }),
+    [expandedItems],
+  );
   const [scrollToIndex, setScrollToIndex] = useState<number | undefined>(undefined);
 
   useEffect(() => {
@@ -417,6 +425,7 @@ export const VirtualizedLogsTable = ({
                         isScrolling={isScrolling}
                         onChildScroll={onChildScroll}
                         Row={Row}
+                        rowData={rowData}
                         scrollTop={scrollTop}
                         width={width}
                         getRowClassName={getRowClassName}

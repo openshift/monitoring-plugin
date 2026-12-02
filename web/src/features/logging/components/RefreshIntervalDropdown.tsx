@@ -6,7 +6,7 @@ import {
   MenuToggle,
   MenuToggleElement,
 } from '@patternfly/react-core';
-import { FC, Ref, useEffect, useRef, useState } from 'react';
+import { FC, Ref, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useLocalStorage } from '@/features/logging/hooks/useLocalStorage';
@@ -50,8 +50,9 @@ export const RefreshIntervalDropdown: FC<RefreshIntervalDropdownProps> = ({
   const [delay, setDelay] = useState<number>(refreshIntervalOptions[selectedIndex].delay);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const onRefreshRef = useRef(onRefresh);
-  // eslint-disable-next-line react-hooks/refs
-  onRefreshRef.current = onRefresh;
+  useLayoutEffect(() => {
+    onRefreshRef.current = onRefresh;
+  }, [onRefresh]);
 
   const clearTimer = () => {
     if (timer.current) {

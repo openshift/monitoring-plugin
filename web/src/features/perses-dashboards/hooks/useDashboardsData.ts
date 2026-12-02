@@ -1,6 +1,5 @@
-/* eslint-disable react-hooks/refs */
 import { DashboardResource } from '@perses-dev/client';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { StringParam, useQueryParam } from 'use-query-params';
 
@@ -12,6 +11,17 @@ import { QueryParams } from '@/shared/constants/query-params';
 import { useBoolean } from '@/shared/hooks/useBoolean';
 import { getDashboardUrl, usePerspective } from '@/shared/hooks/usePerspective';
 import { ALL_NAMESPACES_KEY } from '@/shared/utils/utils';
+
+const dashboardsChanged = (prev: DashboardResource[], next: DashboardResource[]) =>
+  prev.length !== next.length ||
+  next.some((dashboard, i) => {
+    const prevDashboard = prev[i];
+    return (
+      dashboard?.metadata?.name !== prevDashboard?.metadata?.name ||
+      dashboard?.spec?.display?.name !== prevDashboard?.spec?.display?.name ||
+      dashboard?.metadata?.project !== prevDashboard?.metadata?.project
+    );
+  });
 
 // This hook syncs with multiple external API's, redux, and URL state. Its a lot, but needs to all
 // be in a single location
@@ -48,8 +58,17 @@ export const useDashboardsData = () => {
     persesProjectsLoading,
   ]);
 
-  const prevDashboardsRef = useRef<DashboardResource[]>([]);
-  const prevMetadataRef = useRef<DashboardMetadata[]>([]);
+  // Keep the previous dashboards list while the fields used by the dropdown (name, display
+  // name, project) are unchanged, so the metadata below is not recreated unnecessarily
+  const [stableDashboards, setStableDashboards] = useState<DashboardResource[]>(persesDashboards);
+  let dashboardsForMetadata = stableDashboards;
+  if (
+    persesDashboards !== stableDashboards &&
+    dashboardsChanged(stableDashboards, persesDashboards)
+  ) {
+    setStableDashboards(persesDashboards);
+    dashboardsForMetadata = persesDashboards;
+  }
 
   // Homogenize data needed for dashboards dropdown between legacy and perses dashboards
   // to enable both to use the same component
@@ -58,23 +77,7 @@ export const useDashboardsData = () => {
       return [];
     }
 
-    // Check if dashboards data has actually changed to avoid recreation
-    const dashboardsChanged =
-      persesDashboards.length !== prevDashboardsRef.current.length ||
-      persesDashboards.some((dashboard, i) => {
-        const prevDashboard = prevDashboardsRef.current[i];
-        return (
-          dashboard?.metadata?.name !== prevDashboard?.metadata?.name ||
-          dashboard?.spec?.display?.name !== prevDashboard?.spec?.display?.name ||
-          dashboard?.metadata?.project !== prevDashboard?.metadata?.project
-        );
-      });
-
-    if (!dashboardsChanged && prevMetadataRef.current.length > 0) {
-      return prevMetadataRef.current;
-    }
-
-    const newMetadata = persesDashboards.map((persesDashboard) => {
+    return dashboardsForMetadata.map((persesDashboard) => {
       const name = persesDashboard?.metadata?.name;
       const displayName = persesDashboard?.spec?.display?.name || name;
 
@@ -86,11 +89,7 @@ export const useDashboardsData = () => {
         persesDashboard,
       };
     });
-
-    prevDashboardsRef.current = persesDashboards;
-    prevMetadataRef.current = newMetadata;
-    return newMetadata;
-  }, [persesDashboards, combinedInitialLoad]);
+  }, [dashboardsForMetadata, combinedInitialLoad]);
 
   // Retrieve dashboard metadata for the currently selected project
   const activeProjectDashboardsMetadata = useMemo<DashboardMetadata[]>(() => {

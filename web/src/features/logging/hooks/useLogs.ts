@@ -1,5 +1,5 @@
 import { WSFactory } from '@openshift-console/dynamic-plugin-sdk/lib/utils/k8s/ws-factory';
-import { useContext, useReducer, useRef } from 'react';
+import { useContext, useLayoutEffect, useReducer, useRef } from 'react';
 
 import { queryHasNamespaceFilter } from '@/features/logging/components/error-message-utils';
 import { LogsContext } from '@/features/logging/hooks/LogsConfigProvider';
@@ -300,8 +300,9 @@ export const useLogs = (
   }
 
   const configRef = useRef(logsContext.config);
-  // eslint-disable-next-line react-hooks/refs
-  configRef.current = logsContext.config;
+  useLayoutEffect(() => {
+    configRef.current = logsContext.config;
+  }, [logsContext.config]);
 
   const [
     {

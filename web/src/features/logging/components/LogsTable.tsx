@@ -5,12 +5,10 @@ import {
   Children,
   FC,
   MouseEvent,
-  MutableRefObject,
   PropsWithChildren,
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 import { Link } from 'react-router';
@@ -28,6 +26,7 @@ import {
 } from '@/features/logging/components/ParseResources';
 import { StatsTable } from '@/features/logging/components/StatsTable';
 import {
+  LogsRowData,
   TableData,
   VirtualizedLogsTable,
 } from '@/features/logging/components/VirtualizedLogsTable';
@@ -200,15 +199,18 @@ const ResourceLinkList: FC<{
 };
 
 type TableRowProps = {
-  expandedItemsRef: MutableRefObject<Set<number>>;
   handleRowToggle: (e: MouseEvent, rowIndex: number) => void;
   showResources: boolean;
   colSpan?: number;
 };
 
-const TableRow = ({ expandedItemsRef, handleRowToggle, showResources, colSpan }: TableRowProps) => {
-  return function TableRowComponent({ obj, activeColumnIDs }: RowProps<LogTableData>) {
-    const isExpanded = expandedItemsRef.current.has(obj.logIndex);
+const TableRow = ({ handleRowToggle, showResources, colSpan }: TableRowProps) => {
+  return function TableRowComponent({
+    obj,
+    activeColumnIDs,
+    rowData,
+  }: RowProps<LogTableData, LogsRowData>) {
+    const isExpanded = rowData?.expandedItems.has(obj.logIndex) ?? false;
 
     return obj.type === 'log' ? (
       <>
@@ -267,8 +269,6 @@ export const LogsTable: FC<PropsWithChildren<LogsTableProps>> = ({
   schema,
 }) => {
   const [expandedItems, setExpandedItems] = useState<Set<number>>(new Set());
-  const expandedItemsRef = useRef(expandedItems);
-  expandedItemsRef.current = expandedItems;
   const [prevChildrenCount, setPrevChildrenCount] = useState(0);
   const [sortBy, setSortBy] = useState<ISortBy>({
     index: 1,
@@ -330,10 +330,10 @@ export const LogsTable: FC<PropsWithChildren<LogsTableProps>> = ({
     [sortBy, onSortByDate],
   );
 
-  const prevLogsDataRef = useRef(logsData);
-  if (logsData !== prevLogsDataRef.current) {
-    const prevData = prevLogsDataRef.current;
-    prevLogsDataRef.current = logsData;
+  const [prevLogsData, setPrevLogsData] = useState(logsData);
+  if (logsData !== prevLogsData) {
+    const prevData = prevLogsData;
+    setPrevLogsData(logsData);
 
     const dataChanged =
       !prevData ||
@@ -384,7 +384,6 @@ export const LogsTable: FC<PropsWithChildren<LogsTableProps>> = ({
   const RowComponent = useMemo(
     () =>
       TableRow({
-        expandedItemsRef,
         handleRowToggle,
         showResources,
         colSpan: columns.length,
@@ -392,17 +391,20 @@ export const LogsTable: FC<PropsWithChildren<LogsTableProps>> = ({
     [handleRowToggle, showResources],
   );
 
-  const getRowClassName = useCallback((row: LogTableData) => {
-    const expanded = expandedItemsRef.current.has(row.logIndex);
-    let expandedClass = '';
-    if (expanded) {
-      expandedClass =
-        row.type === 'log'
-          ? 'lv-plugin__table__row--expanded'
-          : 'lv-plugin__table__row--expanded-details';
-    }
-    return `lv-plugin__table__row ${expandedClass}`;
-  }, []);
+  const getRowClassName = useCallback(
+    (row: LogTableData) => {
+      const expanded = expandedItems.has(row.logIndex);
+      let expandedClass = '';
+      if (expanded) {
+        expandedClass =
+          row.type === 'log'
+            ? 'lv-plugin__table__row--expanded'
+            : 'lv-plugin__table__row--expanded-details';
+      }
+      return `lv-plugin__table__row ${expandedClass}`;
+    },
+    [expandedItems],
+  );
 
   return (
     <div data-test={TestIds.LogsTable} className="lv-plugin__table">
