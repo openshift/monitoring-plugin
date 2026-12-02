@@ -5,21 +5,21 @@ import {
   getAlertRuleDetailsUrl,
   getCreateSilenceUrl,
   getSilencesPageUrl,
-  silencesPath,
+  SILENCES_PATH,
 } from '@/features/alert-management-api/utils/urls';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 
 const alert = testAlerts[0];
 
 it('builds blank silence create links', () => {
-  expect(getCreateSilenceUrl()).toBe(`${silencesPath}/~new`);
-  expect(getCreateSilenceUrl({})).toBe(`${silencesPath}/~new`);
+  expect(getCreateSilenceUrl()).toBe(`${SILENCES_PATH}/~new`);
+  expect(getCreateSilenceUrl({})).toBe(`${SILENCES_PATH}/~new`);
 });
 
 it('carries the saved silence ID on the v2 silences page', () => {
   const silenceID = 'id / ? # &';
   const url = new URL(getSilencesPageUrl(silenceID), 'https://console.example.com');
-  expect(url.pathname).toBe(silencesPath);
+  expect(url.pathname).toBe(SILENCES_PATH);
   expect(url.searchParams.get('silenceID')).toBe(silenceID);
 });
 
