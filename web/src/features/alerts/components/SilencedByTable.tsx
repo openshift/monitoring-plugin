@@ -33,7 +33,7 @@ export const SilencedByList: FC<{ silences: Silence[] }> = ({ silences }) => {
   const { perspective } = usePerspective();
   const navigate = useNavigate();
   const { namespace } = useMonitoringNamespace();
-  const [isModalOpen, , setModalOpen, setModalClosed] = useBoolean(false);
+  const { value: isModalOpen, setTrue: setModalOpen, setFalse: setModalClosed } = useBoolean();
   const [silence, setSilence] = useState<Silence | null>(null);
 
   const editSilence = (event: MouseEvent, rowIndex: number) => {

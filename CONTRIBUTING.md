@@ -250,14 +250,12 @@ export const enum AlertSource {
 
 ```typescript
 // ✅ Good: Hook definition
-export const useBoolean = (
-  initialValue: boolean,
-): [boolean, () => void, () => void, () => void] => {
+export const useBoolean = (initialValue = false) => {
   const [value, setValue] = useState(initialValue);
   const toggle = useCallback(() => setValue((v) => !v), []);
   const setTrue = useCallback(() => setValue(true), []);
   const setFalse = useCallback(() => setValue(false), []);
-  return [value, toggle, setTrue, setFalse];
+  return { value, setValue, setTrue, setFalse, toggle };
 };
 ```
 

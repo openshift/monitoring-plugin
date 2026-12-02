@@ -125,7 +125,7 @@ export const SpanControls = memo(
     const [isValid, setIsValid] = useState(true);
     const [text, setText] = useState(formatPrometheusDuration(span));
 
-    const [isOpen, setIsOpen, , setClosed] = useBoolean(false);
+    const { value: isOpen, toggle: toggleIsOpen, setFalse: setClosed } = useBoolean();
 
     useEffect(() => {
       setText(formatPrometheusDuration(span));
@@ -174,7 +174,7 @@ export const SpanControls = memo(
                 toggle={(toggleRef: Ref<MenuToggleElement>) => (
                   <MenuToggle
                     ref={toggleRef}
-                    onClick={setIsOpen}
+                    onClick={toggleIsOpen}
                     isExpanded={isOpen}
                     aria-label={t('graph timespan')}
                     data-test={DataTestIDs.MetricGraphTimespanDropdown}

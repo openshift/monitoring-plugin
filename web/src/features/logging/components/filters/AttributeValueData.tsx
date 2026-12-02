@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 
 import { Attribute, Filters, Option } from '@/features/logging/components/filters/filter-types';
-import { useBoolean } from '@/features/logging/hooks/useBoolean';
+import { useBoolean } from '@/shared/hooks/useBoolean';
 
 type UseAttributeValueDataHookResult = {
   getAttributeOptions: (filters?: Filters) => void;
