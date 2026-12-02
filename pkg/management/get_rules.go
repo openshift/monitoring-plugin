@@ -77,6 +77,12 @@ func (c *client) EnrichRules(ctx context.Context, req k8s.GetRulesRequest) ([]k8
 					match = nil
 				}
 				applyRelabeledRuleLabels(rule, match)
+				// Classify after relabeling so cache-served override labels
+				// (openshift_io_alert_rule_component/layer) are honored.
+				// Dynamic _from labels are not resolved here: they need
+				// live alert label values and are resolved on the alerts
+				// endpoint only.
+				rule.AlertComponent, rule.AlertLayer = classifyRuleLabels(rule.Labels, rule.Name)
 			case *k8s.RecordingRule:
 				if applyFilters {
 					continue

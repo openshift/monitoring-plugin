@@ -202,8 +202,16 @@ func TestGetRules_ReturnsGroups(t *testing.T) {
 					if rule["type"] == k8s.RuleTypeAlerting {
 						require.Equal(t, true, rule["alertingRuleEnabled"])
 						delete(rule, "alertingRuleEnabled")
+						// The fixture rules carry no source or namespace labels,
+						// so they classify as unmatched with a namespace layer.
+						require.Equal(t, "Others", rule["alertComponent"])
+						delete(rule, "alertComponent")
+						require.Equal(t, "namespace", rule["alertLayer"])
+						delete(rule, "alertLayer")
 					} else {
 						require.NotContains(t, rule, "alertingRuleEnabled")
+						require.NotContains(t, rule, "alertComponent")
+						require.NotContains(t, rule, "alertLayer")
 					}
 				}
 			}

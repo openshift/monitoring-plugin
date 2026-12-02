@@ -546,6 +546,8 @@ components:
       type: object
       required:
         - alertingRuleEnabled
+        - alertComponent
+        - alertLayer
         - state
         - name
         - query
@@ -574,6 +576,22 @@ components:
             rule whose alertingRuleEnabled is false.
             User workload rules are always enabled because platform alert
             relabeling does not apply to them.
+        alertComponent:
+          type: string
+          description: >-
+            Component the rule's alerts are classified into, derived from the
+            rule labels via the shared component matcher tables and the
+            openshift_io_alert_rule_component override label when present.
+            Unmatched rules are classified as "Others". Static classification
+            only: dynamic _from overrides are resolved per alert on the alerts
+            endpoint, not on rules.
+        alertLayer:
+          type: string
+          description: >-
+            Layer the rule's alerts are classified into: "cluster" or
+            "namespace". Derived from the component match when a matcher
+            applies, from the rule's source namespace otherwise, and from the
+            openshift_io_alert_rule_layer override label when present.
         state:
           type: string
         name:

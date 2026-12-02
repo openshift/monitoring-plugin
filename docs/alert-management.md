@@ -69,6 +69,12 @@ A platform drop uses the rule's effective labels, including group defaults.
 If the plugin cannot distinguish the target from another same-name platform
 rule, the drop returns `409 Conflict` without changing the relabel configuration.
 
+Every alerting rule also includes `alertComponent` and `alertLayer`, derived
+from the same classification as alerts (see
+[alert rule classification](alert-rule-classification.md)). Rules use static
+classification only; `_from` labels are resolved per alert on the alerts
+endpoint. Recording rules do not include these fields.
+
 | Operation | Single | Bulk |
 |---|---|---|
 | Create | `POST /api/v1/alerting/rules` | n/a |

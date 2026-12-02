@@ -3,6 +3,7 @@ package management
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
@@ -64,10 +65,11 @@ func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]
 		}
 
 		if bestRule != nil {
-			if src := c.deriveAlertSource(bestRule.Labels); src != "" {
+			src := c.deriveAlertSource(bestRule.Labels)
+			if src != "" {
 				alert.Labels[k8s.AlertSourceLabel] = src
 			}
-			component, layer = classifyFromRule(bestRule)
+			component, layer = classifyRuleLabels(withAlertSource(bestRule.Labels, src), bestRule.Alert)
 		} else {
 			component, layer = classifyFromAlertLabels(alert.Labels)
 		}
@@ -208,28 +210,48 @@ func (c *client) deriveAlertSource(ruleLabels map[string]string) string {
 	return k8s.AlertSourceUser
 }
 
-func classifyFromRule(rule *monitoringv1.Rule) (string, string) {
+// classifyRuleLabels derives the component and layer for an alerting rule
+// from its labels and alert name using the shared matcher tables, the
+// source-based layer fallback, and the rule-scoped static overrides. It does
+// not resolve dynamic _from labels, which need runtime alert label values.
+func classifyRuleLabels(ruleLabels map[string]string, alertName string) (string, string) {
 	lbls := model.LabelSet{}
-	for k, v := range rule.Labels {
+	for k, v := range ruleLabels {
 		lbls[model.LabelName(k)] = model.LabelValue(v)
 	}
 	if _, ok := lbls["namespace"]; !ok {
-		if ns := rule.Labels[k8s.PrometheusRuleLabelNamespace]; ns != "" {
+		if ns := ruleLabels[k8s.PrometheusRuleLabelNamespace]; ns != "" {
 			lbls["namespace"] = model.LabelValue(ns)
 		}
 	}
-	if rule.Alert != "" {
-		lbls[model.LabelName(managementlabels.AlertNameLabel)] = model.LabelValue(rule.Alert)
+	if alertName != "" {
+		lbls[model.LabelName(managementlabels.AlertNameLabel)] = model.LabelValue(alertName)
 	}
 
 	layer, component := alertcomponent.DetermineComponent(lbls)
 	if component == "" || component == "Others" {
 		component = "Others"
-		layer = deriveLayerFromSource(rule.Labels)
+		layer = deriveLayerFromSource(ruleLabels)
 	}
 
-	component, layer = applyRuleScopedDefaults(rule.Labels, component, layer)
+	component, layer = applyRuleScopedDefaults(ruleLabels, component, layer)
 	return component, layer
+}
+
+// withAlertSource copies rule labels with the alert source set. Relabeled
+// rules cache entries do not store the source label; setting it keeps layer
+// derivation consistent with the rules endpoint, which classifies served
+// rules that carry the source, and with alerts that miss the cache.
+func withAlertSource(ruleLabels map[string]string, src string) map[string]string {
+	if src == "" {
+		return ruleLabels
+	}
+	labels := maps.Clone(ruleLabels)
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	labels[k8s.AlertSourceLabel] = src
+	return labels
 }
 
 func classifyFromAlertLabels(alertLabels map[string]string) (string, string) {

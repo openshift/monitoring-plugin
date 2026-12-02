@@ -463,3 +463,77 @@ func TestGetAlerts_ReturnsEmptyList(t *testing.T) {
 		t.Errorf("expected empty list, got %d", len(alerts))
 	}
 }
+
+func TestGetAlerts_CorrelatedPlatformRuleLayerMatchesRulesEndpoint(t *testing.T) {
+	ctx := context.Background()
+	// A platform rule in a namespace covered by no matcher table and not
+	// named openshift-monitoring: the cache entry carries no alert source,
+	// so its layer must still derive as cluster, matching the rules
+	// endpoint and alerts that miss the cache.
+	alert := k8s.PrometheusAlert{
+		Labels: map[string]string{
+			"alertname": "NewOperatorDown",
+			"severity":  "warning",
+			"namespace": "openshift-new-operator",
+		},
+		State: "firing",
+	}
+
+	rule := monitoringv1.Rule{
+		Alert: "NewOperatorDown",
+		Labels: map[string]string{
+			"severity":                       "warning",
+			"namespace":                      "openshift-new-operator",
+			k8s.PrometheusRuleLabelNamespace: "openshift-new-operator",
+			k8s.PrometheusRuleLabelName:      "new-operator-rules",
+		},
+	}
+	rule.Labels[k8s.AlertRuleLabelId] = alertrule.GetAlertingRuleId(&rule)
+
+	mockK8s := &testutils.MockClient{
+		NamespaceFunc: func() k8s.NamespaceInterface {
+			return &testutils.MockNamespaceInterface{
+				IsClusterMonitoringNamespaceFunc: func(name string) bool {
+					return name == "openshift-new-operator"
+				},
+			}
+		},
+		PrometheusAlertsFunc: func() k8s.PrometheusAlertsInterface {
+			return &testutils.MockPrometheusAlertsInterface{
+				FetchAlertsFunc: func(_ context.Context, _ k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+					return []k8s.PrometheusAlert{alert}, nil, nil
+				},
+			}
+		},
+		RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+			return &testutils.MockRelabeledRulesInterface{
+				ListFunc: func(_ context.Context) []monitoringv1.Rule { return []monitoringv1.Rule{rule} },
+				GetFunc: func(_ context.Context, id string) (monitoringv1.Rule, bool) {
+					if id == rule.Labels[k8s.AlertRuleLabelId] {
+						return rule, true
+					}
+					return monitoringv1.Rule{}, false
+				},
+				ConfigFunc: func() []*relabel.Config { return []*relabel.Config{} },
+			}
+		},
+	}
+	client := management.New(ctx, mockK8s)
+
+	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(alerts) != 1 {
+		t.Fatalf("expected 1 alert, got %d", len(alerts))
+	}
+	if alerts[0].AlertComponent != "Others" {
+		t.Errorf("expected component=Others, got %q", alerts[0].AlertComponent)
+	}
+	if alerts[0].AlertLayer != "cluster" {
+		t.Errorf("expected layer=cluster, got %q", alerts[0].AlertLayer)
+	}
+	if alerts[0].Labels[k8s.AlertSourceLabel] != k8s.AlertSourcePlatform {
+		t.Errorf("expected alert source=platform, got %q", alerts[0].Labels[k8s.AlertSourceLabel])
+	}
+}

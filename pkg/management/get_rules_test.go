@@ -1384,3 +1384,128 @@ func TestEnrichRules_MatchesPrometheusDayDuration(t *testing.T) {
 		t.Errorf("expected AlertRuleLabelId=rid-day, got %q", got)
 	}
 }
+
+func TestEnrichRules_ClassifiesAlertingRules(t *testing.T) {
+	platformGroups := []k8s.PrometheusRuleGroup{
+		{
+			Name: "group-etcd",
+			Rules: []k8s.Rule{
+				&k8s.AlertingRule{
+					Name:   "EtcdHighNumberOfFailedGRPCRequests",
+					Type:   k8s.RuleTypeAlerting,
+					Query:  "up == 0",
+					Labels: map[string]string{"severity": "warning", k8s.AlertSourceLabel: k8s.AlertSourcePlatform},
+				},
+			},
+		},
+	}
+	userGroups := []k8s.PrometheusRuleGroup{
+		{
+			Name: "group-user",
+			Rules: []k8s.Rule{
+				&k8s.AlertingRule{
+					Name:   "CustomAppDown",
+					Type:   k8s.RuleTypeAlerting,
+					Query:  "up == 0",
+					Labels: map[string]string{"severity": "warning", "namespace": "openshift-operators", k8s.AlertSourceLabel: k8s.AlertSourceUser},
+				},
+			},
+		},
+	}
+
+	cachedEtcdRule := func(extra map[string]string) monitoringv1.Rule {
+		lbls := map[string]string{
+			"severity":                       "warning",
+			k8s.AlertRuleLabelId:             "rid-etcd-1",
+			k8s.PrometheusRuleLabelNamespace: "openshift-etcd",
+			k8s.PrometheusRuleLabelName:      "etcd-rules",
+		}
+		maps.Copy(lbls, extra)
+		return monitoringv1.Rule{
+			Alert:  "EtcdHighNumberOfFailedGRPCRequests",
+			Expr:   intstr.FromString("up == 0"),
+			Labels: lbls,
+		}
+	}
+	cachedUserRule := monitoringv1.Rule{
+		Alert: "CustomAppDown",
+		Expr:  intstr.FromString("up == 0"),
+		Labels: map[string]string{
+			"severity":                       "warning",
+			"namespace":                      "openshift-operators",
+			k8s.AlertRuleLabelId:             "rid-user-1",
+			k8s.PrometheusRuleLabelNamespace: "openshift-operators",
+		},
+	}
+
+	tt := []struct {
+		name          string
+		fixture       grFixture
+		wantComponent string
+		wantLayer     string
+	}{
+		{
+			name:          "platform rule classified by namespace matcher",
+			fixture:       grFixture{groups: platformGroups, relabelRules: []monitoringv1.Rule{cachedEtcdRule(nil)}},
+			wantComponent: "etcd",
+			wantLayer:     "cluster",
+		},
+		{
+			name: "static override labels win",
+			fixture: grFixture{groups: platformGroups, relabelRules: []monitoringv1.Rule{cachedEtcdRule(map[string]string{
+				k8s.AlertRuleClassificationComponentKey: "compute",
+				k8s.AlertRuleClassificationLayerKey:     "cluster",
+			})}},
+			wantComponent: "compute",
+			wantLayer:     "cluster",
+		},
+		{
+			name: "invalid component override ignored",
+			fixture: grFixture{groups: platformGroups, relabelRules: []monitoringv1.Rule{cachedEtcdRule(map[string]string{
+				k8s.AlertRuleClassificationComponentKey: "In valid!",
+			})}},
+			wantComponent: "etcd",
+			wantLayer:     "cluster",
+		},
+		{
+			name: "invalid layer override ignored",
+			fixture: grFixture{groups: platformGroups, relabelRules: []monitoringv1.Rule{cachedEtcdRule(map[string]string{
+				k8s.AlertRuleClassificationLayerKey: "Cluster",
+			})}},
+			wantComponent: "etcd",
+			wantLayer:     "cluster",
+		},
+		{
+			name: "dynamic _from labels are not resolved on rules",
+			fixture: grFixture{groups: platformGroups, relabelRules: []monitoringv1.Rule{cachedEtcdRule(map[string]string{
+				k8s.AlertRuleClassificationComponentFromKey: "custom_component",
+			})}},
+			wantComponent: "etcd",
+			wantLayer:     "cluster",
+		},
+		{
+			name:          "rule without cache match falls back to source layer",
+			fixture:       grFixture{groups: platformGroups},
+			wantComponent: "Others",
+			wantLayer:     "cluster",
+		},
+		{
+			name:          "user rule classified by workload namespace matcher",
+			fixture:       grFixture{groups: userGroups, relabelRules: []monitoringv1.Rule{cachedUserRule}},
+			wantComponent: "openshift-operators",
+			wantLayer:     "namespace",
+		},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			groups, _, err := tc.fixture.client(t).EnrichRules(context.Background(), k8s.GetRulesRequest{})
+			require.NoError(t, err)
+			require.Len(t, groups, 1)
+			require.Len(t, groups[0].Rules, 1)
+			rule := groups[0].Rules[0].(*k8s.AlertingRule)
+			require.Equal(t, tc.wantComponent, rule.AlertComponent)
+			require.Equal(t, tc.wantLayer, rule.AlertLayer)
+		})
+	}
+}
