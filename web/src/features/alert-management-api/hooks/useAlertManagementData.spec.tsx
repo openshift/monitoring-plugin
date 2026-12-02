@@ -41,8 +41,10 @@ vi.mock('@/shared/hooks/useMonitoring', () => ({
   useMonitoring: () => ({ prometheus: 'cmo' }),
 }));
 
-type RuleResponse = AlertingRule & { alertingRuleEnabled?: boolean };
-const makeRule = (overrides: Partial<RuleResponse> = {}): RuleResponse => ({
+const makeRule = (overrides: Partial<AlertingRule> = {}): AlertingRule => ({
+  alertingRuleEnabled: true,
+  alertComponent: 'others',
+  alertLayer: 'cluster',
   name: 'Example',
   state: 'firing',
   type: 'alerting',
@@ -79,7 +81,7 @@ const makeAlert = (overrides: Partial<PrometheusAlert> = {}): PrometheusAlert =>
   alertComponent: 'Compute',
   ...overrides,
 });
-const rulesResponse = (...rules: RuleResponse[]): GetRulesResponse => ({
+const rulesResponse = (...rules: AlertingRule[]): GetRulesResponse => ({
   data: {
     groups: [
       {
@@ -270,7 +272,11 @@ it('exposes alerts request errors rather than falling back to evaluation instanc
 
 it.each([true, undefined, false])('respects alertingRuleEnabled=%s everywhere', (enabled) => {
   const alert = makeAlert();
-  const rules = rulesResponse(makeRule({ alertingRuleEnabled: enabled, alerts: [alert] }));
+  const rule = makeRule({ alertingRuleEnabled: enabled ?? true, alerts: [alert] });
+  if (enabled === undefined) {
+    Reflect.deleteProperty(rule, 'alertingRuleEnabled');
+  }
+  const rules = rulesResponse(rule);
   const data = processAlertManagementData(
     rules,
     alertsResponse(alert),

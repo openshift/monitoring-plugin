@@ -8,6 +8,7 @@ import (
 
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	"github.com/prometheus/prometheus/model/relabel"
+	"github.com/stretchr/testify/require"
 
 	alertrule "github.com/openshift/monitoring-plugin/pkg/alert_rule"
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
@@ -15,6 +16,52 @@ import (
 	"github.com/openshift/monitoring-plugin/pkg/management/testutils"
 	"github.com/openshift/monitoring-plugin/pkg/managementlabels"
 )
+
+func TestGetAlerts_StampedFallbackUsesAlertSource(t *testing.T) {
+	for _, source := range []string{k8s.AlertSourcePlatform, k8s.AlertSourceUser} {
+		t.Run(source, func(t *testing.T) {
+			mock := &testutils.MockClient{
+				PrometheusAlertsFunc: func() k8s.PrometheusAlertsInterface {
+					return &testutils.MockPrometheusAlertsInterface{
+						FetchAlertsFunc: func(context.Context, k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+							return []k8s.PrometheusAlert{{Labels: map[string]string{
+								managementlabels.AlertNameLabel: "SharedAlert", k8s.AlertRuleLabelId: "shared", k8s.AlertSourceLabel: source,
+							}}}, nil, nil
+						},
+					}
+				},
+				RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+					return &testutils.MockRelabeledRulesInterface{
+						GetFunc: func(context.Context, string) (monitoringv1.Rule, bool) {
+							t.Fatal("fallback must not use an arbitrary same-ID primary")
+							return monitoringv1.Rule{}, false
+						},
+						GetForSourceFunc: func(_ context.Context, id, gotSource string) (monitoringv1.Rule, bool) {
+							require.Equal(t, "shared", id)
+							require.Equal(t, source, gotSource)
+							namespace := "tenant"
+							if source == k8s.AlertSourcePlatform {
+								namespace = k8s.ClusterMonitoringNamespace
+							}
+							return monitoringv1.Rule{Labels: map[string]string{
+								k8s.PrometheusRuleLabelNamespace:        namespace,
+								k8s.AlertRuleClassificationComponentKey: "networking",
+							}}, true
+						},
+					}
+				},
+				NamespaceFunc: func() k8s.NamespaceInterface {
+					return &testutils.MockNamespaceInterface{MonitoringNamespaces: map[string]bool{k8s.ClusterMonitoringNamespace: true}}
+				},
+			}
+			alerts, _, err := management.New(t.Context(), mock).EnrichAlerts(t.Context(), k8s.GetAlertsRequest{})
+			require.NoError(t, err)
+			require.Len(t, alerts, 1)
+			require.Equal(t, "networking", alerts[0].AlertComponent)
+			require.Equal(t, source, alerts[0].Labels[k8s.AlertSourceLabel])
+		})
+	}
+}
 
 func TestGetAlerts_ErrorPropagated(t *testing.T) {
 	ctx := context.Background()

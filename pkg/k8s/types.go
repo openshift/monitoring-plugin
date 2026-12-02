@@ -6,6 +6,7 @@ import (
 	osmv1 "github.com/openshift/api/monitoring/v1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	"github.com/prometheus/prometheus/model/relabel"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -86,7 +87,7 @@ type AlertRelabelConfigInterface interface {
 	Update(ctx context.Context, arc osmv1.AlertRelabelConfig) error
 
 	// Delete deletes an AlertRelabelConfig by namespace and name
-	Delete(ctx context.Context, namespace string, name string) error
+	Delete(ctx context.Context, namespace string, name string, opts metav1.DeleteOptions) error
 }
 
 // AlertingRuleInterface defines operations for managing AlertingRules
@@ -113,7 +114,12 @@ type AlertingRuleInterface interface {
 type CachedRule struct {
 	monitoringv1.Rule
 	OriginalLabels map[string]string
-	UserWorkload   bool
+	// SpecLabels are the rule labels as authored in the PrometheusRule,
+	// without labels inherited from the rule group. The alert rule ID is
+	// computed from these, so spec-level comparisons (such as duplicate
+	// detection) must use them rather than the merged labels.
+	SpecLabels   map[string]string
+	UserWorkload bool
 	// PrometheusRuleFiles are the rule-file names the prometheus-operator
 	// generates for the PrometheusRules this rule was collected from
 	// ("<namespace>-<name>-<uid>.yaml" each). Prometheus reports them as the
@@ -121,6 +127,7 @@ type CachedRule struct {
 	// rule content defined in several PrometheusRules computes to one entry
 	// that records every file.
 	PrometheusRuleFiles []string
+	fileCopies          []CachedRule
 }
 
 // RelabeledRulesInterface defines operations for managing relabeled rules
@@ -135,6 +142,9 @@ type RelabeledRulesInterface interface {
 
 	// Get retrieves the relabeled rule for a given id
 	Get(ctx context.Context, id string) (monitoringv1.Rule, bool)
+
+	// GetForSource retrieves a copy belonging to the alert's monitoring source.
+	GetForSource(ctx context.Context, id, source string) (monitoringv1.Rule, bool)
 
 	// Config returns the list of alert relabel configs
 	Config() []*relabel.Config

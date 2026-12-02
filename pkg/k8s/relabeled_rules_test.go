@@ -51,7 +51,7 @@ func (m *arcGetPanicInterface) Update(_ context.Context, _ osmv1.AlertRelabelCon
 	return nil
 }
 
-func (m *arcGetPanicInterface) Delete(_ context.Context, _, _ string) error {
+func (m *arcGetPanicInterface) Delete(_ context.Context, _, _ string, _ metav1.DeleteOptions) error {
 	return nil
 }
 
@@ -62,6 +62,47 @@ type stubNamespaceManager struct {
 
 func (s *stubNamespaceManager) IsClusterMonitoringNamespace(name string) bool {
 	return s.platformNamespaces[name]
+}
+
+func TestAlertFacingRulesIncludeSameIDCopies(t *testing.T) {
+	for _, userPrimary := range []bool{false, true} {
+		t.Run(map[bool]string{false: "platform-primary", true: "user-primary"}[userPrimary], func(t *testing.T) {
+			platform := CachedRule{Rule: monitoringv1.Rule{Alert: "SharedAlert", Labels: map[string]string{
+				AlertRuleLabelId: "shared", PrometheusRuleLabelNamespace: ClusterMonitoringNamespace,
+			}}}
+			user := CachedRule{UserWorkload: true, OriginalLabels: map[string]string{"namespace": "authored"},
+				Rule: monitoringv1.Rule{Alert: "SharedAlert", Labels: map[string]string{
+					AlertRuleLabelId: "shared", PrometheusRuleLabelNamespace: "tenant", "namespace": "tenant",
+				}}}
+			primary, copy := platform, user
+			if userPrimary {
+				primary, copy = user, platform
+			}
+			primary.fileCopies = []CachedRule{copy}
+			rrm := &relabeledRulesManager{relabeledRules: map[string]CachedRule{"shared": primary}}
+			list := rrm.List(t.Context())
+			require.Len(t, list, 2)
+			for _, source := range []string{AlertSourcePlatform, AlertSourceUser} {
+				got, found := rrm.GetForSource(t.Context(), "shared", source)
+				require.True(t, found)
+				require.Equal(t, source, got.Labels[AlertSourceLabel])
+				if source == AlertSourceUser {
+					require.Equal(t, "authored", got.Labels["namespace"])
+				}
+				got.Labels["mutated"] = "yes"
+			}
+			require.NotContains(t, primary.Labels, "mutated")
+			require.NotContains(t, copy.Labels, "mutated")
+
+			copy.Labels[AlertRuleDroppedLabel] = AlertRuleDroppedValue
+			require.Len(t, rrm.List(t.Context()), 1, "a dropped copy must not hide its retained primary")
+			copy.Labels[AlertRuleDroppedLabel] = ""
+			primary.Labels[AlertRuleDroppedLabel] = AlertRuleDroppedValue
+			require.Len(t, rrm.List(t.Context()), 1, "a dropped primary must not hide its retained copy")
+			_, found := rrm.GetForSource(t.Context(), "missing", AlertSourcePlatform)
+			require.False(t, found)
+		})
+	}
 }
 
 // TestDetermineManagedBy_NeverCallsGet verifies that determineManagedBy
@@ -324,9 +365,7 @@ func TestCollectAlerts_DroppedPlatformRuleRetainedWithID(t *testing.T) {
 }
 
 // TestCollectAlerts_DuplicateRulesAcrossCRsRecordAllFiles covers the same
-// rule content defined in several PrometheusRule CRs: the shared computed ID
-// keeps one cache entry that must record every CR's rule file, so the rules
-// API can resolve each live copy Prometheus serves.
+// rule content defined in several CRs with distinct effective labels.
 func TestCollectAlerts_DuplicateRulesAcrossCRsRecordAllFiles(t *testing.T) {
 	rrm, id := platformRuleCacheFixture(t)
 	store := rrm.prometheusRulesInformer.GetStore()
@@ -336,15 +375,170 @@ func TestCollectAlerts_DuplicateRulesAcrossCRsRecordAllFiles(t *testing.T) {
 	prB := prA.DeepCopy()
 	prB.Name = "platform-rules-b"
 	prB.UID = "uid-b"
+	prB.Spec.Groups[0].Labels = map[string]string{"cluster": "b"}
 	require.NoError(t, store.Add(prB))
 
 	alerts, allRuleIDs := rrm.collectAlerts(context.Background(), nil)
 	require.Len(t, alerts, 1)
 	require.Len(t, allRuleIDs, 1)
-	entry, ok := alerts[id]
-	require.True(t, ok, "expected the shared rule to be cached under its computed ID")
-	require.ElementsMatch(t, []string{
-		"openshift-monitoring-platform-rules-uid-a.yaml",
-		"openshift-monitoring-platform-rules-b-uid-b.yaml",
-	}, entry.PrometheusRuleFiles)
+	require.Contains(t, alerts, id)
+	rrm.relabeledRules = alerts
+	snapshot, _ := rrm.Snapshot(context.Background())
+	require.Len(t, snapshot, 2)
+	byFile := make(map[string]string)
+	for _, entry := range snapshot {
+		require.Len(t, entry.PrometheusRuleFiles, 1)
+		byFile[entry.PrometheusRuleFiles[0]] = entry.OriginalLabels["cluster"]
+	}
+	require.Equal(t, map[string]string{
+		"openshift-monitoring-platform-rules-uid-a.yaml":   "",
+		"openshift-monitoring-platform-rules-b-uid-b.yaml": "b",
+	}, byFile)
+
+	user := prA.DeepCopy()
+	user.Namespace = "user-project"
+	user.UID = "uid-user"
+	require.NoError(t, store.Add(user))
+	rrm.relabeledRules, _ = rrm.collectAlerts(t.Context(), nil)
+	snapshot, _ = rrm.Snapshot(t.Context())
+	require.Len(t, snapshot, 3)
+	for _, entry := range snapshot {
+		require.NotContains(t, entry.Labels, AlertRuleLabelId)
+	}
+}
+
+func TestCollectAlerts_DroppedRuleKeepsNonDropRelabeling(t *testing.T) {
+	rrm, id := platformRuleCacheFixture(t)
+
+	replace := relabel.DefaultRelabelConfig
+	replace.SourceLabels = model.LabelNames{"severity"}
+	replace.TargetLabel = "severity"
+	replace.Replacement = "critical"
+	replace.NameValidationScheme = model.UTF8Validation
+
+	drop := relabel.DefaultRelabelConfig
+	drop.Action = relabel.Drop
+	drop.SourceLabels = model.LabelNames{"severity"}
+	drop.Regex = relabel.MustNewRegexp("critical")
+	drop.NameValidationScheme = model.UTF8Validation
+
+	alerts, _ := rrm.collectAlerts(context.Background(), []*relabel.Config{&replace, &drop})
+	cached, ok := alerts[id]
+	require.True(t, ok, "expected the dropped rule to be retained in the cache")
+	require.True(t, IsDroppedRule(cached.Labels))
+	require.Equal(t, "critical", cached.Labels["severity"], "dropped rules must keep non-Drop relabeling")
+}
+
+func TestRelabelWithoutDrop(t *testing.T) {
+	replace := relabel.DefaultRelabelConfig
+	replace.NameValidationScheme = model.UTF8Validation
+	replace.SourceLabels = model.LabelNames{"severity"}
+	replace.TargetLabel = "severity"
+	replace.Replacement = "critical"
+
+	drop := relabel.DefaultRelabelConfig
+	drop.NameValidationScheme = model.UTF8Validation
+	drop.Action = relabel.Drop
+	drop.SourceLabels = model.LabelNames{"severity"}
+	drop.Regex = relabel.MustNewRegexp("critical")
+
+	keep := relabel.DefaultRelabelConfig
+	keep.NameValidationScheme = model.UTF8Validation
+	keep.Action = relabel.Keep
+	keep.SourceLabels = model.LabelNames{"severity"}
+	keep.Regex = relabel.MustNewRegexp("none")
+
+	t.Run("applies non-drop configs to the dropped rule", func(t *testing.T) {
+		got := relabelWithoutDrop(
+			map[string]string{"severity": "warning"},
+			[]*relabel.Config{&replace, &drop},
+		)
+		require.Equal(t, map[string]string{"severity": "critical"}, got)
+	})
+
+	t.Run("applies configs preceding a non-matching Keep", func(t *testing.T) {
+		got := relabelWithoutDrop(
+			map[string]string{"severity": "warning"},
+			[]*relabel.Config{&replace, &keep},
+		)
+		require.Equal(t, map[string]string{"severity": "critical"}, got)
+	})
+
+	t.Run("returns the input labels when only halting configs remain", func(t *testing.T) {
+		got := relabelWithoutDrop(
+			map[string]string{"severity": "warning"},
+			[]*relabel.Config{&keep},
+		)
+		require.Equal(t, map[string]string{"severity": "warning"}, got)
+	})
+}
+
+func TestCollectAlerts_UserRuleGroupNamespaceIsNotCached(t *testing.T) {
+	newManager := func(t *testing.T, promRule *monitoringv1.PrometheusRule) *relabeledRulesManager {
+		t.Helper()
+		panicListWatch := &cache.ListWatch{
+			ListWithContextFunc: func(_ context.Context, _ metav1.ListOptions) (runtime.Object, error) {
+				panic("list must not be called; the store is seeded directly")
+			},
+			WatchFuncWithContext: func(_ context.Context, _ metav1.ListOptions) (watch.Interface, error) {
+				panic("watch must not be called; the store is seeded directly")
+			},
+		}
+		prometheusRulesInformer := cache.NewSharedIndexInformer(
+			panicListWatch, &monitoringv1.PrometheusRule{}, resyncPeriod, cache.Indexers{},
+		)
+		if err := prometheusRulesInformer.GetStore().Add(promRule); err != nil {
+			t.Fatalf("failed to seed informer store: %v", err)
+		}
+		return &relabeledRulesManager{
+			namespaceManager: &stubNamespaceManager{
+				platformNamespaces: map[string]bool{"openshift-monitoring": true},
+			},
+			alertRelabelConfigs:     &arcGetPanicInterface{},
+			prometheusRulesInformer: prometheusRulesInformer,
+		}
+	}
+
+	newRule := func(namespace, name string) *monitoringv1.PrometheusRule {
+		return &monitoringv1.PrometheusRule{
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+			Spec: monitoringv1.PrometheusRuleSpec{
+				Groups: []monitoringv1.RuleGroup{{
+					Name:   "group-a",
+					Labels: map[string]string{"namespace": "target"},
+					Rules: []monitoringv1.Rule{{
+						Alert: "NamespacedAlert",
+						Expr:  intstr.FromString("up == 0"),
+					}},
+				}},
+			},
+		}
+	}
+
+	t.Run("user workload rule records the authored namespace separately", func(t *testing.T) {
+		promRule := newRule("user-ns", "user-rules")
+		rrm := newManager(t, promRule)
+
+		alerts, _ := rrm.collectAlerts(context.Background(), nil)
+		id := alertrule.GetAlertingRuleId(&promRule.Spec.Groups[0].Rules[0])
+		entry, ok := alerts[id]
+		require.True(t, ok, "expected the user rule to be cached")
+		require.Equal(t, "target", entry.OriginalLabels["namespace"])
+		require.NotContains(t, entry.Labels, "namespace")
+		require.Equal(t, "user-ns", entry.Labels[PrometheusRuleLabelNamespace])
+		require.True(t, entry.UserWorkload)
+	})
+
+	t.Run("platform rule keeps the group namespace", func(t *testing.T) {
+		promRule := newRule("openshift-monitoring", "platform-rules")
+		rrm := newManager(t, promRule)
+
+		alerts, _ := rrm.collectAlerts(context.Background(), nil)
+		id := alertrule.GetAlertingRuleId(&promRule.Spec.Groups[0].Rules[0])
+		entry, ok := alerts[id]
+		require.True(t, ok, "expected the platform rule to be cached")
+		require.Equal(t, "target", entry.OriginalLabels["namespace"])
+		require.Equal(t, "target", entry.Labels["namespace"])
+		require.False(t, entry.UserWorkload)
+	})
 }

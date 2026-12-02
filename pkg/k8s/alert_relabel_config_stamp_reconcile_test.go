@@ -127,11 +127,13 @@ func TestReconcileARCStamps_KeepsStaleStampWhenPeerCannotBeDistinguished(t *test
 	}
 
 	for name, tc := range map[string]struct {
-		peerGroup string
-		cached    *CachedRule
-		wantPatch bool
+		peerGroup   string
+		cached      *CachedRule
+		wantPatch   bool
+		wantRestore bool
 	}{
-		"peer equalized in its PrometheusRule": {peerGroup: "network"},
+		"peer equalized in its PrometheusRule":                                             {peerGroup: "network"},
+		"peer now matches the stored stamp and cannot be verified against its replacement": {peerGroup: "storage", wantRestore: true},
 		"peer equalized only in its cached post-relabel labels": {peerGroup: "infra", cached: &CachedRule{Rule: monitoringv1.Rule{Labels: map[string]string{
 			managementlabels.AlertNameLabel: peer.Alert,
 			"team":                          "network",
@@ -170,6 +172,13 @@ func TestReconcileARCStamps_KeepsStaleStampWhenPeerCannotBeDistinguished(t *test
 				require.Contains(t, configs[0].Regex, "network")
 				return
 			}
+			if tc.wantRestore {
+				require.Equal(t, 1, mock.updates)
+				require.Equal(t, []osmv1.RelabelConfig{oldStamp}, configs)
+				require.Contains(t, mock.arcs["openshift-monitoring/arc-shared"].Annotations[managementlabels.ARCAnnotationDropRemovedReasonKey], "cannot be safely rebuilt")
+				require.NotContains(t, arc.Annotations, managementlabels.ARCAnnotationDropRemovedReasonKey)
+				return
+			}
 			require.Zero(t, mock.updates)
 			require.Contains(t, configs[0].Regex, "storage")
 		})
@@ -186,18 +195,31 @@ func TestReconcileARCStamps_SkipsUnmanagedCases(t *testing.T) {
 	oldStamp := BuildRuleStamp(rule.Alert,
 		StampEligibleLabels(EffectiveRuleLabels(map[string]string{"team": "storage"}, rule.Labels)), id)
 	targetPR := stampPR("openshift-monitoring", "platform-rules", map[string]string{"team": "network"}, rule)
+	gitOpsArc := stampTestARC("openshift-monitoring", "arc-gitops", id, oldStamp)
+	gitOpsArc.Annotations["argocd.argoproj.io/tracking-id"] = "some-id"
+	movedTarget := stampTestARC("openshift-monitoring", "arc-moved-target", id, oldStamp)
+	movedTarget.Spec.Configs = append([]osmv1.RelabelConfig{
+		{Action: "Replace", TargetLabel: "team", Regex: "^$", Replacement: "infra"},
+	}, movedTarget.Spec.Configs...)
 
 	for name, tc := range map[string]struct {
 		arc *osmv1.AlertRelabelConfig
 		prs []*monitoringv1.PrometheusRule
 	}{
 		"gitops-managed ARC": {
-			arc: newARC("openshift-monitoring", "arc-gitops", id,
-				map[string]string{"argocd.argoproj.io/tracking-id": "some-id"}, nil),
+			arc: gitOpsArc,
+			prs: []*monitoringv1.PrometheusRule{targetPR},
+		},
+		"non-platform ARC": {
+			arc: stampTestARC("user-workload", "arc-user", id, oldStamp),
+			prs: []*monitoringv1.PrometheusRule{targetPR},
+		},
+		"earlier config in the ARC changes the target before its stamp": {
+			arc: movedTarget,
 			prs: []*monitoringv1.PrometheusRule{targetPR},
 		},
 		"rule no longer exists": {
-			arc: stampTestARC("openshift-monitoring", "arc-orphan", "rule-gone", oldStamp),
+			arc: stampTestARC("openshift-monitoring", "arc-orphan", "rule-gone", BuildRuleStamp(rule.Alert, nil, "rule-gone")),
 			prs: []*monitoringv1.PrometheusRule{targetPR},
 		},
 		"rule ID shared by several PrometheusRules": {

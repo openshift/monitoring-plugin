@@ -7,6 +7,7 @@ import (
 
 	osmv1 "github.com/openshift/api/monitoring/v1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
@@ -178,7 +179,7 @@ func (c *client) deleteAssociatedARC(ctx context.Context, namespace, prName, ale
 	if gitOpsManaged, _ := k8s.IsExternallyManagedObject(arc); gitOpsManaged {
 		return nil
 	}
-	return c.k8sClient.AlertRelabelConfigs().Delete(ctx, namespace, arcName)
+	return c.k8sClient.AlertRelabelConfigs().Delete(ctx, namespace, arcName, metav1.DeleteOptions{})
 }
 
 // removeAlertFromAlertingRuleGroups removes all instances of an alert by alert name across groups.
