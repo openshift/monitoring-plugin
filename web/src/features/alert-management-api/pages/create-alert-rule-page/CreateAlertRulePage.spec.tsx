@@ -183,6 +183,28 @@ describe('CreateAlertRulePage', () => {
     await waitFor(() => expect(document.activeElement).toBe(name));
   });
 
+  it('marks only the missing required fields invalid after clicking Next on a partially filled details step', () => {
+    renderPage();
+
+    const name = byTestId(DataTestIDs.CreateAlertRuleWizard.AlertNameInput);
+    const expression = byTestId(DataTestIDs.CreateAlertRuleWizard.ExpressionInput);
+    const severity = byTestId(DataTestIDs.CreateAlertRuleWizard.SeveritySelect);
+    fireEvent.change(name, { target: { value: 'HighMemory' } });
+
+    expect(expression.getAttribute('aria-invalid')).not.toBe('true');
+    expect(severity.getAttribute('aria-invalid')).not.toBe('true');
+
+    fireEvent.click(nextButton());
+
+    expect(sectionTitle()).toBe('Alert rule definition');
+    expect(name.getAttribute('aria-invalid')).not.toBe('true');
+    expect(expression.getAttribute('aria-invalid')).toBe('true');
+    expect(severity.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.queryByText('Alert name is required')).toBeNull();
+    expect(screen.getByText('Expression is required')).toBeDefined();
+    expect(screen.getByText('Severity is required')).toBeDefined();
+  });
+
   it('advances once the details step is valid', () => {
     renderPage();
     fillRequiredFields();
