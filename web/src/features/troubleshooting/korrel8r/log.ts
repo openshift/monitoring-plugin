@@ -7,6 +7,7 @@ import {
   URIRef,
 } from '@/features/troubleshooting/korrel8r/types';
 import { Duration, parseRange, Period, Unit } from '@/features/troubleshooting/utils/time';
+import { QueryParams } from '@/shared/constants/query-params';
 
 enum LogClass {
   application = 'application',
@@ -31,9 +32,10 @@ export class LogDomain extends Domain {
   }
 
   linkToQuery(link: URIRef): Query {
-    const logQL = link.searchParams.get('q');
+    const logQL = link.searchParams.get(QueryParams.Q);
     const logClassStr =
-      link.searchParams.get('tenant') || logQL?.match(/{[^}]*log_type(?:=~?)"([^"]+)"/)?.at(1);
+      link.searchParams.get(QueryParams.Tenant) ||
+      logQL?.match(/{[^}]*log_type(?:=~?)"([^"]+)"/)?.at(1);
     const logClass = LogClass[logClassStr as keyof typeof LogClass];
     if (!logClass) throw this.badLink(link);
     return this.class(logClass).query(logQL);
@@ -45,22 +47,22 @@ export class LogDomain extends Domain {
     const period = constraint?.period;
     const timeParams = period
       ? Duration.isDuration(period)
-        ? { start: `now-${period.toString()}`, end: 'now' }
+        ? { [QueryParams.Start]: `now-${period.toString()}`, [QueryParams.End]: 'now' }
         : {
-            start: String(period.startEnd()[0].getTime()),
-            end: String(period.startEnd()[1].getTime()),
+            [QueryParams.Start]: String(period.startEnd()[0].getTime()),
+            [QueryParams.End]: String(period.startEnd()[1].getTime()),
           }
-      : { start: undefined, end: undefined };
+      : { [QueryParams.Start]: undefined, [QueryParams.End]: undefined };
     return new URIRef('monitoring/logs', {
       // Try to translate as a direct pod selector, otherwise use as logQL query
-      q: addJSONFilter(directToLogQL(query.selector) || query.selector),
-      tenant: logClass,
+      [QueryParams.Q]: addJSONFilter(directToLogQL(query.selector) || query.selector),
+      [QueryParams.Tenant]: logClass,
       ...timeParams,
     });
   }
 
   linkToPeriod(link: URIRef): Period | undefined {
-    let startParam = link.searchParams.get('start');
+    let startParam = link.searchParams.get(QueryParams.Start);
     if (!startParam) return new Duration(1, Unit.HOUR); // Default
     if (startParam.startsWith('now-')) {
       startParam = startParam.slice(4);
@@ -68,7 +70,7 @@ export class LogDomain extends Domain {
     const duration = Duration.parse(startParam);
     if (duration) return duration;
 
-    return parseRange(startParam, link.searchParams.get('end') || undefined);
+    return parseRange(startParam, link.searchParams.get(QueryParams.End) || undefined);
   }
 }
 

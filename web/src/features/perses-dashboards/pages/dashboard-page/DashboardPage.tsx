@@ -9,6 +9,7 @@ import { useDashboardsData } from '@/features/perses-dashboards/hooks/useDashboa
 import { OCPDashboardApp } from '@/features/perses-dashboards/pages/dashboard-page/DashboardApp';
 import { DashboardFrame } from '@/features/perses-dashboards/pages/dashboard-page/DashboardFrame';
 import { LoadingInline } from '@/shared/console/console-shared/src/components/loading/LoadingInline';
+import { QueryParams } from '@/shared/constants/query-params';
 import { MonitoringProvider } from '@/shared/contexts/MonitoringContext';
 import '@/features/perses-dashboards/pages/dashboard-page/dashboard-page.css';
 
@@ -36,8 +37,8 @@ const DashboardPage_: FC = () => {
   } = useDashboardsData();
 
   // Get dashboard and project from URL parameters
-  const urlDashboard = searchParams.get('dashboard');
-  const urlProject = searchParams.get('project');
+  const urlDashboard = searchParams.get(QueryParams.Dashboard);
+  const urlProject = searchParams.get(QueryParams.Project);
 
   // Set active project if provided in URL
   if (urlProject && urlProject !== activeProject) {

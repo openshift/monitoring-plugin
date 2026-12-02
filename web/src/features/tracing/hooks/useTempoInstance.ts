@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { StringParam, useQueryParams } from 'use-query-params';
 
+import { QueryParams } from '@/shared/constants/query-params';
+
 /** a selected Tempo instance, including the tenant for multi-tenant instances */
 export interface TempoInstance {
   namespace: string;
@@ -9,9 +11,9 @@ export interface TempoInstance {
 }
 
 const tempoQueryParams = {
-  namespace: StringParam,
-  name: StringParam,
-  tenant: StringParam,
+  [QueryParams.Namespace]: StringParam,
+  [QueryParams.Name]: StringParam,
+  [QueryParams.Tenant]: StringParam,
 };
 
 export function useTempoInstance(): [
@@ -24,11 +26,11 @@ export function useTempoInstance(): [
 
   // either return a fully populated TempoInstance if all required params are set, or undefined
   const tempo = useMemo(() => {
-    return queryParams.namespace && queryParams.name
+    return queryParams[QueryParams.Namespace] && queryParams[QueryParams.Name]
       ? {
-          namespace: queryParams.namespace,
-          name: queryParams.name,
-          tenant: queryParams.tenant ?? undefined, // convert null to undefined,
+          namespace: queryParams[QueryParams.Namespace],
+          name: queryParams[QueryParams.Name],
+          tenant: queryParams[QueryParams.Tenant] ?? undefined, // convert null to undefined,
         }
       : undefined;
   }, [queryParams]);
@@ -38,9 +40,9 @@ export function useTempoInstance(): [
       setQueryParams(tempo);
     } else {
       setQueryParams({
-        namespace: undefined,
-        name: undefined,
-        tenant: undefined,
+        [QueryParams.Namespace]: undefined,
+        [QueryParams.Name]: undefined,
+        [QueryParams.Tenant]: undefined,
       });
     }
   };

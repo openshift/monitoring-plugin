@@ -19,6 +19,7 @@ import {
 } from '@/features/logging/utils/logs-types';
 import { intervalFromTimeRange } from '@/features/logging/utils/time-range';
 import { getSchema } from '@/features/logging/utils/value-utils';
+import { QueryParams } from '@/shared/constants/query-params';
 
 interface UseURLStateHook {
   defaultTenant?: string;
@@ -37,15 +38,6 @@ interface UseURLStateHook {
   attributesDependencies?: DependencyList;
 }
 
-const QUERY_PARAM_KEY = 'q';
-const TIME_RANGE_START = 'start';
-const TIME_RANGE_END = 'end';
-const DIRECTION = 'direction';
-const TENANT_PARAM_KEY = 'tenant';
-const SCHEMA_PARAM_KEY = 'schema';
-const SHOW_RESOURCES_PARAM_KEY = 'showResources';
-const SHOW_STATS_PARAM_KEY = 'showStats';
-const TIMEZONE_PARAM_KEY = 'tz';
 const STORED_TIMEZONE_KEY = 'logging-view-plugin/timezone';
 
 export const DEFAULT_TENANT = 'application';
@@ -78,21 +70,21 @@ export const useURLState = ({
   const location = useLocation();
   const { config, configLoaded } = useLogsConfig();
 
-  const initialTenant = queryParams.get(TENANT_PARAM_KEY) ?? defaultTenant;
-  const initialSchema: Schema = getSchema(queryParams.get(SCHEMA_PARAM_KEY) ?? config?.schema);
+  const initialTenant = queryParams.get(QueryParams.Tenant) ?? defaultTenant;
+  const initialSchema: Schema = getSchema(queryParams.get(QueryParams.Schema) ?? config?.schema);
 
   const initialQuery =
-    queryParams.get(QUERY_PARAM_KEY) ??
+    queryParams.get(QueryParams.Q) ??
     getDefaultQuery?.({ tenant: initialTenant, schema: initialSchema }) ??
     defaultQueryFromTenant({ tenant: initialTenant, schema: initialSchema });
 
-  const initialTimeRangeStart = queryParams.get(TIME_RANGE_START);
-  const initialTimeRangeEnd = queryParams.get(TIME_RANGE_END);
-  const initialDirection = queryParams.get(DIRECTION);
+  const initialTimeRangeStart = queryParams.get(QueryParams.Start);
+  const initialTimeRangeEnd = queryParams.get(QueryParams.End);
+  const initialDirection = queryParams.get(QueryParams.Direction);
   const initialResorcesShown =
-    (queryParams.get(SHOW_RESOURCES_PARAM_KEY) ?? DEFAULT_SHOW_RESOURCES) === '1';
+    (queryParams.get(QueryParams.ShowResources) ?? DEFAULT_SHOW_RESOURCES) === '1';
 
-  const intitalStatsShown = (queryParams.get(SHOW_STATS_PARAM_KEY) ?? DEFAULT_SHOW_STATS) === '1';
+  const intitalStatsShown = (queryParams.get(QueryParams.ShowStats) ?? DEFAULT_SHOW_STATS) === '1';
 
   // Timezone: URL param takes precedence over localStorage,
   // which takes precedence over browser default
@@ -105,7 +97,7 @@ export const useURLState = ({
     }
   };
   const initialTimezone =
-    queryParams.get(TIMEZONE_PARAM_KEY) ?? getStoredTimezone() ?? getBrowserTimezone();
+    queryParams.get(QueryParams.Timezone) ?? getStoredTimezone() ?? getBrowserTimezone();
 
   const [query, setQuery] = useState(initialQuery);
   const [tenant, setTenant] = useState(initialTenant);
@@ -134,7 +126,7 @@ export const useURLState = ({
   const setQueryInURL = (newQuery: string, replace?: boolean) => {
     const trimmedQuery = newQuery.trim();
     const newQueryParams = new URLSearchParams(queryParams);
-    newQueryParams.set(QUERY_PARAM_KEY, trimmedQuery);
+    newQueryParams.set(QueryParams.Q, trimmedQuery);
     navigate(
       `${location.pathname}?${newQueryParams.toString()}`,
       replace ? { replace: true } : undefined,
@@ -143,15 +135,15 @@ export const useURLState = ({
 
   const setTenantInURL = (selectedTenant: string) => {
     const newQueryParams = new URLSearchParams(queryParams);
-    newQueryParams.set(QUERY_PARAM_KEY, ''); // reset query when changing tenant
-    newQueryParams.set(TENANT_PARAM_KEY, selectedTenant);
+    newQueryParams.set(QueryParams.Q, ''); // reset query when changing tenant
+    newQueryParams.set(QueryParams.Tenant, selectedTenant);
     navigate(`${location.pathname}?${newQueryParams.toString()}`);
   };
 
   const setSchemaInURL = (selectedSchema: Schema) => {
     const newQueryParams = new URLSearchParams(queryParams);
     if (selectedSchema) {
-      newQueryParams.set(SCHEMA_PARAM_KEY, selectedSchema as string);
+      newQueryParams.set(QueryParams.Schema, selectedSchema as string);
 
       // re create query based on current filters and new schema
       const newQuery = queryFromFilters({
@@ -161,47 +153,47 @@ export const useURLState = ({
         tenant,
         schema: selectedSchema,
       });
-      newQueryParams.set(QUERY_PARAM_KEY, newQuery);
+      newQueryParams.set(QueryParams.Q, newQuery);
 
       navigate(`${location.pathname}?${newQueryParams.toString()}`);
     } else {
-      newQueryParams.delete(SCHEMA_PARAM_KEY);
+      newQueryParams.delete(QueryParams.Schema);
       navigate(`${location.pathname}?${newQueryParams.toString()}`);
     }
   };
 
   const setShowResourcesInURL = (showResources: boolean) => {
     const newQueryParams = new URLSearchParams(queryParams);
-    newQueryParams.set(SHOW_RESOURCES_PARAM_KEY, showResources ? '1' : '0');
+    newQueryParams.set(QueryParams.ShowResources, showResources ? '1' : '0');
     navigate(`${location.pathname}?${newQueryParams.toString()}`);
   };
 
   const setShowStatsInURL = (showStats: boolean) => {
     const newQueryParams = new URLSearchParams(queryParams);
-    newQueryParams.set(SHOW_STATS_PARAM_KEY, showStats ? '1' : '0');
+    newQueryParams.set(QueryParams.ShowStats, showStats ? '1' : '0');
     navigate(`${location.pathname}?${newQueryParams.toString()}`);
   };
 
   const setTimeRangeInURL = (selectedTimeRange: TimeRange) => {
     const newQueryParams = new URLSearchParams(queryParams);
-    newQueryParams.set(TIME_RANGE_START, String(selectedTimeRange.start));
-    newQueryParams.set(TIME_RANGE_END, String(selectedTimeRange.end));
+    newQueryParams.set(QueryParams.Start, String(selectedTimeRange.start));
+    newQueryParams.set(QueryParams.End, String(selectedTimeRange.end));
     navigate(`${location.pathname}?${newQueryParams.toString()}`);
   };
 
   const setDirectionInURL = (selectedDirection?: 'forward' | 'backward') => {
     const newQueryParams = new URLSearchParams(queryParams);
     if (selectedDirection) {
-      newQueryParams.set(DIRECTION, selectedDirection);
+      newQueryParams.set(QueryParams.Direction, selectedDirection);
     } else {
-      newQueryParams.delete(DIRECTION);
+      newQueryParams.delete(QueryParams.Direction);
     }
     navigate(`${location.pathname}?${newQueryParams.toString()}`);
   };
 
   const setTimezoneInURL = (selectedTimezone: string) => {
     const newQueryParams = new URLSearchParams(queryParams);
-    newQueryParams.set(TIMEZONE_PARAM_KEY, selectedTimezone);
+    newQueryParams.set(QueryParams.Timezone, selectedTimezone);
     navigate(`${location.pathname}?${newQueryParams.toString()}`);
     // Also persist to localStorage
     try {
@@ -213,7 +205,7 @@ export const useURLState = ({
 
   useEffect(() => {
     if (config?.schema != SchemaConfig.select) {
-      const queryFromParams = queryParams.get(QUERY_PARAM_KEY);
+      const queryFromParams = queryParams.get(QueryParams.Q);
 
       const queryInNewSchema =
         getDefaultQuery?.({ tenant: initialTenant, schema: initialSchema }) ??
@@ -240,16 +232,16 @@ export const useURLState = ({
   }, [initialSchema, schema, configLoaded]);
 
   useEffect(() => {
-    const schemaValue = getSchema(queryParams.get(SCHEMA_PARAM_KEY) ?? config?.schema);
-    const queryValue = queryParams.get(QUERY_PARAM_KEY) ?? initialQuery;
-    const tenantValue = queryParams.get(TENANT_PARAM_KEY) ?? DEFAULT_TENANT;
-    const showResourcesValue = queryParams.get(SHOW_RESOURCES_PARAM_KEY) ?? DEFAULT_SHOW_RESOURCES;
-    const showStatsValue = queryParams.get(SHOW_STATS_PARAM_KEY) ?? DEFAULT_SHOW_STATS;
-    const timeRangeStartValue = queryParams.get(TIME_RANGE_START);
-    const timeRangeEndValue = queryParams.get(TIME_RANGE_END);
-    const directionValue = queryParams.get(DIRECTION);
+    const schemaValue = getSchema(queryParams.get(QueryParams.Schema) ?? config?.schema);
+    const queryValue = queryParams.get(QueryParams.Q) ?? initialQuery;
+    const tenantValue = queryParams.get(QueryParams.Tenant) ?? DEFAULT_TENANT;
+    const showResourcesValue = queryParams.get(QueryParams.ShowResources) ?? DEFAULT_SHOW_RESOURCES;
+    const showStatsValue = queryParams.get(QueryParams.ShowStats) ?? DEFAULT_SHOW_STATS;
+    const timeRangeStartValue = queryParams.get(QueryParams.Start);
+    const timeRangeEndValue = queryParams.get(QueryParams.End);
+    const directionValue = queryParams.get(QueryParams.Direction);
     const timezoneValue =
-      queryParams.get(TIMEZONE_PARAM_KEY) ?? getStoredTimezone() ?? getBrowserTimezone();
+      queryParams.get(QueryParams.Timezone) ?? getStoredTimezone() ?? getBrowserTimezone();
 
     setQuery(queryValue.trim());
     setTenant(tenantValue);
