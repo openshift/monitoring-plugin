@@ -48,9 +48,10 @@ The plugin intentionally reads from only the in-cluster Alertmanager endpoints. 
 `GET /api/v1/alerting/rules` includes `alertingRuleEnabled` on every alerting
 rule. It is `false` when the current platform alert relabel configuration drops
 the rule's labels (including `alertname`), and `true` otherwise.
-`alertingRuleEnabled: false` means alerts are suppressed by platform alert
-relabeling. Prometheus continues evaluating the rule; this flag does not disable
-rule evaluation. This status is independent of whether the rule has active alerts.
+`alertingRuleEnabled: false` means the rule's own labels do not pass the
+platform alert relabeling rules. Prometheus continues evaluating the rule;
+this flag does not disable rule evaluation. This status is independent of
+whether the rule has active alerts.
 The status reflects the rule's own labels: each alert is filtered by its own
 labels, including labels derived from the expression such as `instance` or
 `pod`. An alert whose labels satisfy a keep configuration can therefore still
@@ -71,6 +72,20 @@ do not include `alertingRuleEnabled`.
 A platform drop uses the rule's effective labels, including group defaults.
 If the plugin cannot distinguish the target from another same-name platform
 rule, the drop returns `409 Conflict` without changing the relabel configuration.
+The drop is also refused when another alert relabel configuration stamps the
+rule's ID onto a different rule, including stamps whose conditions reference
+labels the rule's labels cannot resolve, such as labels set by the expression.
+On reconciliation, the plugin checks the relabel steps that run before the
+managed drop, including earlier steps in the same configuration. If a foreign
+stamp can cause that drop to suppress another rule, the plugin removes only
+the ID-scoped drop. It leaves GitOps-managed configurations and configurations
+without a uniquely identifiable target rule unchanged.
+
+Every alerting rule also includes `alertComponent` and `alertLayer`, derived
+from the same classification as alerts (see
+[alert rule classification](alert-rule-classification.md)). Rules use static
+classification only; `_from` labels are resolved per alert on the alerts
+endpoint. Recording rules do not include these fields.
 
 | Operation | Single | Bulk |
 |---|---|---|

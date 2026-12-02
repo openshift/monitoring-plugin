@@ -8,6 +8,39 @@ import (
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
 )
 
+func TestCorrelateAlertToRule_UserWorkloadNamespace(t *testing.T) {
+	rules := []monitoringv1.Rule{
+		{Alert: "Shared", Labels: map[string]string{
+			k8s.AlertRuleLabelId: "a", k8s.AlertSourceLabel: k8s.AlertSourceUser,
+			k8s.PrometheusRuleLabelNamespace: "owner-a", "namespace": "authored-a",
+		}},
+		{Alert: "Shared", Labels: map[string]string{
+			k8s.AlertRuleLabelId: "b", k8s.AlertSourceLabel: k8s.AlertSourceUser,
+			k8s.PrometheusRuleLabelNamespace: "owner-b",
+		}},
+		{Alert: "Shared", Labels: map[string]string{
+			k8s.AlertRuleLabelId: "platform", k8s.AlertSourceLabel: k8s.AlertSourcePlatform,
+			"namespace": "owner-a", "detail": "specific",
+		}},
+	}
+	for _, tc := range []struct{ name, namespace, id string }{
+		{"enforced owner", "owner-a", "a"},
+		{"authored namespace", "authored-a", "a"},
+		{"exempt without namespace", "", "b"},
+		{"unrelated namespace", "elsewhere", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			alert := map[string]string{"alertname": "Shared", k8s.AlertSourceLabel: k8s.AlertSourceUser, "detail": "specific"}
+			if tc.namespace != "" {
+				alert["namespace"] = tc.namespace
+			}
+			if _, id := correlateAlertToRule(alert, rules); id != tc.id {
+				t.Fatalf("correlated to %q, want %q", id, tc.id)
+			}
+		})
+	}
+}
+
 func TestDeprecatedMachineTypeClassificationMatchesKubevirtVM(t *testing.T) {
 	wantComponent := "openshift-virtualization-virtual-machine"
 	wantLayer := "namespace"

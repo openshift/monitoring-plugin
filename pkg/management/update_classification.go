@@ -200,7 +200,7 @@ func (c *client) applyClassificationViaARC(
 	// from rule-level labels alone could widen it to same-alertname peers.
 	stampLabels := k8s.StampEligibleLabels(k8s.EffectiveRuleLabels(ruleGroupLabels(pr, originalRule), originalRule.Labels))
 	stamp := k8s.BuildRuleStamp(originalRule.Alert, stampLabels, alertRuleId)
-	if err := c.validateStampAgainstPeers(ctx, stamp, originalRule.Alert, alertRuleId); err != nil {
+	if err := c.validateStampAgainstPeers(ctx, stamp, ruleGroupLabels(pr, originalRule), originalRule, alertRuleId, arcName); err != nil {
 		return err
 	}
 	relabelConfigs := append([]osmv1.RelabelConfig{stamp}, buildLabelChangeConfigs(alertRuleId, nextChanges)...)
@@ -291,13 +291,8 @@ func getExistingRuleDrops(arc *osmv1.AlertRelabelConfig, alertRuleId string) []o
 		return nil
 	}
 	var out []osmv1.RelabelConfig
-	escaped := regexp.QuoteMeta(alertRuleId)
 	for _, rc := range arc.Spec.Configs {
-		if rc.Action != "Drop" {
-			continue
-		}
-		if len(rc.SourceLabels) == 1 && rc.SourceLabels[0] == k8s.AlertRuleLabelId &&
-			(rc.Regex == alertRuleId || rc.Regex == escaped) {
+		if k8s.IsRuleIDDrop(rc, alertRuleId) {
 			out = append(out, rc)
 		}
 	}

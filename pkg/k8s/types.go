@@ -113,7 +113,12 @@ type AlertingRuleInterface interface {
 type CachedRule struct {
 	monitoringv1.Rule
 	OriginalLabels map[string]string
-	UserWorkload   bool
+	// SpecLabels are the rule labels as authored in the PrometheusRule,
+	// without labels inherited from the rule group. The alert rule ID is
+	// computed from these, so spec-level comparisons (such as duplicate
+	// detection) must use them rather than the merged labels.
+	SpecLabels   map[string]string
+	UserWorkload bool
 	// PrometheusRuleFiles are the rule-file names the prometheus-operator
 	// generates for the PrometheusRules this rule was collected from
 	// ("<namespace>-<name>-<uid>.yaml" each). Prometheus reports them as the

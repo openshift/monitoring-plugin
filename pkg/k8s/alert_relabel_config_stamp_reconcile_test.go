@@ -186,18 +186,31 @@ func TestReconcileARCStamps_SkipsUnmanagedCases(t *testing.T) {
 	oldStamp := BuildRuleStamp(rule.Alert,
 		StampEligibleLabels(EffectiveRuleLabels(map[string]string{"team": "storage"}, rule.Labels)), id)
 	targetPR := stampPR("openshift-monitoring", "platform-rules", map[string]string{"team": "network"}, rule)
+	gitOpsArc := stampTestARC("openshift-monitoring", "arc-gitops", id, oldStamp)
+	gitOpsArc.Annotations["argocd.argoproj.io/tracking-id"] = "some-id"
+	movedTarget := stampTestARC("openshift-monitoring", "arc-moved-target", id, oldStamp)
+	movedTarget.Spec.Configs = append([]osmv1.RelabelConfig{
+		{Action: "Replace", TargetLabel: "team", Regex: "^$", Replacement: "infra"},
+	}, movedTarget.Spec.Configs...)
 
 	for name, tc := range map[string]struct {
 		arc *osmv1.AlertRelabelConfig
 		prs []*monitoringv1.PrometheusRule
 	}{
 		"gitops-managed ARC": {
-			arc: newARC("openshift-monitoring", "arc-gitops", id,
-				map[string]string{"argocd.argoproj.io/tracking-id": "some-id"}, nil),
+			arc: gitOpsArc,
+			prs: []*monitoringv1.PrometheusRule{targetPR},
+		},
+		"non-platform ARC": {
+			arc: stampTestARC("user-workload", "arc-user", id, oldStamp),
+			prs: []*monitoringv1.PrometheusRule{targetPR},
+		},
+		"earlier config in the ARC changes the target before its stamp": {
+			arc: movedTarget,
 			prs: []*monitoringv1.PrometheusRule{targetPR},
 		},
 		"rule no longer exists": {
-			arc: stampTestARC("openshift-monitoring", "arc-orphan", "rule-gone", oldStamp),
+			arc: stampTestARC("openshift-monitoring", "arc-orphan", "rule-gone", BuildRuleStamp(rule.Alert, nil, "rule-gone")),
 			prs: []*monitoringv1.PrometheusRule{targetPR},
 		},
 		"rule ID shared by several PrometheusRules": {

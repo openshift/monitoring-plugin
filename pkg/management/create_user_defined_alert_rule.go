@@ -54,13 +54,11 @@ func (c *client) CreateUserDefinedAlertRule(ctx context.Context, alertRule monit
 	}
 
 	// Deny creating an equivalent rule (same spec: expr, for, labels including severity) even if alert name differs.
-	// Prometheus serves the rule with the target group's labels merged into
-	// the rule's labels, and the cache stores those effective labels, so the
-	// comparison must use them too: an equivalent rule in a group that sets
-	// labels would otherwise slip past this check.
-	candidate := alertRule
-	candidate.Labels = k8s.EffectiveRuleLabels(groupLabelsForRule(pr, prFound, prOptions.GroupName), alertRule.Labels)
-	if c.existsUserDefinedRuleWithSameSpec(ctx, candidate) {
+	// The cache merges group labels into the served rule labels, so the
+	// comparison uses the cached rule's authored spec labels (SpecLabels)
+	// against the candidate's own labels: group labels must not create or
+	// hide a spec conflict.
+	if c.existsUserDefinedRuleWithSameSpec(ctx, alertRule) {
 		return "", &ConflictError{Message: "alert rule with equivalent spec already exists"}
 	}
 
@@ -92,25 +90,12 @@ func (c *client) CreateUserDefinedAlertRule(ctx context.Context, alertRule monit
 	return computedRuleID, nil
 }
 
-// groupLabelsForRule returns the labels of the PrometheusRule group a new
-// rule would join. A missing PrometheusRule or group contributes no labels.
-func groupLabelsForRule(pr *monitoringv1.PrometheusRule, found bool, groupName string) map[string]string {
-	if !found || pr == nil {
-		return nil
-	}
-	for _, g := range pr.Spec.Groups {
-		if g.Name == groupName {
-			return g.Labels
-		}
-	}
-	return nil
-}
-
 // existsUserDefinedRuleWithSameSpec returns true if a rule with an equivalent
 // specification already exists in the relabeled rules cache.
 func (c *client) existsUserDefinedRuleWithSameSpec(ctx context.Context, candidate monitoringv1.Rule) bool {
-	for _, existing := range c.k8sClient.RelabeledRules().List(ctx) {
-		if rulesHaveEquivalentSpec(existing, candidate) {
+	cachedRules, _ := c.k8sClient.RelabeledRules().Snapshot(ctx)
+	for _, existing := range cachedRules {
+		if rulesHaveEquivalentSpec(existing.Rule, existing.SpecLabels, candidate) {
 			return true
 		}
 	}
@@ -119,27 +104,30 @@ func (c *client) existsUserDefinedRuleWithSameSpec(ctx context.Context, candidat
 
 // rulesHaveEquivalentSpec compares two alert rules for equivalence based on
 // expression, duration (for) and non-system labels (excluding openshift_io_* and alertname).
-func rulesHaveEquivalentSpec(a, b monitoringv1.Rule) bool {
-	if alertrule.NormalizeExpr(a.Expr.String()) != alertrule.NormalizeExpr(b.Expr.String()) {
+// existingLabels are the existing rule's authored labels; the rule ID is
+// computed from them, so equivalence must be judged on them rather than on
+// labels the rule inherited from its group.
+func rulesHaveEquivalentSpec(existing monitoringv1.Rule, existingLabels map[string]string, candidate monitoringv1.Rule) bool {
+	if alertrule.NormalizeExpr(existing.Expr.String()) != alertrule.NormalizeExpr(candidate.Expr.String()) {
 		return false
 	}
 	var af, bf string
-	if a.For != nil {
-		af = string(*a.For)
+	if existing.For != nil {
+		af = string(*existing.For)
 	}
-	if b.For != nil {
-		bf = string(*b.For)
+	if candidate.For != nil {
+		bf = string(*candidate.For)
 	}
 	if af != bf {
 		return false
 	}
-	al := filterBusinessLabels(a.Labels)
-	bl := filterBusinessLabels(b.Labels)
-	if len(al) != len(bl) {
+	el := filterBusinessLabels(existingLabels)
+	cl := filterBusinessLabels(candidate.Labels)
+	if len(el) != len(cl) {
 		return false
 	}
-	for k, v := range al {
-		if bl[k] != v {
+	for k, v := range el {
+		if cl[k] != v {
 			return false
 		}
 	}

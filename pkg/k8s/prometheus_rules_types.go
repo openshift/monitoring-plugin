@@ -36,6 +36,8 @@ type Rule any
 
 type AlertingRule struct {
 	AlertingRuleEnabled bool                  `json:"alertingRuleEnabled"`
+	AlertComponent      string                `json:"alertComponent"`
+	AlertLayer          string                `json:"alertLayer"`
 	State               string                `json:"state"`
 	Name                string                `json:"name"`
 	Query               string                `json:"query"`

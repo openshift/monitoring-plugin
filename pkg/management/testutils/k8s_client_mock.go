@@ -449,6 +449,7 @@ type MockRelabeledRulesInterface struct {
 	SnapshotRules           []monitoringv1.Rule
 	UserWorkloadByID        map[string]bool
 	OriginalLabelsByID      map[string]map[string]string
+	SpecLabelsByID          map[string]map[string]string
 	PrometheusRuleFilesByID map[string][]string
 	GetFunc                 func(ctx context.Context, id string) (monitoringv1.Rule, bool)
 	ConfigFunc              func() []*relabel.Config
@@ -468,11 +469,16 @@ func (m *MockRelabeledRulesInterface) Snapshot(ctx context.Context) ([]k8s.Cache
 	}
 	var entries []k8s.CachedRule
 	for _, rule := range rules {
-		original, ok := m.OriginalLabelsByID[rule.Labels[k8s.AlertRuleLabelId]]
+		id := rule.Labels[k8s.AlertRuleLabelId]
+		original, ok := m.OriginalLabelsByID[id]
 		if !ok {
 			original = rule.Labels
 		}
-		entries = append(entries, k8s.CachedRule{Rule: rule, OriginalLabels: original, UserWorkload: m.UserWorkloadByID[rule.Labels[k8s.AlertRuleLabelId]], PrometheusRuleFiles: m.PrometheusRuleFilesByID[rule.Labels[k8s.AlertRuleLabelId]]})
+		spec, ok := m.SpecLabelsByID[id]
+		if !ok {
+			spec = rule.Labels
+		}
+		entries = append(entries, k8s.CachedRule{Rule: rule, OriginalLabels: original, SpecLabels: spec, UserWorkload: m.UserWorkloadByID[id], PrometheusRuleFiles: m.PrometheusRuleFilesByID[id]})
 	}
 	return entries, m.Config()
 }

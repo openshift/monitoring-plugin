@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 
 	osmv1 "github.com/openshift/api/monitoring/v1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
@@ -41,7 +43,7 @@ type stampRuleSnapshot struct {
 // Rules that no longer exist are the orphan GC's business; GitOps-managed
 // configs are never rewritten.
 func (rrm *relabeledRulesManager) reconcileARCStamps(ctx context.Context) {
-	arcs, err := rrm.alertRelabelConfigs.List(ctx, "")
+	arcs, err := rrm.alertRelabelConfigs.List(ctx, ClusterMonitoringNamespace)
 	if err != nil {
 		log.Errorf("stamp reconciliation: failed to list AlertRelabelConfigs: %v", err)
 		return
@@ -50,9 +52,13 @@ func (rrm *relabeledRulesManager) reconcileARCStamps(ctx context.Context) {
 		return
 	}
 	inventory := rrm.stampInventory()
+	slices.SortFunc(arcs, func(a, b osmv1.AlertRelabelConfig) int { return strings.Compare(a.Name, b.Name) })
 
 	for i := range arcs {
 		arc := &arcs[i]
+		if arc.Namespace != ClusterMonitoringNamespace || arc.DeletionTimestamp != nil {
+			continue
+		}
 		ruleID, ok := arc.Annotations[managementlabels.ARCAnnotationAlertRuleIDKey]
 		if !ok || ruleID == "" || IsManagedByGitOps(arc.Annotations, arc.Labels) {
 			continue
@@ -75,7 +81,16 @@ func (rrm *relabeledRulesManager) reconcileARCStamps(ctx context.Context) {
 		if reflect.DeepEqual(arc.Spec.Configs[stampIdx], stamp) {
 			continue
 		}
-		if reason, ok := rrm.stampStaysScoped(ruleID, target, stamp, inventory); !ok {
+		if err := ValidateRuleStamp(stamp); err != nil {
+			log.Warnf("stamp reconciliation: %v; keeping the stored stamp for AlertRelabelConfig %s/%s", err, arc.Namespace, arc.Name)
+			continue
+		}
+		prefix, err := RuleStampPrefix(arcs, arc.Name, stampIdx)
+		if err != nil {
+			log.Warnf("stamp reconciliation: %v; keeping the stored stamp for AlertRelabelConfig %s/%s", err, arc.Namespace, arc.Name)
+			continue
+		}
+		if reason, ok := rrm.stampStaysScoped(ruleID, target, stamp, inventory, prefix); !ok {
 			log.Warnf("stamp reconciliation: %s; keeping the stored stamp for AlertRelabelConfig %s/%s", reason, arc.Namespace, arc.Name)
 			continue
 		}
@@ -85,6 +100,7 @@ func (rrm *relabeledRulesManager) reconcileARCStamps(ctx context.Context) {
 			log.Errorf("stamp reconciliation: failed to update AlertRelabelConfig %s/%s: %v", arc.Namespace, arc.Name, err)
 			continue
 		}
+		*arc = *updated
 		log.Infof("stamp reconciliation: rebuilt the ID stamp in AlertRelabelConfig %s/%s for rule ID %s", arc.Namespace, arc.Name, ruleID)
 	}
 }
@@ -143,10 +159,15 @@ func (rrm *relabeledRulesManager) stampInventory() map[string][]stampRuleSnapsho
 // (group-merged) labels nor at its cached post-relabel labels, and the
 // peer's cache entry must be verifiably its own. The first return value is
 // the reason the stamp could not be validated as scoped.
-func (rrm *relabeledRulesManager) stampStaysScoped(ruleID string, target stampRuleSnapshot, stamp osmv1.RelabelConfig, inventory map[string][]stampRuleSnapshot) (string, bool) {
+func (rrm *relabeledRulesManager) stampStaysScoped(ruleID string, target stampRuleSnapshot, stamp osmv1.RelabelConfig, inventory map[string][]stampRuleSnapshot, prefix []*relabel.Config) (string, bool) {
 	promStamp, err := ToPromRelabelConfig(stamp)
 	if err != nil {
 		return fmt.Sprintf("the rebuilt stamp is invalid: %v", err), false
+	}
+	targetLabels := EffectiveRuleLabels(target.groupLabels, target.rule.Labels)
+	targetLabels[managementlabels.AlertNameLabel] = target.rule.Alert
+	if !RuleStampMatchesAtPosition(prefix, promStamp, targetLabels, false) {
+		return "the target does not acquire its ID at the rebuilt stamp", false
 	}
 	stampMatches := func(ruleLabels map[string]string) bool {
 		lb := labels.NewBuilder(labels.FromMap(ruleLabels))
@@ -158,16 +179,16 @@ func (rrm *relabeledRulesManager) stampStaysScoped(ruleID string, target stampRu
 			continue
 		}
 		for _, peer := range snapshots {
-			if peer.rule.Alert != target.rule.Alert {
-				continue
-			}
 			if peer.rule.Labels[AlertRuleLabelId] == ruleID {
 				return fmt.Sprintf("another platform rule (%s/%s) carries this ID in its own labels", peer.prNamespace, peer.prName), false
 			}
 			peerLabels := EffectiveRuleLabels(peer.groupLabels, peer.rule.Labels)
 			peerLabels[managementlabels.AlertNameLabel] = peer.rule.Alert
-			if stampMatches(peerLabels) {
+			if stampMatches(peerLabels) || RuleStampMatchesAtPosition(prefix, promStamp, peerLabels, true) {
 				return fmt.Sprintf("the rebuilt stamp would also match another platform rule (%s/%s)", peer.prNamespace, peer.prName), false
+			}
+			if peer.rule.Alert != target.rule.Alert {
+				continue
 			}
 			rrm.mu.RLock()
 			cachedPeer, cached := rrm.relabeledRules[id]
