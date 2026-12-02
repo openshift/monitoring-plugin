@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { StringParam, useQueryParam } from 'use-query-params';
 
 import { useActiveProject } from '@/features/perses-dashboards/components/project/useActiveProject';
-import { useOcpProjects } from '@/features/perses-dashboards/hooks//useOcpProjects';
+import { useOcpProjects } from '@/features/perses-dashboards/hooks/useOcpProjects';
 import { usePerses } from '@/features/perses-dashboards/hooks/usePerses';
 import type { DashboardMetadata } from '@/features/perses-dashboards/types/types';
 import { QueryParams } from '@/shared/constants/query-params';
