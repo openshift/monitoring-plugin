@@ -295,13 +295,8 @@ func getExistingRuleDrops(arc *osmv1.AlertRelabelConfig, alertRuleId string) []o
 		return nil
 	}
 	var out []osmv1.RelabelConfig
-	escaped := regexp.QuoteMeta(alertRuleId)
 	for _, rc := range arc.Spec.Configs {
-		if rc.Action != "Drop" {
-			continue
-		}
-		if len(rc.SourceLabels) == 1 && rc.SourceLabels[0] == k8s.AlertRuleLabelId &&
-			(rc.Regex == alertRuleId || rc.Regex == escaped) {
+		if k8s.IsRuleIDDrop(rc, alertRuleId) {
 			out = append(out, rc)
 		}
 	}

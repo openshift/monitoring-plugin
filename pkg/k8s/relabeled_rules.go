@@ -567,6 +567,13 @@ func IsDroppedRule(ruleLabels map[string]string) bool {
 	return ruleLabels[AlertRuleDroppedLabel] == AlertRuleDroppedValue
 }
 
+// IsRuleIDDrop distinguishes an ID Drop from a Drop on other labels.
+func IsRuleIDDrop(config osmv1.RelabelConfig, ruleID string) bool {
+	return config.Action == "Drop" &&
+		len(config.SourceLabels) == 1 && config.SourceLabels[0] == AlertRuleLabelId &&
+		config.Regex == regexp.QuoteMeta(ruleID)
+}
+
 // List retrieves the relabeled rules retained by the alert relabel configs.
 // Dropped rules are excluded; use Snapshot for rule APIs that
 // need to resolve dropped rules too.

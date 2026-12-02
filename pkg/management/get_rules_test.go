@@ -464,6 +464,200 @@ func TestEnrichRules_UserRuleWithEnforcedNamespaceMatchesCache(t *testing.T) {
 	require.True(t, rule.AlertingRuleEnabled)
 }
 
+func TestEnrichRules_UserRuleWithUnverifiedExtraLabelStaysUnmanaged(t *testing.T) {
+	const alertName = "Foo"
+	forDuration := monitoringv1.Duration("5m")
+
+	cached := monitoringv1.Rule{
+		Alert: alertName,
+		Expr:  intstr.FromString("up == 0"),
+		For:   &forDuration,
+		Labels: map[string]string{
+			managementlabels.AlertNameLabel:  alertName,
+			"severity":                       "warning",
+			k8s.AlertRuleLabelId:             "rid-1",
+			k8s.PrometheusRuleLabelNamespace: "ns1",
+			k8s.PrometheusRuleLabelName:      "foo",
+		},
+	}
+
+	served := &k8s.AlertingRule{
+		Name:     alertName,
+		Type:     k8s.RuleTypeAlerting,
+		Query:    `up{namespace="ns1"} == 0`,
+		Duration: 300,
+		State:    "inactive",
+		Labels: map[string]string{
+			"namespace": "ns1",
+			"severity":  "warning",
+			// Store external label added by Thanos Querier tenancy.
+			"prometheus":         "openshift-user-workload-monitoring/user-workload",
+			k8s.AlertSourceLabel: k8s.AlertSourceUser,
+		},
+	}
+
+	fixture := grFixture{
+		userWorkloadByID: map[string]bool{"rid-1": true},
+		groups:           []k8s.PrometheusRuleGroup{{Name: "group-a", Rules: []k8s.Rule{served}}},
+		relabelRules:     []monitoringv1.Rule{cached},
+	}
+
+	groups, _, err := fixture.client(t).EnrichRules(context.Background(), k8s.GetRulesRequest{})
+	require.NoError(t, err)
+	require.Len(t, groups, 1)
+	require.Len(t, groups[0].Rules, 1)
+
+	rule := groups[0].Rules[0].(*k8s.AlertingRule)
+	require.Empty(t, rule.Labels[k8s.AlertRuleLabelId])
+	require.Equal(t, "ns1", rule.Labels["namespace"])
+}
+
+// TestEnrichRules_UserRuleWithoutEnforcedNamespaceMatchesCache covers
+// namespaces listed in the user workload Prometheus
+// namespacesWithoutLabelEnforcement: the rule is served without the enforced
+// namespace label and without the injected matcher. It must still resolve to
+// its cache entry; the served rule file ties it to its PrometheusRule.
+func TestEnrichRules_UserRuleWithoutEnforcedNamespaceMatchesCache(t *testing.T) {
+	const alertName = "Foo"
+	forDuration := monitoringv1.Duration("5m")
+
+	cached := monitoringv1.Rule{
+		Alert: alertName,
+		Expr:  intstr.FromString("up == 0"),
+		For:   &forDuration,
+		Labels: map[string]string{
+			managementlabels.AlertNameLabel:  alertName,
+			"severity":                       "warning",
+			k8s.AlertRuleLabelId:             "rid-1",
+			k8s.PrometheusRuleLabelNamespace: "ns1",
+			k8s.PrometheusRuleLabelName:      "foo",
+		},
+	}
+
+	served := &k8s.AlertingRule{
+		Name:     alertName,
+		Type:     k8s.RuleTypeAlerting,
+		Query:    "up == 0",
+		Duration: 300,
+		State:    "inactive",
+		Labels: map[string]string{
+			"severity":           "warning",
+			k8s.AlertSourceLabel: k8s.AlertSourceUser,
+		},
+	}
+
+	fixture := grFixture{
+		userWorkloadByID: map[string]bool{"rid-1": true},
+		groups:           []k8s.PrometheusRuleGroup{{Name: "group-a", Rules: []k8s.Rule{served}}},
+		relabelRules:     []monitoringv1.Rule{cached},
+		originsByID:      map[string][]k8s.RuleOrigin{"rid-1": originFor("group-a", map[string]string{"severity": "warning"})},
+	}
+
+	groups, _, err := fixture.client(t).EnrichRules(context.Background(), k8s.GetRulesRequest{})
+	require.NoError(t, err)
+	require.Len(t, groups, 1)
+	require.Len(t, groups[0].Rules, 1)
+
+	rule := groups[0].Rules[0].(*k8s.AlertingRule)
+	require.Equal(t, "rid-1", rule.Labels[k8s.AlertRuleLabelId])
+}
+
+// TestEnrichRules_UserRuleAuthoredNamespaceMatchesCache covers user rules
+// whose served namespace label or matcher is the authored one rather than
+// the enforced form: namespaces without label enforcement, a label that
+// happens to equal the PrometheusRule namespace, and the enforced fallback.
+// The candidate must match by its stored expression first.
+func TestEnrichRules_UserRuleAuthoredNamespaceMatchesCache(t *testing.T) {
+	const alertName = "Foo"
+	forDuration := monitoringv1.Duration("5m")
+
+	for _, tc := range []struct {
+		name              string
+		servedQuery       string
+		authoredNamespace string
+		cachedExpr        string
+		staleNamespace    bool
+	}{
+		{
+			name:              "authored namespace label differs from the PrometheusRule namespace",
+			servedQuery:       "up == 0",
+			authoredNamespace: "custom",
+			cachedExpr:        "up == 0",
+		},
+		{
+			name:              "authored namespace label equals the PrometheusRule namespace",
+			servedQuery:       "up == 0",
+			authoredNamespace: "ns1",
+			cachedExpr:        "up == 0",
+		},
+		{
+			name:              "enforced matcher still matches through the fallback",
+			servedQuery:       `up{namespace="ns1"} == 0`,
+			authoredNamespace: "ns1",
+			cachedExpr:        "up == 0",
+		},
+		{
+			name:              "stale authored namespace cannot borrow the current ID",
+			servedQuery:       "up == 0",
+			authoredNamespace: "ns1",
+			cachedExpr:        "up == 0",
+			staleNamespace:    true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			served := &k8s.AlertingRule{
+				Name:     alertName,
+				Type:     k8s.RuleTypeAlerting,
+				Query:    tc.servedQuery,
+				Duration: 300,
+				State:    "inactive",
+				Labels: map[string]string{
+					"severity":           "warning",
+					k8s.AlertSourceLabel: k8s.AlertSourceUser,
+					"namespace":          tc.authoredNamespace,
+				},
+			}
+			cached := monitoringv1.Rule{
+				Alert: alertName,
+				Expr:  intstr.FromString(tc.cachedExpr),
+				For:   &forDuration,
+				Labels: map[string]string{
+					managementlabels.AlertNameLabel:  alertName,
+					"severity":                       "warning",
+					k8s.AlertRuleLabelId:             "rid-1",
+					k8s.PrometheusRuleLabelNamespace: "ns1",
+					k8s.PrometheusRuleLabelName:      "foo",
+				},
+			}
+			specLabels := map[string]string{"severity": "warning", "namespace": tc.authoredNamespace}
+			if tc.staleNamespace {
+				delete(specLabels, "namespace")
+			}
+			fixture := grFixture{
+				userWorkloadByID: map[string]bool{"rid-1": true},
+				groups: []k8s.PrometheusRuleGroup{{Name: "group-a", File: "/etc/prometheus/rules/prometheus-rules/ns1-foo-uid-1.yaml",
+					Rules: []k8s.Rule{served}}},
+				relabelRules:            []monitoringv1.Rule{cached},
+				prometheusRuleFilesByID: map[string][]string{"rid-1": {"ns1-foo-uid-1.yaml"}},
+				originalLabelsByID:      map[string]map[string]string{"rid-1": maps.Clone(specLabels)},
+				originsByID:             map[string][]k8s.RuleOrigin{"rid-1": originFor("group-a", specLabels)},
+			}
+
+			groups, _, err := fixture.client(t).EnrichRules(context.Background(), k8s.GetRulesRequest{})
+			require.NoError(t, err)
+			require.Len(t, groups, 1)
+			require.Len(t, groups[0].Rules, 1)
+
+			rule := groups[0].Rules[0].(*k8s.AlertingRule)
+			if tc.staleNamespace {
+				require.Empty(t, rule.Labels[k8s.AlertRuleLabelId])
+			} else {
+				require.Equal(t, "rid-1", rule.Labels[k8s.AlertRuleLabelId])
+			}
+		})
+	}
+}
+
 // TestEnrichRules_RuleFileGuardsIdBorrowing covers a Prometheus serving a
 // stale PrometheusRule while the informer cache already holds its
 // replacement. The expressions differ only by an authored namespace matcher,
@@ -546,6 +740,9 @@ func TestEnrichRules_DuplicateCRFilesShareID(t *testing.T) {
 		prometheusRuleFilesByID: map[string][]string{"shared-id": {"openshift-monitoring-cr-a-uid-a.yaml", "openshift-monitoring-cr-b-uid-b.yaml"}},
 		originsByID:             map[string][]k8s.RuleOrigin{"shared-id": originFor("g", map[string]string{})},
 	}
+	f.groups[1].Rules[0].(*k8s.AlertingRule).Alerts = []k8s.PrometheusRuleAlert{
+		{State: "firing", Labels: map[string]string{"alertname": "Foo"}},
+	}
 	groups, _, err := f.client(t).EnrichRules(t.Context(), k8s.GetRulesRequest{})
 	require.NoError(t, err)
 	require.Len(t, groups, 3)
@@ -558,6 +755,13 @@ func TestEnrichRules_DuplicateCRFilesShareID(t *testing.T) {
 	// The unknown-file copy is rejected and stays as an unmanageable row.
 	require.Len(t, groups[2].Rules, 1)
 	require.Empty(t, groups[2].Rules[0].(*k8s.AlertingRule).Labels[k8s.AlertRuleLabelId])
+
+	groups, _, err = f.client(t).EnrichRules(t.Context(), k8s.GetRulesRequest{State: "firing"})
+	require.NoError(t, err)
+	require.Len(t, groups, 1)
+	require.Equal(t, f.groups[1].File, groups[0].File)
+	require.Len(t, groups[0].Rules, 1)
+	require.Equal(t, "shared-id", groups[0].Rules[0].(*k8s.AlertingRule).Labels[k8s.AlertRuleLabelId])
 }
 
 // TestEnrichRules_UserDuplicateCRFilesStayUnmanaged covers identical user
@@ -1749,4 +1953,136 @@ func TestEnrichRules_UserRuleWithSelectorInAggregateParam(t *testing.T) {
 	rule := groups[0].Rules[0].(*k8s.AlertingRule)
 	require.Equal(t, "rid-1", rule.Labels[k8s.AlertRuleLabelId])
 	require.Equal(t, "ns1", rule.Labels[k8s.PrometheusRuleLabelNamespace])
+}
+
+func TestEnrichRules_ClassifiesAlertingRules(t *testing.T) {
+	platformGroups := []k8s.PrometheusRuleGroup{
+		{
+			Name: "group-etcd",
+			Rules: []k8s.Rule{
+				&k8s.AlertingRule{
+					Name:   "EtcdHighNumberOfFailedGRPCRequests",
+					Type:   k8s.RuleTypeAlerting,
+					Query:  "up == 0",
+					Labels: map[string]string{"severity": "warning", k8s.AlertSourceLabel: k8s.AlertSourcePlatform},
+				},
+			},
+		},
+	}
+	userGroups := []k8s.PrometheusRuleGroup{
+		{
+			Name: "group-user",
+			Rules: []k8s.Rule{
+				&k8s.AlertingRule{
+					Name:   "CustomAppDown",
+					Type:   k8s.RuleTypeAlerting,
+					Query:  "up == 0",
+					Labels: map[string]string{"severity": "warning", "namespace": "openshift-operators", k8s.AlertSourceLabel: k8s.AlertSourceUser},
+				},
+			},
+		},
+	}
+
+	cachedEtcdRule := func(extra map[string]string) monitoringv1.Rule {
+		lbls := map[string]string{
+			"severity":                       "warning",
+			k8s.AlertRuleLabelId:             "rid-etcd-1",
+			k8s.PrometheusRuleLabelNamespace: "openshift-etcd",
+			k8s.PrometheusRuleLabelName:      "etcd-rules",
+		}
+		maps.Copy(lbls, extra)
+		return monitoringv1.Rule{
+			Alert:  "EtcdHighNumberOfFailedGRPCRequests",
+			Expr:   intstr.FromString("up == 0"),
+			Labels: lbls,
+		}
+	}
+	cachedUserRule := monitoringv1.Rule{
+		Alert: "CustomAppDown",
+		Expr:  intstr.FromString("up == 0"),
+		Labels: map[string]string{
+			"severity":                       "warning",
+			"namespace":                      "openshift-operators",
+			k8s.AlertRuleLabelId:             "rid-user-1",
+			k8s.PrometheusRuleLabelNamespace: "openshift-operators",
+		},
+	}
+
+	platformOrigins := map[string][]k8s.RuleOrigin{
+		"rid-etcd-1": originFor("group-etcd", map[string]string{"severity": "warning"}),
+	}
+	userOrigins := map[string][]k8s.RuleOrigin{
+		"rid-user-1": originFor("group-user", map[string]string{"severity": "warning", "namespace": "openshift-operators"}),
+	}
+
+	tt := []struct {
+		name          string
+		fixture       grFixture
+		wantComponent string
+		wantLayer     string
+	}{
+		{
+			name:          "platform rule classified by namespace matcher",
+			fixture:       grFixture{originsByID: platformOrigins, groups: platformGroups, relabelRules: []monitoringv1.Rule{cachedEtcdRule(nil)}},
+			wantComponent: "etcd",
+			wantLayer:     "cluster",
+		},
+		{
+			name: "static override labels win",
+			fixture: grFixture{originsByID: platformOrigins, groups: platformGroups, relabelRules: []monitoringv1.Rule{cachedEtcdRule(map[string]string{
+				k8s.AlertRuleClassificationComponentKey: "compute",
+				k8s.AlertRuleClassificationLayerKey:     "cluster",
+			})}},
+			wantComponent: "compute",
+			wantLayer:     "cluster",
+		},
+		{
+			name: "invalid component override ignored",
+			fixture: grFixture{originsByID: platformOrigins, groups: platformGroups, relabelRules: []monitoringv1.Rule{cachedEtcdRule(map[string]string{
+				k8s.AlertRuleClassificationComponentKey: "In valid!",
+			})}},
+			wantComponent: "etcd",
+			wantLayer:     "cluster",
+		},
+		{
+			name: "invalid layer override ignored",
+			fixture: grFixture{originsByID: platformOrigins, groups: platformGroups, relabelRules: []monitoringv1.Rule{cachedEtcdRule(map[string]string{
+				k8s.AlertRuleClassificationLayerKey: "Cluster",
+			})}},
+			wantComponent: "etcd",
+			wantLayer:     "cluster",
+		},
+		{
+			name: "dynamic _from labels are not resolved on rules",
+			fixture: grFixture{originsByID: platformOrigins, groups: platformGroups, relabelRules: []monitoringv1.Rule{cachedEtcdRule(map[string]string{
+				k8s.AlertRuleClassificationComponentFromKey: "custom_component",
+			})}},
+			wantComponent: "etcd",
+			wantLayer:     "cluster",
+		},
+		{
+			name:          "rule without cache match falls back to source layer",
+			fixture:       grFixture{groups: platformGroups},
+			wantComponent: "others",
+			wantLayer:     "cluster",
+		},
+		{
+			name:          "user rule classified by workload namespace matcher",
+			fixture:       grFixture{originsByID: userOrigins, groups: userGroups, relabelRules: []monitoringv1.Rule{cachedUserRule}},
+			wantComponent: "openshift-operators",
+			wantLayer:     "namespace",
+		},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			groups, _, err := tc.fixture.client(t).EnrichRules(context.Background(), k8s.GetRulesRequest{})
+			require.NoError(t, err)
+			require.Len(t, groups, 1)
+			require.Len(t, groups[0].Rules, 1)
+			rule := groups[0].Rules[0].(*k8s.AlertingRule)
+			require.Equal(t, tc.wantComponent, rule.AlertComponent)
+			require.Equal(t, tc.wantLayer, rule.AlertLayer)
+		})
+	}
 }

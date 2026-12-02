@@ -53,6 +53,7 @@ func (c *client) EnrichRules(ctx context.Context, req k8s.GetRulesRequest) ([]k8
 	// multiple CRDs — Prometheus returns separate groups with identical rules
 	// that hash to the same ID after enrichment.
 	seenIDs := make(map[string]struct{})
+	seenRecordingIDs := make(map[string]struct{})
 
 	filteredGroups := make([]k8s.PrometheusRuleGroup, 0, len(groups))
 	for _, group := range groups {
@@ -77,38 +78,26 @@ func (c *client) EnrichRules(ctx context.Context, req k8s.GetRulesRequest) ([]k8
 					match = nil
 				}
 				applyRelabeledRuleLabels(rule, match)
+				// Classify after relabeling so cache-served override labels
+				// (openshift_io_alert_rule_component/layer) are honored.
+				// Dynamic _from labels are not resolved here: they need
+				// live alert label values and are resolved on the alerts
+				// endpoint only.
+				rule.AlertComponent, rule.AlertLayer = classifyRuleLabels(rule.Labels, rule.Name)
 			case *k8s.RecordingRule:
 				if applyFilters {
 					continue
 				}
-				// Recording rules carrying a management ID deduplicate the
-				// same as alerting rules: the ID identifies one managed rule.
 				if ruleID := typed.Labels[k8s.AlertRuleLabelId]; ruleID != "" {
-					if _, seen := seenIDs[ruleID]; seen {
+					if _, seen := seenRecordingIDs[ruleID]; seen {
 						continue
 					}
-					seenIDs[ruleID] = struct{}{}
+					seenRecordingIDs[ruleID] = struct{}{}
 				}
 				filteredRules = append(filteredRules, entry)
 				continue
 			default:
 				return nil, nil, fmt.Errorf("unsupported rule type %T", entry)
-			}
-
-			if ruleID := rule.Labels[k8s.AlertRuleLabelId]; ruleID != "" {
-				if _, seen := seenIDs[ruleID]; seen {
-					continue
-				}
-				seenIDs[ruleID] = struct{}{}
-			}
-
-			if len(rule.Alerts) == 0 {
-				if applyFilters {
-					continue
-				}
-				rule.Alerts = []k8s.PrometheusRuleAlert{}
-				filteredRules = append(filteredRules, rule)
-				continue
 			}
 
 			relabeledAlerts := make([]k8s.PrometheusRuleAlert, 0, len(rule.Alerts))
@@ -149,6 +138,12 @@ func (c *client) EnrichRules(ctx context.Context, req k8s.GetRulesRequest) ([]k8
 				continue
 			}
 
+			if ruleID := rule.Labels[k8s.AlertRuleLabelId]; ruleID != "" {
+				if _, seen := seenIDs[ruleID]; seen {
+					continue
+				}
+				seenIDs[ruleID] = struct{}{}
+			}
 			filteredRules = append(filteredRules, rule)
 		}
 
@@ -230,7 +225,11 @@ func applyRelabeledRuleLabels(rule *k8s.AlertingRule, match *monitoringv1.Rule) 
 		labelsOut[k8s.AlertSourceLabel] = source
 	}
 	if source == k8s.AlertSourceUser {
-		labelsOut[userNamespaceLabel] = rule.Labels[userNamespaceLabel]
+		if ns, ok := rule.Labels[userNamespaceLabel]; ok {
+			labelsOut[userNamespaceLabel] = ns
+		} else {
+			delete(labelsOut, userNamespaceLabel)
+		}
 	}
 	rule.Labels = labelsOut
 }
@@ -244,6 +243,7 @@ func findRelabeledMatch(rule *k8s.AlertingRule, file, group string, candidates [
 	var match *monitoringv1.Rule
 	served := filterBusinessLabels(rule.Labels)
 	user := rule.Labels[k8s.AlertSourceLabel] == k8s.AlertSourceUser
+	servedNamespace, hasServedNamespace := served[userNamespaceLabel]
 	if user {
 		delete(served, userNamespaceLabel)
 	}
@@ -278,10 +278,19 @@ func findRelabeledMatch(rule *k8s.AlertingRule, file, group string, candidates [
 		}
 		original := filterBusinessLabels(origin.EffectiveLabels)
 		if user {
-			// promRuleMatchesSpec checks the enforced namespace against the
-			// CR and it is the only label serve time may add on top of the
-			// CR's own labels. Any other unexpected label means the served
-			// rule is not the cached rule: leave the row unmanaged.
+			// promRuleMatchesSpec matches an enforcing serve through the
+			// injected matcher, so the served expression differs from the
+			// candidate as stored; the enforced namespace is verified
+			// against the CR there and is the only label serve time may add
+			// on top of the CR's own labels. Any other serve matches the
+			// candidate exactly as stored, so its namespace label is
+			// authored and must equal the original spec's, or the served
+			// rule is a different spec: leave the row unmanaged.
+			authoredNamespace, hasAuthoredNamespace := original[userNamespaceLabel]
+			if canonicalizeExpr(rule.Query, "") == canonicalizeExpr(candidate.Expr.String(), "") &&
+				(hasServedNamespace != hasAuthoredNamespace || servedNamespace != authoredNamespace) {
+				continue
+			}
 			delete(original, userNamespaceLabel)
 		}
 		if !maps.Equal(served, original) {
@@ -316,7 +325,7 @@ func originForServedGroup(candidate *k8s.CachedRule, group string) (k8s.RuleOrig
 }
 
 // userNamespaceLabel is the label the user workload Prometheus enforces on
-// every rule, set to the rule's namespace.
+// non-exempt rule, set to the rule's namespace.
 const userNamespaceLabel = "namespace"
 
 // ruleFileMatches reports whether a served rule group's file belongs to one
@@ -343,14 +352,29 @@ func promRuleMatchesSpec(rule *k8s.AlertingRule, candidate *monitoringv1.Rule) b
 	if rule.Name == "" || candidateName == "" || rule.Name != candidateName {
 		return false
 	}
-	var enforcedNamespace string
+	candidateExpr := canonicalizeExpr(candidate.Expr.String(), "")
 	if rule.Labels[k8s.AlertSourceLabel] == k8s.AlertSourceUser {
-		enforcedNamespace = rule.Labels[userNamespaceLabel]
-		if enforcedNamespace == "" || enforcedNamespace != candidate.Labels[k8s.PrometheusRuleLabelNamespace] {
+		// Namespaces listed in the user workload Prometheus
+		// namespacesWithoutLabelEnforcement are served without the enforced
+		// namespace label and without the injected matcher, while enforcing
+		// namespaces serve the query with the matcher injected. A rule moved
+		// between the two carries either form, so first compare the candidate
+		// exactly as stored and only then the enforced form.
+		servedExpr := canonicalizeExpr(rule.Query, "")
+		if servedExpr != "" && servedExpr == candidateExpr &&
+			durationMatches(rule.Duration, candidate.For) {
+			return true
+		}
+		enforcedNamespace := rule.Labels[userNamespaceLabel]
+		// The served rule file still ties the rule to its PrometheusRule, so
+		// the namespace is only checked when present.
+		if enforcedNamespace != "" && enforcedNamespace != candidate.Labels[k8s.PrometheusRuleLabelNamespace] {
 			return false
 		}
+		return servedExpr == canonicalizeExpr(candidate.Expr.String(), enforcedNamespace) &&
+			durationMatches(rule.Duration, candidate.For)
 	}
-	if canonicalizeExpr(rule.Query, "") != canonicalizeExpr(candidate.Expr.String(), enforcedNamespace) {
+	if canonicalizeExpr(rule.Query, "") != candidateExpr {
 		return false
 	}
 	return durationMatches(rule.Duration, candidate.For)

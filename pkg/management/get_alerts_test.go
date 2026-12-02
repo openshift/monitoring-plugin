@@ -8,6 +8,7 @@ import (
 
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	"github.com/prometheus/prometheus/model/relabel"
+	"github.com/stretchr/testify/require"
 
 	alertrule "github.com/openshift/monitoring-plugin/pkg/alert_rule"
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
@@ -783,5 +784,104 @@ func TestGetAlerts_RelabelConfigsAndRulesComeFromOneSnapshot(t *testing.T) {
 	}
 	if got := alerts[0].AlertRuleId; got != "rid-current" {
 		t.Errorf("alert rule ID: want the snapshot's current %q, got %q", "rid-current", got)
+	}
+}
+
+func TestGetAlerts_StampedFallbackUsesAlertSource(t *testing.T) {
+	for _, source := range []string{k8s.AlertSourcePlatform, k8s.AlertSourceUser} {
+		t.Run(source, func(t *testing.T) {
+			namespace := "tenant"
+			if source == k8s.AlertSourcePlatform {
+				namespace = k8s.ClusterMonitoringNamespace
+			}
+			// The dropped copy carries the rule ID and the alert's source; the
+			// fallback must classify the stamped alert from it, not from an
+			// arbitrary same-ID rule of a different source.
+			dropped := monitoringv1.Rule{
+				Alert: "SharedAlert",
+				Labels: map[string]string{
+					k8s.AlertRuleLabelId:                    "shared",
+					k8s.AlertRuleDroppedLabel:               k8s.AlertRuleDroppedValue,
+					k8s.PrometheusRuleLabelNamespace:        namespace,
+					k8s.PrometheusRuleLabelName:             "shared-rule",
+					k8s.AlertRuleClassificationComponentKey: "networking",
+				},
+			}
+			mock := &testutils.MockClient{
+				PrometheusAlertsFunc: func() k8s.PrometheusAlertsInterface {
+					return &testutils.MockPrometheusAlertsInterface{
+						FetchAlertsFunc: func(context.Context, k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+							return []k8s.PrometheusAlert{{Labels: map[string]string{
+								managementlabels.AlertNameLabel: "SharedAlert", k8s.AlertRuleLabelId: "shared", k8s.AlertSourceLabel: source,
+							}}}, nil, nil
+						},
+					}
+				},
+				RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+					return &testutils.MockRelabeledRulesInterface{
+						SnapshotRules: []monitoringv1.Rule{dropped},
+						GetFunc: func(context.Context, string) (monitoringv1.Rule, bool) {
+							t.Fatal("fallback must not use an arbitrary same-ID primary")
+							return monitoringv1.Rule{}, false
+						},
+					}
+				},
+				NamespaceFunc: func() k8s.NamespaceInterface {
+					return &testutils.MockNamespaceInterface{MonitoringNamespaces: map[string]bool{k8s.ClusterMonitoringNamespace: true}}
+				},
+			}
+			alerts, _, err := management.New(t.Context(), mock).EnrichAlerts(t.Context(), k8s.GetAlertsRequest{})
+			require.NoError(t, err)
+			require.Len(t, alerts, 1)
+			require.Equal(t, "networking", alerts[0].AlertComponent)
+			require.Equal(t, source, alerts[0].Labels[k8s.AlertSourceLabel])
+		})
+	}
+}
+
+func TestGetAlerts_SharedRuleMatchKeepsAlertSource(t *testing.T) {
+	for _, tc := range []struct {
+		name, alertSource, ruleNs string
+	}{
+		{"user copy primary keeps platform alert source", k8s.AlertSourcePlatform, "app-team"},
+		{"platform copy primary keeps user alert source", k8s.AlertSourceUser, k8s.ClusterMonitoringNamespace},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// One content-shared rule ID: the entry carries no source label
+			// (production cache entries never do), so its primary copy can be
+			// a user or platform copy regardless of the alert's own source.
+			shared := monitoringv1.Rule{
+				Alert: "SharedAlert",
+				Labels: map[string]string{
+					k8s.AlertRuleLabelId:                    "shared",
+					k8s.PrometheusRuleLabelNamespace:        tc.ruleNs,
+					k8s.PrometheusRuleLabelName:             "shared-rule",
+					k8s.AlertRuleClassificationComponentKey: "networking",
+				},
+			}
+			mock := &testutils.MockClient{
+				PrometheusAlertsFunc: func() k8s.PrometheusAlertsInterface {
+					return &testutils.MockPrometheusAlertsInterface{
+						FetchAlertsFunc: func(context.Context, k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+							return []k8s.PrometheusAlert{{Labels: map[string]string{
+								managementlabels.AlertNameLabel: "SharedAlert", k8s.AlertSourceLabel: tc.alertSource,
+							}}}, nil, nil
+						},
+					}
+				},
+				RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+					return &testutils.MockRelabeledRulesInterface{SnapshotRules: []monitoringv1.Rule{shared}}
+				},
+				NamespaceFunc: func() k8s.NamespaceInterface {
+					return &testutils.MockNamespaceInterface{MonitoringNamespaces: map[string]bool{k8s.ClusterMonitoringNamespace: true}}
+				},
+			}
+			alerts, _, err := management.New(t.Context(), mock).EnrichAlerts(t.Context(), k8s.GetAlertsRequest{})
+			require.NoError(t, err)
+			require.Len(t, alerts, 1)
+			require.Equal(t, "shared", alerts[0].AlertRuleId)
+			require.Equal(t, "networking", alerts[0].AlertComponent)
+			require.Equal(t, tc.alertSource, alerts[0].Labels[k8s.AlertSourceLabel])
+		})
 	}
 }

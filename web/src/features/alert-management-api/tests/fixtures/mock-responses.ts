@@ -152,16 +152,21 @@ export const getMockRulesResponse = (): GetRulesResponse => {
   const response: GetRulesResponse = {
     data: {
       groups: [...structuredClone(rulesResponse.data.groups), structuredClone(namespaceRules)].map(
-        (group) => ({
+        (group, groupIndex) => ({
           ...group,
           interval: 30,
           limit: 0,
           evaluationTime: 0,
           lastEvaluation: new Date(mockTime).toISOString(),
-          rules: group.rules.map((rule) => ({
+          rules: group.rules.map((rule, ruleIndex) => ({
             ...rule,
-            alertingRuleEnabled: true,
             type: 'alerting',
+            alertComponent: components[(groupIndex + ruleIndex) % components.length],
+            alertLayer:
+              rule.labels.prometheus === 'openshift-monitoring/k8s' ? 'cluster' : 'namespace',
+            alertingRuleEnabled:
+              rule.alerts.some((alert) => alert.state === 'pending') ||
+              (groupIndex + ruleIndex) % 4 !== 0,
             state: 'state' in rule ? rule.state : (rule.alerts[0]?.state ?? 'inactive'),
             keepFiringFor: 0,
             health: 'ok',
@@ -184,16 +189,10 @@ export const getMockRulesResponse = (): GetRulesResponse => {
       rule.labels.openshift_io_rule_managed_by = groupIndex === 0 ? 'operator' : 'gitops';
       rule.labels.team = groupIndex === 0 ? 'platform' : 'application';
       rule.labels.environment = ruleIndex % 2 === 0 ? 'production' : 'staging';
-      // UI-only metadata until the management read API exposes enablement.
-      // Keep pending examples available in the data-driven state filters.
-      const hasPendingAlerts =
-        rule.type === 'alerting' && rule.alerts.some((alert) => alert.state === 'pending');
-      const alertingRuleEnabled = hasPendingAlerts || (groupIndex + ruleIndex) % 4 !== 0;
-      Object.assign(rule, { alertingRuleEnabled });
       if (rule.type !== 'alerting') {
         return;
       }
-      if (!alertingRuleEnabled) {
+      if (!rule.alertingRuleEnabled) {
         rule.alerts = [];
         rule.state = 'inactive';
       }

@@ -48,9 +48,10 @@ The plugin intentionally reads from only the in-cluster Alertmanager endpoints. 
 `GET /api/v1/alerting/rules` includes `alertingRuleEnabled` on every alerting
 rule. It is `false` when the current platform alert relabel configuration drops
 the rule's labels (including `alertname`), and `true` otherwise.
-`alertingRuleEnabled: false` means alerts are suppressed by platform alert
-relabeling. Prometheus continues evaluating the rule; this flag does not disable
-rule evaluation. This status is independent of whether the rule has active alerts.
+`alertingRuleEnabled: false` means the rule's own labels do not pass the
+platform alert relabeling rules. Prometheus continues evaluating the rule;
+this flag does not disable rule evaluation. This status is independent of
+whether the rule has active alerts.
 The status reflects the rule's own labels: each alert is filtered by its own
 labels, including labels derived from the expression such as `instance` or
 `pod`. An alert whose labels satisfy a keep configuration can therefore still
@@ -89,6 +90,12 @@ changes cause a conflict rather than overwriting or deleting a changed object.
 
 Identical rule copies share an ID. Their canonical write target and metadata
 come from the first origin ordered by namespace, PrometheusRule name, and group.
+
+Every alerting rule also includes `alertComponent` and `alertLayer`, derived
+from the same classification as alerts (see
+[alert rule classification](alert-rule-classification.md)). Rules use static
+classification only; `_from` labels are resolved per alert on the alerts
+endpoint. Recording rules do not include these fields.
 
 | Operation                                     | Single                                   | Bulk                            |
 | --------------------------------------------- | ---------------------------------------- | ------------------------------- |

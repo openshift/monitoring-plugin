@@ -61,6 +61,10 @@ export type AlertingRuleAnnotations = { [key: string]: string };
 export interface AlertingRule {
   /** Whether the rule's labels, including alertname, are retained by the current platform alert relabel configuration. alertingRuleEnabled: false means alerts are suppressed by platform alert relabeling. Prometheus continues evaluating the rule; this flag does not disable rule evaluation. This status is independent of whether the rule has active alerts. The status reflects the rule's own labels: each alert is filtered by its own labels, including labels derived from the expression such as instance or pod. An alert whose labels satisfy a keep configuration can therefore still be returned for a rule whose alertingRuleEnabled is false. User workload rules are always enabled because platform alert relabeling does not apply to them. */
   alertingRuleEnabled: boolean;
+  /** Component the rule's alerts are classified into, derived from the rule labels via the shared component matcher tables and the openshift_io_alert_rule_component override label when valid. Unmatched rules are classified as "others". Static classification only: dynamic _from overrides are resolved per alert on the alerts endpoint, not on rules. */
+  alertComponent: string;
+  /** Layer the rule's alerts are classified into: "cluster" or "namespace". Derived from the component match when a matcher applies, or from rule source metadata otherwise. The fallback uses the source marker, the owning PrometheusRule namespace, or the prometheus source label. A valid openshift_io_alert_rule_layer override takes precedence. */
+  alertLayer: string;
   state: string;
   name: string;
   query: string;
