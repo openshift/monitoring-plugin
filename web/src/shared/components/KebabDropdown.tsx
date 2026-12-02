@@ -10,7 +10,12 @@ const KebabDropdown: FC<{
   onMouseEnter?: MouseEventHandler;
   ariaLabel?: string;
 }> = ({ dropdownItems, onMouseEnter, ariaLabel = 'Menu toggle' }) => {
-  const [isOpen, setIsOpen, setOpen, setClosed] = useBoolean(false);
+  const {
+    value: isOpen,
+    toggle: toggleIsOpen,
+    setTrue: setOpen,
+    setFalse: setClosed,
+  } = useBoolean();
 
   return (
     <Dropdown
@@ -25,7 +30,7 @@ const KebabDropdown: FC<{
           data-test-id="kebab-button"
           data-test={DataTestIDs.KebabDropdownButton}
           variant="plain"
-          onClick={setIsOpen}
+          onClick={toggleIsOpen}
           onMouseEnter={onMouseEnter}
           isExpanded={isOpen}
         >

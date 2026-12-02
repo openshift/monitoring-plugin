@@ -529,7 +529,7 @@ const ExpireAllSilencesButton: FC<ExpireAllSilencesButtonProps> = ({
   const { perspective } = usePerspective();
   const { namespace } = useMonitoringNamespace();
 
-  const [isInProgress, , setInProgress, setNotInProgress] = useBoolean(false);
+  const { value: isInProgress, setTrue: setInProgress, setFalse: setNotInProgress } = useBoolean();
 
   const onClick = () => {
     setInProgress();
