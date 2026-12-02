@@ -1,10 +1,4 @@
 import type { Mock } from 'vitest';
-vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({ K8sResourceCommon: {} }));
-vi.mock('@/features/logging/utils/cancellable-fetch', () => ({ cancellableFetch: vi.fn() }));
-vi.mock('@/features/logging/utils/loki-client', () => ({
-  executeLabelValue: vi.fn(),
-  executeSeries: vi.fn(),
-}));
 
 import {
   availableAttributes,
@@ -19,6 +13,13 @@ import {
 import { cancellableFetch } from '@/features/logging/utils/cancellable-fetch';
 import { Config, Schema } from '@/features/logging/utils/logs-types';
 import { executeLabelValue, executeSeries } from '@/features/logging/utils/loki-client';
+
+vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({ K8sResourceCommon: {} }));
+vi.mock('@/features/logging/utils/cancellable-fetch', () => ({ cancellableFetch: vi.fn() }));
+vi.mock('@/features/logging/utils/loki-client', () => ({
+  executeLabelValue: vi.fn(),
+  executeSeries: vi.fn(),
+}));
 
 const mockCancellableFetch = cancellableFetch as Mock;
 const mockExecuteLabelValue = executeLabelValue as Mock;
