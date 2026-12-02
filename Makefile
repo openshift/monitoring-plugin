@@ -53,6 +53,10 @@ lint-frontend:
 	cd web && npm run lint
 	cd web && npm run lint:tsc:cypress
 
+.PHONY: react-doctor-frontend
+react-doctor-frontend:
+	cd web && npm run doctor:ci
+
 .PHONY: install-backend
 install-backend:
 	go mod download
