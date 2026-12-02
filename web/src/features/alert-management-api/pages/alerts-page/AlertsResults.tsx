@@ -56,7 +56,7 @@ export function AlertsResults({ alerts, filters }: AlertsResultsProps) {
 
   const isAggregated = searchParams.get(QueryParams.Aggregate) !== '0';
 
-  const columnsParam = searchParams.get('columns');
+  const columnsParam = searchParams.get(QueryParams.Columns);
   const visibleColumns = useMemo(
     () => parseTableColumns(columnsParam, alertColumns, defaultAlertColumns, ['name', 'severity']),
     [columnsParam],
@@ -94,11 +94,11 @@ export function AlertsResults({ alerts, filters }: AlertsResultsProps) {
   const saveColumns = (newColumns: AlertColumn[]) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      next.set('columns', JSON.stringify(newColumns));
+      next.set(QueryParams.Columns, JSON.stringify(newColumns));
       if (!newColumns.includes(sort.column)) {
-        next.delete('sort');
-        next.delete('sortDirection');
-        next.set('page', '1');
+        next.delete(QueryParams.Sort);
+        next.delete(QueryParams.SortDirection);
+        next.set(QueryParams.Page, '1');
       }
       return next;
     });
@@ -140,11 +140,11 @@ export function AlertsResults({ alerts, filters }: AlertsResultsProps) {
                     next.set(QueryParams.Aggregate, '0');
                   }
                   if (page !== 1) {
-                    next.set('page', '1');
+                    next.set(QueryParams.Page, '1');
                   }
                   if (!checked && sort.column === 'total') {
-                    next.delete('sort');
-                    next.delete('sortDirection');
+                    next.delete(QueryParams.Sort);
+                    next.delete(QueryParams.SortDirection);
                   }
                   return next;
                 });

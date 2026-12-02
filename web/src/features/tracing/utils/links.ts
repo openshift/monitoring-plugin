@@ -1,4 +1,5 @@
 // Note: this file must be kept in sync with the route definitions in console-extensions.json
+import { QueryParams } from '@/shared/constants/query-params';
 
 export function linkToTrace() {
   // by capturing the entire URL search params, we can provide a breadcrumb to the previous page
@@ -14,7 +15,7 @@ export function linkToSpan() {
   // by capturing the entire URL search params, we can provide a breadcrumb to the previous page
   // with the Tempo instance and query filled out
   const params = new URLSearchParams(window.location.search);
-  params.set('selectSpan', 'SPANID');
+  params.set(QueryParams.SelectSpan, 'SPANID');
 
   // add ${...} syntax after the URL is URL-encoded, because the characters ${} must not be
   // URL-encoded
