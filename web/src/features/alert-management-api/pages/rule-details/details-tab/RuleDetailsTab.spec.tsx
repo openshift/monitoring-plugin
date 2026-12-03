@@ -8,7 +8,12 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),
   ResourceIcon: () => <span>AR</span>,
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, string | number>) =>
+      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => String(values?.[name] ?? name)),
+  }),
+}));
 
 const fullRule = makeManagedRule({
   name: 'HighCPU',
@@ -23,11 +28,13 @@ const fullRule = makeManagedRule({
     team: 'platform',
     openshift_io_alert_rule_component: 'etcd',
     openshift_io_prometheus_rule_name: 'user-rules',
+    openshift_io_prometheus_rule_namespace: 'openshift-monitoring',
   },
   annotations: {
     description: 'The CPU usage is too high.',
     summary: 'High CPU usage',
     runbook_url: 'https://example.com/runbook',
+    dashboard_url: 'https://example.com/dashboard',
   },
 });
 
@@ -50,7 +57,16 @@ it('renders every field for a rule with annotations, labels, and a PrometheusRul
   expect(screen.getByText('1m')).toBeDefined();
   expect(screen.getByRole('link', { name: /example\.com\/runbook/ })).toBeDefined();
   expect(screen.getByText('PrometheusRule')).toBeDefined();
-  expect(screen.getByText('user-rules')).toBeDefined();
+  expect(screen.getByText('user-rules (namespace: openshift-monitoring)')).toBeDefined();
+  expect(screen.getByText('Dashboards')).toBeDefined();
+  expect(screen.getByRole('link', { name: /example\.com\/dashboard/ })).toBeDefined();
+  expect(
+    screen.getByLabelText('Duration the alert must be firing before it is considered active'),
+  ).toBeDefined();
+  expect(
+    screen.getByLabelText('The Prometheus rule resource that contains this alert'),
+  ).toBeDefined();
+  expect(screen.getByLabelText('Related dashboards for this alert')).toBeDefined();
 });
 
 it('hides absent annotations and PrometheusRule while rendering the remaining fields', () => {
@@ -69,6 +85,7 @@ it('hides absent annotations and PrometheusRule while rendering the remaining fi
   expect(screen.queryByText('Description')).toBeNull();
   expect(screen.queryByText('Summary')).toBeNull();
   expect(screen.queryByText('Runbook')).toBeNull();
+  expect(screen.queryByText('Dashboards')).toBeNull();
   expect(screen.queryByText('PrometheusRule')).toBeNull();
   expect(screen.getByText('team')).toBeDefined();
   expect(screen.getByText('-')).toBeDefined();

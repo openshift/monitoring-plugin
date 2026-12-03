@@ -68,10 +68,27 @@ export function RuleDetailsTab({ rule }: { rule: ManagedRule }) {
       />
       <DetailsField
         name={t('For')}
+        helpText={t('Duration the alert must be firing before it is considered active')}
         description={
           <>{rule.duration === 0 ? '-' : formatPrometheusDuration(rule.duration * 1000)}</>
         }
       />
+      {rule.prometheusRuleName && (
+        <DetailsField
+          name={t('PrometheusRule')}
+          helpText={t('The Prometheus rule resource that contains this alert')}
+          description={
+            <>
+              {rule.namespace
+                ? t('{{name}} (namespace: {{namespace}})', {
+                    name: rule.prometheusRuleName,
+                    namespace: rule.namespace,
+                  })
+                : rule.prometheusRuleName}
+            </>
+          }
+        />
+      )}
       {annotations.runbook_url && (
         <DetailsField
           name={t('Runbook')}
@@ -80,8 +97,14 @@ export function RuleDetailsTab({ rule }: { rule: ManagedRule }) {
           }
         />
       )}
-      {rule.prometheusRuleName && (
-        <DetailsField name={t('PrometheusRule')} description={<>{rule.prometheusRuleName}</>} />
+      {annotations.dashboard_url && (
+        <DetailsField
+          name={t('Dashboards')}
+          helpText={t('Related dashboards for this alert')}
+          description={
+            <ExternalLink href={annotations.dashboard_url} text={annotations.dashboard_url} />
+          }
+        />
       )}
     </DescriptionList>
   );

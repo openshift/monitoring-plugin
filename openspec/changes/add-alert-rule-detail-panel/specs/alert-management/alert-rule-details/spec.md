@@ -32,7 +32,7 @@ Selecting a rule name in the rules table SHALL open that rule's details panel wi
 
 ### Requirement: Details tab content
 
-The Details tab SHALL present name, description, source, alert scope, component, labels, severity, expression, `for`, summary, runbook, and PrometheusRule for the selected rule. Labels MUST exclude internal metadata labels (`alertname` and labels prefixed with `openshift_io_`). Optional annotation fields MUST be omitted when absent.
+The Details tab SHALL present name, description, source, alert scope, component, labels, severity, expression, `for`, summary, runbook, dashboards, and PrometheusRule for the selected rule. The PrometheusRule value MUST include the rule namespace when known. Labels MUST exclude internal metadata labels (`alertname` and labels prefixed with `openshift_io_`). Optional annotation fields MUST be omitted when absent.
 
 #### Scenario: Full rule
 - **WHEN** a rule has annotations and a PrometheusRule label
