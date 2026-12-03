@@ -10,6 +10,11 @@ import { ImpactedItemsSection } from '@/features/alert-management-api/components
 
 const bounds = (locator: Locator) => locator.element().getBoundingClientRect();
 
+// Matches the viewport in vitest.browser.config.mts so tests that resize it don't leak.
+afterEach(async () => {
+  await page.viewport(1000, 660);
+});
+
 it('lays out the title, description, form, impacted items, and footer in order', async () => {
   const description = 'Changes apply to all selected items.';
   const onSubmit = vi.fn((event: FormEvent) => event.preventDefault());
