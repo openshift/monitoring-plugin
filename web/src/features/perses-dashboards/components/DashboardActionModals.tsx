@@ -50,6 +50,7 @@ import {
   useUpdateDashboardMutation,
 } from '@/features/perses-dashboards/utils/dashboard-api';
 import { generateMetadataName } from '@/features/perses-dashboards/utils/dashboard-utils';
+import { QueryParams } from '@/shared/constants/query-params';
 import { getDashboardUrl, usePerspective } from '@/shared/hooks/usePerspective';
 
 interface ActionModalProps {
@@ -326,9 +327,9 @@ export const DuplicateActionModal = ({ dashboard, isOpen, onClose }: ActionModal
         handleClose();
 
         const dashboardUrl = getDashboardUrl(perspective);
-        const dashboardParam = `dashboard=${createdDashboard.metadata.name}`;
-        const projectParam = `project=${createdDashboard.metadata.project}`;
-        const editModeParam = `edit=true`;
+        const dashboardParam = `${QueryParams.Dashboard}=${createdDashboard.metadata.name}`;
+        const projectParam = `${QueryParams.Project}=${createdDashboard.metadata.project}`;
+        const editModeParam = `${QueryParams.Edit}=true`;
         navigate(`${dashboardUrl}?${dashboardParam}&${projectParam}&${editModeParam}`);
       },
       onError: (err) => {

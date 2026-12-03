@@ -18,6 +18,7 @@ import { usePerses } from '@/features/perses-dashboards/hooks/usePerses';
 import type { DashboardVerb } from '@/features/perses-dashboards/hooks/usePersesDashboardAccess';
 import { useCreateProjectMutation } from '@/features/perses-dashboards/utils/dashboard-api';
 import { persesDashboardDataTestIDs } from '@/shared/constants/data-test';
+import { QueryParams } from '@/shared/constants/query-params';
 import { getDashboardUrl, usePerspective } from '@/shared/hooks/usePerspective';
 import { ALL_NAMESPACES_KEY } from '@/shared/utils/utils';
 
@@ -116,9 +117,9 @@ export const useDashboardNavigation = () => {
 
   const navigateToDashboard = (dashboard: DashboardResource, editMode = true) => {
     const dashboardUrl = getDashboardUrl(perspective);
-    const dashboardParam = `dashboard=${dashboard.metadata.name}`;
-    const projectParam = `project=${dashboard.metadata.project}`;
-    const editModeParam = editMode ? `edit=true` : '';
+    const dashboardParam = `${QueryParams.Dashboard}=${dashboard.metadata.name}`;
+    const projectParam = `${QueryParams.Project}=${dashboard.metadata.project}`;
+    const editModeParam = editMode ? `${QueryParams.Edit}=true` : '';
     const queryParams = [dashboardParam, projectParam, editModeParam].filter(Boolean).join('&');
     navigate(`${dashboardUrl}?${queryParams}`);
   };

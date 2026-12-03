@@ -6,6 +6,7 @@ import {
   URIRef,
 } from '@/features/troubleshooting/korrel8r/types';
 import { Period, Range } from '@/features/troubleshooting/utils/time';
+import { QueryParams } from '@/shared/constants/query-params';
 
 export class MetricDomain extends Domain {
   constructor() {
@@ -32,17 +33,17 @@ export class MetricDomain extends Domain {
     const [start, end] = period?.startEnd() ?? [];
     return new URIRef('monitoring/query-browser', {
       query0: query.selector,
-      start: start ? String(start.getTime()) : undefined,
-      end: end ? String(end.getTime()) : undefined,
+      [QueryParams.Start]: start ? String(start.getTime()) : undefined,
+      [QueryParams.End]: end ? String(end.getTime()) : undefined,
     });
   }
 
   linkToPeriod(link: URIRef): Period | undefined {
-    const startParam = link.searchParams.get('start');
+    const startParam = link.searchParams.get(QueryParams.Start);
     if (!startParam) return undefined;
     const start = new Date(Number(startParam));
     if (isNaN(start.getTime())) return undefined;
-    const endParam = link.searchParams.get('end');
+    const endParam = link.searchParams.get(QueryParams.End);
     const end = endParam ? new Date(Number(endParam)) : new Date();
     if (isNaN(end.getTime())) return undefined;
     return new Range(start, end);

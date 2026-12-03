@@ -25,4 +25,14 @@ export enum QueryParams {
   End = 'end',
   Edit = 'edit',
   Query = 'query',
+  // Logs and traces use `q`, distinct from `query`.
+  Q = 'q',
+  Tenant = 'tenant',
+  Direction = 'direction',
+  Schema = 'schema',
+  ShowResources = 'showResources',
+  ShowStats = 'showStats',
+  Timezone = 'tz',
+  Limit = 'limit',
+  SelectSpan = 'selectSpan',
 }
