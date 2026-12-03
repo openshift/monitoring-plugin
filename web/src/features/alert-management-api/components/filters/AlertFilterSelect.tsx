@@ -33,7 +33,6 @@ type Props = {
   placeholder: string;
   options: Option[];
   renderOptionLabel?: (option: Option) => ReactNode;
-  isSingleSelect?: boolean;
   selected: string[];
   onChange: (selected: string[]) => void;
   emptyHint?: string;
@@ -45,10 +44,6 @@ type Props = {
   toggleProps?: SelectToggleProps;
 };
 
-const focusSearch = (input: HTMLInputElement | null) => {
-  input?.focus();
-};
-
 export function AlertFilterSelect({
   filterKey,
   label,
@@ -56,7 +51,6 @@ export function AlertFilterSelect({
   placeholder,
   options,
   renderOptionLabel,
-  isSingleSelect = false,
   selected,
   onChange,
   emptyHint,
@@ -99,20 +93,13 @@ export function AlertFilterSelect({
         ))}
       <Select
         id={`${DataTestIDs.AlertManagementAPI.FilterSelectPrefix}-${filterKey}`}
-        role={isSingleSelect ? 'listbox' : 'menu'}
+        role="menu"
         aria-label={label}
         isOpen={isOpen}
-        selected={isSingleSelect ? selected[0] : selected}
+        selected={selected}
         onOpenChange={setOpenState}
         onSelect={(_event, value) => {
           if (typeof value !== 'string') {
-            return;
-          }
-          if (isSingleSelect) {
-            if (value !== selected[0]) {
-              onChange([value]);
-            }
-            setOpenState(false);
             return;
           }
           onChange(
@@ -125,7 +112,7 @@ export function AlertFilterSelect({
           <MenuToggle
             {...toggleProps}
             ref={toggleRef}
-            aria-haspopup={isSingleSelect ? 'listbox' : 'menu'}
+            aria-haspopup="menu"
             isExpanded={isOpen}
             isFullWidth
             isInForm
@@ -141,7 +128,6 @@ export function AlertFilterSelect({
           <MenuSearch>
             <MenuSearchInput>
               <SearchInput
-                ref={isSingleSelect ? focusSearch : undefined}
                 id={`${DataTestIDs.AlertManagementAPI.FilterSearchInputPrefix}-${filterKey}`}
                 aria-label={searchLabel}
                 placeholder={searchPlaceholder ?? searchLabel}
@@ -163,7 +149,7 @@ export function AlertFilterSelect({
               <SelectOption
                 key={option.value}
                 value={option.value}
-                hasCheckbox={!isSingleSelect}
+                hasCheckbox
                 isSelected={selected.includes(option.value)}
               >
                 {renderOptionLabel ? renderOptionLabel(option) : option.label}

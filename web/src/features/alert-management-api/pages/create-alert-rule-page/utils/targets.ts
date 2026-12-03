@@ -67,6 +67,48 @@ export const toPrometheusRuleOptions = (rules: K8sResourceKind[]): PrometheusRul
     .filter((option): option is PrometheusRuleOption => option !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
 
+// Listing one project at a time is required (a cluster-scoped list is denied to
+// project-scoped users), but issuing every request at once storms the API server
+// on clusters with many projects.
+const MAX_CONCURRENT_PROJECT_LISTINGS = 8;
+
+export type PrometheusRuleListing = {
+  options: PrometheusRuleOption[];
+  failedNamespaces: string[];
+};
+
+/**
+ * Lists PrometheusRules with bounded concurrency. A failed project is reported
+ * instead of thrown: one forbidden project must not hide the rules in the rest.
+ */
+export const listPrometheusRules = async (
+  namespaces: string[],
+  list: (namespace: string) => Promise<K8sResourceKind[]>,
+  concurrency = MAX_CONCURRENT_PROJECT_LISTINGS,
+): Promise<PrometheusRuleListing> => {
+  const options: PrometheusRuleOption[] = [];
+  const failedNamespaces: string[] = [];
+  let next = 0;
+
+  const worker = async () => {
+    while (next < namespaces.length) {
+      const namespace = namespaces[next];
+      next += 1;
+      try {
+        options.push(...toPrometheusRuleOptions(await list(namespace)));
+      } catch {
+        failedNamespaces.push(namespace);
+      }
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, namespaces.length) }, () => worker()),
+  );
+
+  return { options, failedNamespaces };
+};
+
 export type PrometheusRuleGroup = {
   namespace: string;
   rules: PrometheusRuleOption[];

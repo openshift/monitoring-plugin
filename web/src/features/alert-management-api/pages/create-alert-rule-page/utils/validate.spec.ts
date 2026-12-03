@@ -214,6 +214,8 @@ describe('validatePlacement', () => {
     'team_a_rules',
     'team a rules',
     'team..a.rules',
+    'a'.repeat(64),
+    'a'.repeat(253),
   ])('rejects the PrometheusRule name %s', (prometheusRuleName) => {
     expect(validatePlacement(userDefined({ prometheusRuleName }))).toBe(
       'PrometheusRule name must be a valid DNS subdomain name',
@@ -226,12 +228,17 @@ describe('validatePlacement', () => {
     );
   });
 
-  it.each(['rules', 'team-a-rules', 'team.a.rules', '0-rules', 'a'.repeat(253)])(
+  it.each(['rules', 'team-a-rules', 'team.a.rules', '0-rules', 'a'.repeat(63)])(
     'accepts the PrometheusRule name %s',
     (prometheusRuleName) => {
       expect(validatePlacement(userDefined({ prometheusRuleName }))).toBeNull();
     },
   );
+
+  it('accepts labels of 63 characters separated by dots', () => {
+    const name = ['a'.repeat(63), 'b'.repeat(63), 'c'.repeat(63), 'd'.repeat(61)].join('.');
+    expect(validatePlacement(userDefined({ prometheusRuleName: name }))).toBeNull();
+  });
 
   it('accepts a complete target', () => {
     expect(validatePlacement(userDefined({}))).toBeNull();
