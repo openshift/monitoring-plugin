@@ -440,3 +440,11 @@ it('validates URL column configuration and preserves valid order without duplica
   expect(defaultRuleColumns).not.toContain('namespace');
   expect(defaultRuleColumns).not.toContain('managedBy');
 });
+
+it('exposes the PrometheusRule name from the rule metadata label', () => {
+  expect(
+    toManagedRule(makeRule({ labels: { openshift_io_prometheus_rule_name: 'user-rules' } }))
+      .prometheusRuleName,
+  ).toBe('user-rules');
+  expect(toManagedRule(makeRule({ labels: { team: 'platform' } })).prometheusRuleName).toBe('');
+});

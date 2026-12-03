@@ -4,8 +4,8 @@ import { t_global_spacer_lg } from '@patternfly/react-tokens';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
+import { DetailsField } from '@/features/alert-management-api/components/details/DetailsField';
 import { AlertFollowUpSteps } from '@/features/alert-management-api/pages/alert-details/details-tab/AlertFollowUpSteps';
-import { DetailsField } from '@/features/alert-management-api/pages/alert-details/details-tab/DetailsField';
 import type { ManagedAlert } from '@/features/alert-management-api/types/types';
 import { getAlertRuleDetailsUrl } from '@/features/alert-management-api/utils/urls';
 import { AlertState, AlertStateDescription } from '@/shared/components/AlertState';

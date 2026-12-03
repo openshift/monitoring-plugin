@@ -130,9 +130,12 @@ const getRules = (rulesResponse: GetRulesResponse): RuleWithEnablement[] => {
         })),
       })),
   }));
-  return getAlertsAndRules({ groups }).rules.map((rule) => ({
-    ...rule,
-    id: rule.labels[ALERT_RULE_ID_LABEL] || rule.id,
-    sourceId: rule.labels[ALERT_SOURCE_LABEL] || rule.sourceId,
-  }));
+  return groups.flatMap((group) =>
+    getAlertsAndRules({ groups: [group] }).rules.map((rule) => ({
+      ...rule,
+      id: rule.labels[ALERT_RULE_ID_LABEL] || rule.id,
+      sourceId: rule.labels[ALERT_SOURCE_LABEL] || rule.sourceId,
+      groupName: group.name,
+    })),
+  );
 };
