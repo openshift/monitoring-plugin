@@ -160,10 +160,10 @@ const addNewRule = async (name: string, project = 'team-a') => {
   fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleNameInput), {
     target: { value: name },
   });
-  await act(async () =>
-    fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect)),
-  );
-  await act(async () => fireEvent.click(await screen.findByRole('option', { name: project })));
+  await screen.findByRole('option', { name: project });
+  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect), {
+    target: { value: project },
+  });
   fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleAddButton));
 };
 
@@ -563,10 +563,10 @@ describe('CreateAlertRulePage', () => {
     fireEvent.change(input, { target: { value: 'team-a-extra-rules' } });
     expect(input.getAttribute('aria-invalid')).not.toBe('true');
 
-    await act(async () =>
-      fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect)),
-    );
-    await act(async () => fireEvent.click(await screen.findByRole('option', { name: 'team-a' })));
+    await screen.findByRole('option', { name: 'team-a' });
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect), {
+      target: { value: 'team-a' },
+    });
 
     expect(add().disabled).toBe(false);
     fireEvent.click(add());
