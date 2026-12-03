@@ -171,6 +171,19 @@ it.each([
   ).toBe('descending');
 });
 
+it.each(['?columns=["name"]', '?columns=["name"]&sort=firingAlerts&sortDirection=desc'])(
+  'sorts by name when the default firing-alert column is hidden: %s',
+  (search) => {
+    mount(search);
+
+    expect(tableNames()[0], 'The fallback should sort names descending').toContain('Alert4');
+    expect(
+      screen.getByRole('columnheader', { name: 'Silence name' }).getAttribute('aria-sort'),
+      'The fallback sort should be announced on the visible name column',
+    ).toBe('descending');
+  },
+);
+
 it('keeps reordered headers, body cells, and sorting aligned without pinning a moved name column', () => {
   mount('?columns=["createdBy","name","state"]');
 
@@ -186,8 +199,10 @@ it('keeps reordered headers, body cells, and sorting aligned without pinning a m
     cells[1].textContent,
     'Created-by cells should align with the first configured column',
   ).toBe('admin');
-  expect(cells[2].textContent, 'Name cells should align with the moved name header').toBe('Alert1');
-  expect(cells[3].textContent, 'State cells should align with the state header').toBe('pending');
+  expect(cells[2].textContent, 'Name cells should align with the moved name header').toContain(
+    'Alert4',
+  );
+  expect(cells[3].textContent, 'State cells should align with the state header').toBe('active');
   expect(
     cells[2].classList.contains('pf-v6-c-table__sticky-cell'),
     'A moved name cell should not remain pinned',

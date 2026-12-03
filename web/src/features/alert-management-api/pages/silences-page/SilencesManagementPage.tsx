@@ -1,3 +1,4 @@
+import type { HttpError } from '@openshift-console/dynamic-plugin-sdk';
 import {
   Alert,
   Button,
@@ -32,6 +33,7 @@ import {
   defaultSilenceFilters,
   defaultSilenceSort,
   emptySilenceFilters,
+  fallbackSilenceSort,
   filterSilences,
   parseSilenceColumns,
   requiredSilenceColumns,
@@ -88,7 +90,10 @@ export function SilencesManagementPage() {
 
   const columns = parseSilenceColumns(params.get(QueryParams.Columns));
 
-  const { sort, setSort } = useAlertManagementSort(columns, defaultSilenceSort);
+  const defaultSort = columns.includes(defaultSilenceSort.column)
+    ? defaultSilenceSort
+    : fallbackSilenceSort;
+  const { sort, setSort } = useAlertManagementSort(columns, defaultSort);
   const { column, direction } = sort;
 
   const filteredSilences = useMemo(
@@ -139,7 +144,18 @@ export function SilencesManagementPage() {
   }
 
   if (silencesQuery.isError && !silencesQuery.data) {
-    return <AccessDenied message={silencesQuery.error?.message ?? ''} />;
+    const error = silencesQuery.error as HttpError | null;
+    const status = error?.response?.status ?? error?.code;
+    if (status === 401 || status === 403) {
+      return <AccessDenied message={error?.message ?? ''} />;
+    }
+    return (
+      <PageSection>
+        <Alert isInline variant="danger" title={t('Error loading silences')}>
+          {error?.message}
+        </Alert>
+      </PageSection>
+    );
   }
 
   return (

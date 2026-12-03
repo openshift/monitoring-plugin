@@ -13,21 +13,49 @@ import {
 
 beforeEach(resetPageQueries);
 
-it('renders initial silence error and loading', () => {
-  query.data = undefined;
-  query.isError = true;
-  query.error = new Error('silences unavailable');
+it.each([
+  new Error('Network error'),
+  Object.assign(new Error('Service unavailable'), { code: 503 }),
+])('shows a general loading error for $message', (error) => {
+  Object.assign(query, { data: undefined, isError: true, error });
 
-  const view = mount();
+  mount();
 
   expect(
-    screen.getByText('silences unavailable'),
-    'The initial silence error should be displayed',
+    screen.getByText('Error loading silences'),
+    'The loading error should be displayed',
   ).toBeDefined();
+  expect(
+    screen.getByText(error.message),
+    'The underlying failure should be displayed',
+  ).toBeDefined();
+  expect(
+    screen.queryByText(/due to cluster policy/),
+    'A network or server error should not be described as access denied',
+  ).toBeNull();
+  expect(screen.queryByRole('table'), 'The table should be hidden without silence data').toBeNull();
+});
 
-  query.isError = false;
+it.each([401, 403])('shows access denied for an initial HTTP %s error', (status) => {
+  const error = Object.assign(new Error('Cannot access silences'), { response: { status } });
+  Object.assign(query, { data: undefined, isError: true, error });
+
+  mount();
+
+  expect(
+    screen.getByText(/due to cluster policy/),
+    'Authorization failures should show access denied',
+  ).toBeDefined();
+  expect(
+    screen.getByText(error.message),
+    'The authorization failure should be displayed',
+  ).toBeDefined();
+});
+
+it('hides the table during initial silence loading', () => {
+  query.data = undefined;
   query.isLoading = true;
-  rerenderPage(view);
+  mount();
 
   expect(
     screen.queryByRole('table'),

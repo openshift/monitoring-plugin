@@ -24,6 +24,7 @@ export type SilenceColumn = (typeof silenceColumns)[number]['key'];
 export type SilenceSort = TableSort<SilenceColumn>;
 
 export const defaultSilenceSort: SilenceSort = { column: 'firingAlerts', direction: 'desc' };
+export const fallbackSilenceSort: SilenceSort = { column: 'name', direction: 'desc' };
 export const defaultSilenceColumns: SilenceColumn[] = [
   'name',
   'matchers',
