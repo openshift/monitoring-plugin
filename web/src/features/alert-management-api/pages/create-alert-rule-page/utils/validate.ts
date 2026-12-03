@@ -156,14 +156,8 @@ export const validateRunbookUrl = (value: string | null): ValidationMessage | nu
   }
 };
 
-export const validatePlacement = (placement: Placement): ValidationMessage | null => {
-  if (placement.kind === 'platform') {
-    return null;
-  }
-  if (placement.namespace.trim() === '') {
-    return 'A namespace is required';
-  }
-  const name = placement.prometheusRuleName.trim();
+export const validatePrometheusRuleName = (value: string): ValidationMessage | null => {
+  const name = value.trim();
   if (name === '') {
     return 'A PrometheusRule name is required';
   }
@@ -171,6 +165,16 @@ export const validatePlacement = (placement: Placement): ValidationMessage | nul
     return 'PrometheusRule name must be a valid DNS subdomain name';
   }
   return null;
+};
+
+export const validatePlacement = (placement: Placement): ValidationMessage | null => {
+  if (placement.kind === 'platform') {
+    return null;
+  }
+  if (placement.namespace.trim() === '') {
+    return 'A namespace is required';
+  }
+  return validatePrometheusRuleName(placement.prometheusRuleName);
 };
 
 export const isStepValid = (draft: RuleDraft, step: StepId): boolean => {

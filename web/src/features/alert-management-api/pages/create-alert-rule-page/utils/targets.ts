@@ -66,3 +66,46 @@ export const toPrometheusRuleOptions = (rules: K8sResourceKind[]): PrometheusRul
     .map(toOption)
     .filter((option): option is PrometheusRuleOption => option !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
+
+export type PrometheusRuleGroup = {
+  namespace: string;
+  rules: PrometheusRuleOption[];
+};
+
+/** Rules grouped under their namespace, for the grouped picker. */
+export const groupPrometheusRuleOptions = (
+  options: PrometheusRuleOption[],
+): PrometheusRuleGroup[] => {
+  const byNamespace = new Map<string, Map<string, PrometheusRuleOption>>();
+  for (const option of options) {
+    const rules = byNamespace.get(option.namespace) ?? new Map<string, PrometheusRuleOption>();
+    rules.set(option.name, option);
+    byNamespace.set(option.namespace, rules);
+  }
+
+  return [...byNamespace.entries()]
+    .map(([namespace, rules]) => ({
+      namespace,
+      rules: [...rules.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    }))
+    .sort((a, b) => a.namespace.localeCompare(b.namespace));
+};
+
+/** Keeps groups whose namespace or any rule matches the search text. */
+export const filterPrometheusRuleGroups = (
+  groups: PrometheusRuleGroup[],
+  search: string,
+): PrometheusRuleGroup[] => {
+  const query = search.trim().toLocaleLowerCase();
+  if (query === '') {
+    return groups;
+  }
+
+  return groups.flatMap((group) => {
+    if (group.namespace.toLocaleLowerCase().includes(query)) {
+      return [group];
+    }
+    const rules = group.rules.filter((rule) => rule.name.toLocaleLowerCase().includes(query));
+    return rules.length === 0 ? [] : [{ namespace: group.namespace, rules }];
+  });
+};

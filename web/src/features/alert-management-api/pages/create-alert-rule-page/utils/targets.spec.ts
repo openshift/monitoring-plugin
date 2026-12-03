@@ -1,6 +1,8 @@
 import type { K8sResourceKind } from '@openshift-console/dynamic-plugin-sdk';
 
 import {
+  filterPrometheusRuleGroups,
+  groupPrometheusRuleOptions,
   toPrometheusRuleOptions,
   toTargetNamespaces,
 } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/targets';
@@ -63,6 +65,72 @@ describe('toPrometheusRuleOptions', () => {
 
   it('returns nothing for an empty list', () => {
     expect(toPrometheusRuleOptions([])).toEqual([]);
+  });
+});
+
+describe('groupPrometheusRuleOptions', () => {
+  it('groups rules under their namespace, sorted by namespace and name', () => {
+    expect(
+      groupPrometheusRuleOptions([
+        { name: 'team-b-rules', namespace: 'team-b' },
+        { name: 'zeta', namespace: 'team-a' },
+        { name: 'alpha', namespace: 'team-a' },
+      ]),
+    ).toEqual([
+      {
+        namespace: 'team-a',
+        rules: [
+          { name: 'alpha', namespace: 'team-a' },
+          { name: 'zeta', namespace: 'team-a' },
+        ],
+      },
+      { namespace: 'team-b', rules: [{ name: 'team-b-rules', namespace: 'team-b' }] },
+    ]);
+  });
+
+  it('dedupes the same rule listed by more than one namespace query', () => {
+    expect(
+      groupPrometheusRuleOptions([
+        { name: 'team-a-rules', namespace: 'team-a' },
+        { name: 'team-a-rules', namespace: 'team-a' },
+      ]),
+    ).toEqual([{ namespace: 'team-a', rules: [{ name: 'team-a-rules', namespace: 'team-a' }] }]);
+  });
+});
+
+describe('filterPrometheusRuleGroups', () => {
+  const groups = [
+    {
+      namespace: 'team-a',
+      rules: [
+        { name: 'team-a-rules', namespace: 'team-a' },
+        { name: 'create-new', namespace: 'team-a' },
+      ],
+    },
+    { namespace: 'team-b', rules: [{ name: 'team-b-rules', namespace: 'team-b' }] },
+  ];
+
+  it('returns every group for an empty search', () => {
+    expect(filterPrometheusRuleGroups(groups, '  ')).toBe(groups);
+  });
+
+  it('matches rule names case-insensitively', () => {
+    expect(filterPrometheusRuleGroups(groups, 'CREATE')).toEqual([
+      {
+        namespace: 'team-a',
+        rules: [{ name: 'create-new', namespace: 'team-a' }],
+      },
+    ]);
+  });
+
+  it('keeps every rule of a matching project', () => {
+    expect(filterPrometheusRuleGroups(groups, 'TEAM-B')).toEqual([
+      { namespace: 'team-b', rules: [{ name: 'team-b-rules', namespace: 'team-b' }] },
+    ]);
+  });
+
+  it('drops projects with no matching rules', () => {
+    expect(filterPrometheusRuleGroups(groups, 'nothing')).toEqual([]);
   });
 });
 
