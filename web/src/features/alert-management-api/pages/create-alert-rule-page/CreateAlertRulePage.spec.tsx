@@ -18,6 +18,7 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   AlertSeverity: { Critical: 'critical', Warning: 'warning', Info: 'info', None: 'none' },
   DocumentTitle: () => null,
   useToast: () => ({ addToast }),
+  useActiveNamespace: () => ['#ALL_NS#', vi.fn()],
   k8sListItems: vi.fn(async ({ model }) =>
     model.kind === 'Project'
       ? [{ metadata: { name: 'team-a' } }, { metadata: { name: 'team-b' } }]
@@ -128,26 +129,42 @@ const fillRequiredFields = () => {
   selectSeverity('critical');
 };
 
-const openNamespaceSelector = async () => {
+const selectUserSource = () => {
+  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
+    target: { value: 'user' },
+  });
+};
+
+const openRulePicker = async () => {
   const toggle = byTestId(
-    DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect,
+    DataTestIDs.CreateAlertRuleWizard.PrometheusRuleSelect,
   ) as HTMLButtonElement;
-  await waitFor(() => expect(toggle.disabled).toBe(false));
   await act(async () => fireEvent.click(toggle));
   return toggle;
 };
 
-const selectUserNamespace = async () => {
-  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
-    target: { value: 'user' },
-  });
-  await openNamespaceSelector();
-  fireEvent.click(screen.getByRole('option', { name: 'team-a' }));
+const selectExistingRule = async (name: string) => {
+  await openRulePicker();
+  await act(async () => fireEvent.click(await screen.findByRole('option', { name })));
 };
 
-const openUserTarget = async () => {
-  await selectUserNamespace();
-  await screen.findByRole('option', { name: 'team-a-rules' });
+const openCreateRuleDialog = async () => {
+  await openRulePicker();
+  await act(async () =>
+    fireEvent.click(screen.getByRole('option', { name: 'Create a new PrometheusRule' })),
+  );
+};
+
+const addNewRule = async (name: string, project = 'team-a') => {
+  await openCreateRuleDialog();
+  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleNameInput), {
+    target: { value: name },
+  });
+  await screen.findByRole('option', { name: project });
+  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect), {
+    target: { value: project },
+  });
+  fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleAddButton));
 };
 
 describe('CreateAlertRulePage', () => {
@@ -489,58 +506,94 @@ describe('CreateAlertRulePage', () => {
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.ComponentValueInput)).toBeNull();
   });
 
-  it('keeps the new-PrometheusRule mode after leaving and returning to the details step', async () => {
+  it('keeps a created PrometheusRule target after leaving and returning to the details step', async () => {
     renderPage();
     fillRequiredFields();
-    await openUserTarget();
+    selectUserSource();
+    await addNewRule('team-a-extra-rules');
 
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect), {
-      target: { value: 'create-new' },
-    });
-    const newName = () =>
-      byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput) as HTMLInputElement;
-    fireEvent.change(newName(), { target: { value: 'team-a-extra-rules' } });
-
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleSelect).textContent).toContain(
+      'team-a-extra-rules (namespace: team-a)',
+    );
     fireEvent.click(nextButton());
     expect(sectionTitle()).toBe('Metadata and notifications');
     fireEvent.click(byOuiaId(DataTestIDs.CreateAlertRuleWizard.BackButton));
 
     expect(sectionTitle()).toBe('Alert rule definition');
-    expect(newName()).not.toBeNull();
-    expect(newName().value).toBe('team-a-extra-rules');
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleSelect).textContent).toContain(
+      'team-a-extra-rules',
+    );
   });
 
-  it('selects an existing PrometheusRule named create-new instead of starting a new one', async () => {
+  it('selects an existing PrometheusRule from the grouped list', async () => {
     renderPage();
     fillRequiredFields();
-    await openUserTarget();
+    selectUserSource();
+    await selectExistingRule('create-new');
 
-    const option = screen.getByRole('option', { name: 'create-new' }) as HTMLOptionElement;
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect), {
-      target: { value: option.value },
-    });
-
-    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput)).toBeNull();
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleSelect).textContent).toContain(
+      'create-new (namespace: team-a)',
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(nextButton());
     expect(sectionTitle()).toBe('Metadata and notifications');
   });
 
-  it('marks the new PrometheusRule name input required and invalid while empty', async () => {
+  it('requires a valid name and project before the dialog adds the PrometheusRule', async () => {
     renderPage();
     fillRequiredFields();
-    await openUserTarget();
+    selectUserSource();
+    await openCreateRuleDialog();
 
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect), {
-      target: { value: 'create-new' },
-    });
+    const add = () =>
+      byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleAddButton) as HTMLButtonElement;
     const input = byTestId(
-      DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput,
+      DataTestIDs.CreateAlertRuleWizard.PrometheusRuleNameInput,
     ) as HTMLInputElement;
-
-    expect(input.labels?.[0]?.textContent).toContain('New PrometheusRule name');
+    expect(input.labels?.[0]?.textContent).toContain('PrometheusRule Name');
     expect(input.required).toBe(true);
+    expect(add().disabled, 'Add needs both a name and a project').toBe(true);
+
+    fireEvent.change(input, { target: { value: 'Not_A_Name' } });
     expect(input.getAttribute('aria-invalid')).toBe('true');
-    expect(input.getAttribute('aria-describedby')).toBe('create-alert-rule-target-rule-error');
+    expect(
+      screen.getByText('PrometheusRule name must be a valid DNS subdomain name'),
+    ).toBeDefined();
+
+    fireEvent.change(input, { target: { value: 'team-a-extra-rules' } });
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+
+    await screen.findByRole('option', { name: 'team-a' });
+    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect), {
+      target: { value: 'team-a' },
+    });
+
+    expect(add().disabled).toBe(false);
+    fireEvent.click(add());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('marks only the field that lost focus as invalid', async () => {
+    renderPage();
+    fillRequiredFields();
+    selectUserSource();
+    await openCreateRuleDialog();
+
+    const name = byTestId(
+      DataTestIDs.CreateAlertRuleWizard.PrometheusRuleNameInput,
+    ) as HTMLInputElement;
+    const project = byTestId(
+      DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect,
+    ) as HTMLSelectElement;
+
+    fireEvent.blur(name);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(project.getAttribute('aria-invalid')).not.toBe('true');
+    expect(screen.queryByText('A project is required')).toBeNull();
+
+    fireEvent.blur(project);
+    expect(project.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('A project is required')).toBeDefined();
   });
 
   it.each(['high memory', 'HighMemory2', 'A'.repeat(50)])(
@@ -596,105 +649,109 @@ describe('CreateAlertRulePage', () => {
     expect(
       (byTestId(DataTestIDs.CreateAlertRuleWizard.PlatformTargetInput) as HTMLInputElement).value,
     ).toBe('platform-alert-rules');
-    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect)).toBeNull();
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleSelect)).toBeNull();
   });
 
-  it('swaps to the namespace and PrometheusRule pickers when Source is User', () => {
+  it('swaps to the PrometheusRule picker when Source is User', () => {
     renderPage();
 
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
-      target: { value: 'user' },
-    });
+    selectUserSource();
 
-    const namespace = screen.getByRole('button', { name: 'Namespace' });
-    expect(namespace).toBe(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect));
-    expect(namespace.getAttribute('aria-invalid')).toBe('true');
-    expect(namespace.getAttribute('aria-describedby')).toBe(
-      'create-alert-rule-target-namespace-error',
-    );
-    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect)).not.toBeNull();
+    const picker = byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleSelect);
+    expect(picker).not.toBeNull();
+    expect(picker.textContent).toContain('Select a PrometheusRule');
+    expect(picker.getAttribute('aria-invalid')).toBe('true');
+    expect(picker.getAttribute('aria-describedby')).toBe('create-alert-rule-prometheus-rule-error');
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PlatformTargetInput)).toBeNull();
   });
 
-  it('searches namespaces, selects just one, and resets the PrometheusRule when switching', async () => {
+  it('filters PrometheusRules by name or project', async () => {
     renderPage();
-    await openUserTarget();
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect), {
-      target: { value: 'create-new' },
-    });
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput), {
-      target: { value: 'team-a-extra-rules' },
-    });
+    selectUserSource();
+    await openRulePicker();
+    await screen.findByRole('option', { name: 'create-new' });
 
-    const toggle = await openNamespaceSelector();
-    const search = screen.getByRole('textbox', { name: 'Search namespaces' });
-    expect(document.activeElement).toBe(search);
-    await act(async () => fireEvent.change(search, { target: { value: 'TEAM-B' } }));
-    expect(screen.queryByRole('option', { name: 'team-a' })).toBeNull();
-    await act(async () => fireEvent.click(screen.getByRole('option', { name: 'team-b' })));
+    const search = screen.getByRole('textbox', { name: 'Find by name or project' });
+    fireEvent.change(search, { target: { value: 'team-a-rules' } });
+    expect(screen.getByRole('option', { name: 'team-a-rules' })).toBeDefined();
+    expect(screen.queryByRole('option', { name: 'create-new' })).toBeNull();
 
-    expect(toggle.textContent).toContain('team-b');
-    expect(toggle.getAttribute('aria-invalid')).toBe('false');
-    expect(document.activeElement).toBe(toggle);
-    expect(screen.queryByRole('textbox', { name: 'Search namespaces' })).toBeNull();
-    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNewRuleInput)).toBeNull();
-    const rule = byTestId(DataTestIDs.CreateAlertRuleWizard.TargetRuleSelect) as HTMLSelectElement;
-    expect(rule.value).toBe('');
-    expect(k8sListItems).toHaveBeenCalledWith(
-      expect.objectContaining({ queryParams: { ns: 'team-b' } }),
-    );
-
-    await openNamespaceSelector();
-    expect(screen.getByRole('option', { name: 'team-a', selected: false })).toBeDefined();
-    expect(screen.getByRole('option', { name: 'team-b', selected: true })).toBeDefined();
+    fireEvent.change(search, { target: { value: 'TEAM-A' } });
+    expect(screen.getByRole('option', { name: 'create-new' })).toBeDefined();
+    expect(screen.getByRole('option', { name: 'team-a-rules' })).toBeDefined();
   });
 
-  it('shows a load error and retries when namespaces cannot be fetched', async () => {
+  it('reaches the search field by keyboard and closes on Escape', async () => {
+    renderPage();
+    selectUserSource();
+    const toggle = await openRulePicker();
+
+    fireEvent.keyDown(toggle, { key: 'Tab' });
+    const search = screen.getByRole('textbox', { name: 'Find by name or project' });
+    expect(document.activeElement).toBe(search);
+
+    // Tab inside the menu must not close it.
+    fireEvent.keyDown(search, { key: 'Tab' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    await act(async () => fireEvent.keyDown(search, { key: 'Escape' }));
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('shows a load error and retries when the projects cannot be fetched', async () => {
     vi.mocked(k8sListItems).mockRejectedValueOnce(new Error('forbidden'));
     renderPage();
+    selectUserSource();
 
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
-      target: { value: 'user' },
-    });
-
-    expect(await screen.findByText('Namespaces could not be loaded.')).toBeDefined();
+    expect(await screen.findByText('Projects could not be loaded.')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.queryByText('Namespaces could not be loaded.')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Projects could not be loaded.')).toBeNull());
 
-    await openNamespaceSelector();
-    expect(screen.getByRole('option', { name: 'team-a' })).toBeDefined();
+    await openRulePicker();
+    expect(await screen.findByRole('option', { name: 'create-new' })).toBeDefined();
   });
 
-  it('defaults to creating a PrometheusRule when the selected namespace has none', async () => {
+  it('warns when only some projects could be listed', async () => {
+    vi.mocked(k8sListItems)
+      .mockResolvedValueOnce([{ metadata: { name: 'team-a' } }, { metadata: { name: 'team-b' } }])
+      .mockRejectedValueOnce(new Error('forbidden'))
+      .mockResolvedValueOnce([{ metadata: { name: 'create-new', namespace: 'team-b' } }]);
+    renderPage();
+    selectUserSource();
+    await openRulePicker();
+
+    expect(await screen.findByText('Some PrometheusRules could not be listed.')).toBeDefined();
+    expect(screen.queryByText('PrometheusRules could not be loaded.')).toBeNull();
+    expect(await screen.findByRole('option', { name: 'create-new' })).toBeDefined();
+  });
+
+  it('offers to create a PrometheusRule when none exist', async () => {
     vi.mocked(k8sListItems)
       .mockResolvedValueOnce([{ metadata: { name: 'team-a' } }])
       .mockResolvedValueOnce([]);
     renderPage();
-    fillRequiredFields();
-    await selectUserNamespace();
+    selectUserSource();
+    await openRulePicker();
 
-    const input = await screen.findByRole('textbox', { name: 'New PrometheusRule name' });
-    const rule = screen.getByRole('combobox', { name: 'PrometheusRule' }) as HTMLSelectElement;
-    expect(rule.value).toBe('create-new');
-    fireEvent.click(nextButton());
-    expect(sectionTitle()).toBe('Alert rule definition');
-
-    fireEvent.change(input, { target: { value: 'team-a-alert-rules' } });
-    expect(rule.value).toBe('create-new');
-    fireEvent.click(nextButton());
-    expect(sectionTitle()).toBe('Metadata and notifications');
+    expect(await screen.findByText('No PrometheusRules found')).toBeDefined();
+    expect(screen.getByRole('option', { name: 'Create a new PrometheusRule' })).toBeDefined();
   });
 
-  it('shows a load error without choosing Create when PrometheusRules cannot be fetched', async () => {
+  it('shows a load error but still allows creating a PrometheusRule', async () => {
     vi.mocked(k8sListItems)
       .mockResolvedValueOnce([{ metadata: { name: 'team-a' } }])
       .mockRejectedValueOnce(new Error('forbidden'));
     renderPage();
-    await selectUserNamespace();
+    selectUserSource();
+    await openRulePicker();
 
     expect(await screen.findByText('PrometheusRules could not be loaded.')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
-    expect(screen.queryByRole('textbox', { name: 'New PrometheusRule name' })).toBeNull();
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole('option', { name: 'Create a new PrometheusRule' })),
+    );
+    expect(screen.getByRole('dialog')).toBeDefined();
   });
 
   it('asks for a label name only when the scope or component comes from a label', () => {
@@ -871,12 +928,12 @@ describe('CreateAlertRulePage', () => {
     fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
       target: { value: 'user' },
     });
-    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect)).toBeDefined();
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleSelect)).toBeDefined();
 
     fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.SourceSelect), {
       target: { value: 'platform' },
     });
-    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.TargetNamespaceSelect)).toBeNull();
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleSelect)).toBeNull();
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PlatformTargetInput)).toBeDefined();
   });
 

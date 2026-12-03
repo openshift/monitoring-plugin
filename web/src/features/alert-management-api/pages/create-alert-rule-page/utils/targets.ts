@@ -66,3 +66,88 @@ export const toPrometheusRuleOptions = (rules: K8sResourceKind[]): PrometheusRul
     .map(toOption)
     .filter((option): option is PrometheusRuleOption => option !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
+
+// Listing one project at a time is required (a cluster-scoped list is denied to
+// project-scoped users), but issuing every request at once storms the API server
+// on clusters with many projects.
+const MAX_CONCURRENT_PROJECT_LISTINGS = 8;
+
+export type PrometheusRuleListing = {
+  options: PrometheusRuleOption[];
+  failedNamespaces: string[];
+};
+
+/**
+ * Lists PrometheusRules with bounded concurrency. A failed project is reported
+ * instead of thrown: one forbidden project must not hide the rules in the rest.
+ */
+export const listPrometheusRules = async (
+  namespaces: string[],
+  list: (namespace: string) => Promise<K8sResourceKind[]>,
+  concurrency = MAX_CONCURRENT_PROJECT_LISTINGS,
+): Promise<PrometheusRuleListing> => {
+  const options: PrometheusRuleOption[] = [];
+  const failedNamespaces: string[] = [];
+  let next = 0;
+
+  const worker = async () => {
+    while (next < namespaces.length) {
+      const namespace = namespaces[next];
+      next += 1;
+      try {
+        options.push(...toPrometheusRuleOptions(await list(namespace)));
+      } catch {
+        failedNamespaces.push(namespace);
+      }
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, namespaces.length) }, () => worker()),
+  );
+
+  return { options, failedNamespaces };
+};
+
+export type PrometheusRuleGroup = {
+  namespace: string;
+  rules: PrometheusRuleOption[];
+};
+
+/** Rules grouped under their namespace, for the grouped picker. */
+export const groupPrometheusRuleOptions = (
+  options: PrometheusRuleOption[],
+): PrometheusRuleGroup[] => {
+  const byNamespace = new Map<string, Map<string, PrometheusRuleOption>>();
+  for (const option of options) {
+    const rules = byNamespace.get(option.namespace) ?? new Map<string, PrometheusRuleOption>();
+    rules.set(option.name, option);
+    byNamespace.set(option.namespace, rules);
+  }
+
+  return [...byNamespace.entries()]
+    .map(([namespace, rules]) => ({
+      namespace,
+      rules: [...rules.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    }))
+    .sort((a, b) => a.namespace.localeCompare(b.namespace));
+};
+
+/** Keeps groups whose namespace or any rule matches the search text. */
+export const filterPrometheusRuleGroups = (
+  groups: PrometheusRuleGroup[],
+  search: string,
+): PrometheusRuleGroup[] => {
+  const query = search.trim().toLowerCase();
+  if (query === '') {
+    return groups;
+  }
+
+  return groups.flatMap((group) => {
+    if (group.namespace.toLowerCase().includes(query)) {
+      return [group];
+    }
+    const rules = group.rules.filter((rule) => rule.name.toLowerCase().includes(query));
+    return rules.length === 0 ? [] : [{ namespace: group.namespace, rules }];
+  });
+};

@@ -44,6 +44,7 @@ export type ValidationMessage =
   | 'Runbook URL is required'
   | 'Runbook URL must be a valid http(s) URL'
   | 'A namespace is required'
+  | 'A project is required'
   | 'A PrometheusRule name is required'
   | 'PrometheusRule name must be a valid DNS subdomain name';
 
@@ -53,6 +54,8 @@ const LABEL_VALUE_PATTERN = /^[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?$/;
 export const MAX_ALERT_NAME_LENGTH = 49;
 export const MAX_COMPONENT_LENGTH = 253;
 export const MAX_PROMETHEUS_RULE_NAME_LENGTH = 253;
+// RFC 1123 caps each dot-separated label of a subdomain name at 63 characters.
+const MAX_DNS_LABEL_LENGTH = 63;
 
 const ALERT_NAME_PATTERN = /^[A-Za-z]+$/;
 // RFC 1123 DNS subdomain name, required for most Kubernetes object metadata.name values.
@@ -156,6 +159,21 @@ export const validateRunbookUrl = (value: string | null): ValidationMessage | nu
   }
 };
 
+export const validatePrometheusRuleName = (value: string): ValidationMessage | null => {
+  const name = value.trim();
+  if (name === '') {
+    return 'A PrometheusRule name is required';
+  }
+  if (
+    name.length > MAX_PROMETHEUS_RULE_NAME_LENGTH ||
+    name.split('.').some((label) => label.length > MAX_DNS_LABEL_LENGTH) ||
+    !DNS_SUBDOMAIN_PATTERN.test(name)
+  ) {
+    return 'PrometheusRule name must be a valid DNS subdomain name';
+  }
+  return null;
+};
+
 export const validatePlacement = (placement: Placement): ValidationMessage | null => {
   if (placement.kind === 'platform') {
     return null;
@@ -163,14 +181,7 @@ export const validatePlacement = (placement: Placement): ValidationMessage | nul
   if (placement.namespace.trim() === '') {
     return 'A namespace is required';
   }
-  const name = placement.prometheusRuleName.trim();
-  if (name === '') {
-    return 'A PrometheusRule name is required';
-  }
-  if (name.length > MAX_PROMETHEUS_RULE_NAME_LENGTH || !DNS_SUBDOMAIN_PATTERN.test(name)) {
-    return 'PrometheusRule name must be a valid DNS subdomain name';
-  }
-  return null;
+  return validatePrometheusRuleName(placement.prometheusRuleName);
 };
 
 export const isStepValid = (draft: RuleDraft, step: StepId): boolean => {
