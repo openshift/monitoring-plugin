@@ -2,7 +2,7 @@
 
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { AlertSeverityButton } from '@/features/alert-management-api/components/filters/AlertSeverityButton';
+import { SeverityButton } from '@/features/alert-management-api/components/filters/SeverityButton';
 
 vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   AlertSeverity: { Critical: 'critical', Warning: 'warning', Info: 'info', None: 'none' },
@@ -21,7 +21,7 @@ it.each([
   ['critical', 5, 'Critical: 5'],
   ['warning', 1, 'Warning: 1'],
 ])('shows the %s severity tooltip with count %s', async (severity, count, tooltip) => {
-  render(<AlertSeverityButton severity={severity} count={count} onClick={vi.fn()} />);
+  render(<SeverityButton severity={severity} count={count} onClick={vi.fn()} />);
 
   const button = screen.getByRole('button', { name: `Filter ${severity} alerts` });
   expect(button.hasAttribute('aria-pressed')).toBe(false);
@@ -30,9 +30,7 @@ it.each([
 });
 
 it.each([true, false])('exposes an explicitly supplied pressed state of %s', (isPressed) => {
-  render(
-    <AlertSeverityButton severity="critical" count={3} isPressed={isPressed} onClick={vi.fn()} />,
-  );
+  render(<SeverityButton severity="critical" count={3} isPressed={isPressed} onClick={vi.fn()} />);
 
   expect(screen.getByRole('button').getAttribute('aria-pressed')).toBe(String(isPressed));
 });

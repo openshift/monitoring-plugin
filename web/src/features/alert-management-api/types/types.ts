@@ -54,6 +54,11 @@ export type RuleFilters = {
 
 export type RuleFilterKey = keyof Omit<RuleFilters, 'name'>;
 
+// Make name required
+export type ManagedSilence = Silence & {
+  name: string;
+};
+
 export type AlertFilterOption = {
   value: string;
   label: string;
@@ -82,5 +87,5 @@ export type TableSort<Column extends string> = {
 export type AlertManagementData = {
   rules: RuleWithEnablement[];
   alerts: ManagedAlert[];
-  silences: Silence[];
+  silences: ManagedSilence[];
 };

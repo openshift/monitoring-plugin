@@ -10,8 +10,8 @@ import {
   AlertManagementLayout,
 } from '@/features/alert-management-api/components/layout/AlertManagementLayout';
 import { AlertManagementProvider } from '@/features/alert-management-api/pages/AlertManagementRouter';
-import { SilencesManagementPage } from '@/features/alert-management-api/pages/PlaceholderPages';
 import { AlertRulesManagementPage } from '@/features/alert-management-api/pages/rules-page/RulesPage';
+import { SilencesManagementPage } from '@/features/alert-management-api/pages/silences-page/SilencesManagementPage';
 import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/urls';
 import { McpCmoAlertingPage } from '@/features/incidents/pages/IncidentsPage';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
@@ -35,7 +35,7 @@ vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', () => ({
   useAlertManagementData: () => ({
     rulesQuery: { dataUpdatedAt: queryTimes.rules },
     alertsQuery: { dataUpdatedAt: queryTimes.alerts },
-    silencesQuery: { dataUpdatedAt: queryTimes.silences },
+    silencesQuery: { data: [], dataUpdatedAt: queryTimes.silences },
   }),
 }));
 
@@ -57,6 +57,7 @@ vi.mock('@/shared/hooks/useFeatures', () => ({
 vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   AlertSeverity: { Critical: 'critical', Warning: 'warning', Info: 'info', None: 'none' },
   AlertStates: { Firing: 'firing', Pending: 'pending', Silenced: 'silenced' },
+  SilenceStates: { Active: 'active', Pending: 'pending', Expired: 'expired' },
   DocumentTitle: () => null,
   ListPageHeader: ({ title, children }: { title: string; children?: ReactNode }) => (
     <header>
@@ -322,12 +323,12 @@ describe('alert management navigation', () => {
   it.each([
     ['/monitoring/v2/management/alertrules', AlertRulesManagementPage, 'Alert rules'],
     ['/monitoring/v2/management/silences', SilencesManagementPage, 'Silences'],
-  ])('renders the page for %s', (path, Page, message) => {
+  ])('renders the page for %s', (path, Page, heading) => {
     renderLayout(path, <Page />);
 
     expect(
-      screen.getByRole('heading', { name: message }),
-      `the ${message} placeholder should render`,
+      screen.getByRole('heading', { name: heading }),
+      `the ${heading} page heading should render`,
     ).toBeDefined();
     expect(
       screen.getByRole('button', { name: 'Every 30 seconds' }),
@@ -335,7 +336,7 @@ describe('alert management navigation', () => {
     ).toBeDefined();
     expect(
       screen.getByText(/^Last refresh:/),
-      'the placeholder layout should display its last refresh time',
+      'the management page layout should display its last refresh time',
     ).toBeDefined();
   });
 });

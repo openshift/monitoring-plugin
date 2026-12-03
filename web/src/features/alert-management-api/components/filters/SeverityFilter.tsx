@@ -1,7 +1,7 @@
 import { Flex } from '@patternfly/react-core';
 import { useTranslation } from 'react-i18next';
 
-import { AlertSeverityButton } from '@/features/alert-management-api/components/filters/AlertSeverityButton';
+import { SeverityButton } from '@/features/alert-management-api/components/filters/SeverityButton';
 import type { AlertFilterOption } from '@/features/alert-management-api/types/types';
 
 type SeverityFilterProps = {
@@ -23,7 +23,7 @@ export function SeverityFilter({ options, selected, onChange, getAriaLabel }: Se
         rowGap={{ default: 'rowGapSm' }}
       >
         {options.map(({ value }) => (
-          <AlertSeverityButton
+          <SeverityButton
             key={value}
             severity={value}
             ariaLabel={getAriaLabel?.(value)}

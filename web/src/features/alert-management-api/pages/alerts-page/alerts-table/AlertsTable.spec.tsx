@@ -16,10 +16,10 @@ import {
   AlertGroupBy,
   groupAlerts,
 } from '@/features/alert-management-api/pages/alerts-page/utils/group-alerts';
-import { testAlerts } from '@/features/alert-management-api/tests/fixtures/alerts-test-data';
-import { aggregateAlerts } from '@/features/alert-management-api/utils/alerts';
+import { aggregateAlerts, toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import { defaultAlertSort } from '@/features/alert-management-api/utils/sort-alerts';
 import { DataTestIDs } from '@/shared/constants/data-test';
+import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -62,6 +62,7 @@ vi.mock('@/shared/hooks/useMonitoring', () => ({
   }),
 }));
 
+const testAlerts = alertFixtures.map(toManagedAlert);
 const rows = aggregateAlerts(testAlerts);
 const groups = groupAlerts(testAlerts, AlertGroupBy.Scope, true, defaultAlertSort);
 
@@ -317,7 +318,7 @@ it('derives group counts from rows in aligned sibling bodies with optional colum
       ).toBe(columnCount);
     });
   expect(
-    screen.getByText('Alert scope: Namespace (2 alerts)'),
+    screen.getByText('Alert scope: Namespace (10 alerts)'),
     'The namespace group summary should also be rendered',
   ).toBeDefined();
 });

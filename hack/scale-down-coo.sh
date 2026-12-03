@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+existing_coo_namespace=$(kubectl get namespace openshift-cluster-observability-operator --ignore-not-found -o name)
+if [[ -z "$existing_coo_namespace" ]]; then
+    kubectl create namespace openshift-cluster-observability-operator
+fi
+
 echo "Scaling down observability-operator..."
 kubectl scale --replicas=0 -n openshift-cluster-observability-operator deployment/observability-operator
 

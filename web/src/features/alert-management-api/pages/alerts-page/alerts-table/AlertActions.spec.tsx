@@ -7,8 +7,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 
 import { AlertActions } from '@/features/alert-management-api/pages/alerts-page/alerts-table/AlertActions';
-import { testAlerts } from '@/features/alert-management-api/tests/fixtures/alerts-test-data';
 import type { ManagedAlert } from '@/features/alert-management-api/types/types';
+import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import { AgenticRunModel } from '@/shared/console/models';
 import { getAlertFingerprintPrefix } from '@/shared/hooks/agentic-runs/alert-identifier';
 import {
@@ -17,6 +17,7 @@ import {
   AGENTIC_RUN_NAMESPACE,
   AGENTIC_RUN_SOURCE_ALERTMANAGER,
 } from '@/shared/hooks/agentic-runs/constants';
+import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 
 const { check, prefetch, actionService, k8sListItems, accessReview, monitoring, setNamespace } =
   vi.hoisted(() => ({
@@ -60,7 +61,7 @@ beforeEach(() => {
   actionService.mockReturnValue({ actions: [], loaded: true });
 });
 
-const alert = testAlerts[0];
+const alert = toManagedAlert(alertFixtures[0]);
 
 async function renderActions(selectedAlert: ManagedAlert = alert) {
   render(
