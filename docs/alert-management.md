@@ -137,12 +137,13 @@ say nothing:
 - **PrometheusRule target**: the picker lists rules per project instead of asking
   for a namespace first. The dialog accepts a DNS-subdomain name (each dot-separated
   label of at most 63 characters) and defaults the project to the wizard's current
-  or the console's active namespace; it does not create the resource, so an alert
-  pointing at a name that already exists appends to it when submitted. Externally
-  managed (GitOps/operator) rules are not listed. One project is listed at a time
-  with at most eight requests in flight; a failed project is reported (a warning
-  when others succeeded, an error when none did), never silently dropped. A failed
-  *project* listing is reported as such, separately from a failed rule listing.
+  or the console's active namespace when the loaded project list offers it; it does
+  not create the resource, so an alert pointing at a name that already exists
+  appends to it when submitted. Externally managed (GitOps/operator) rules are not
+  listed. One project is listed at a time with at most eight requests in flight; a
+  failed project is reported (a warning when others succeeded, an error when none
+  did), never silently dropped. A failed *project* listing is reported as such,
+  separately from a failed rule listing.
 - **Create** is enabled only while every step is valid: earlier steps stay editable
   from the step nav after the review step is reached.
 - **Feature placement**: the wizard lives in `features/alert-management-api/`
