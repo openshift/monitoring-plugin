@@ -196,7 +196,12 @@ func (c *client) applyClassificationViaARC(
 		return nil
 	}
 
-	relabelConfigs := buildRelabelConfigs(originalRule.Alert, original, alertRuleId, nextChanges)
+	// The stamp must pin the ID to the alerts Prometheus actually fires,
+	// which carry group defaults merged into the rule labels. Building it
+	// from rule-level labels alone could widen it to same-alertname peers.
+	stampLabels := stampEligibleLabels(k8s.EffectiveRuleLabels(ruleGroupLabels(pr, originalRule), originalRule.Labels))
+	stamp := buildRuleStamp(originalRule.Alert, stampLabels, alertRuleId)
+	relabelConfigs := append([]osmv1.RelabelConfig{stamp}, buildLabelChangeConfigs(alertRuleId, nextChanges)...)
 	relabelConfigs = appendPreservedRuleDrops(relabelConfigs, existingRuleDrops)
 
 	return upsertAlertRelabelConfig(c.k8sClient, ctx, arcNamespace, arcName, prName, originalRule.Alert, alertRuleId, found, existingArc, relabelConfigs)
@@ -314,11 +319,29 @@ nextDrop:
 	return configs
 }
 
-func buildRelabelConfigs(alertName string, originalLabels map[string]string, alertRuleId string, changes []labelChange) []osmv1.RelabelConfig {
-	var configs []osmv1.RelabelConfig
+// stampEligibleLabels filters effective rule labels down to those that can
+// safely pin the ID stamp to one rule: templated values expand on firing
+// alerts, ";" separates matcher fields, and the ID and alertname are handled
+// separately by the stamp itself.
+func stampEligibleLabels(effective map[string]string) map[string]string {
+	eligible := make(map[string]string, len(effective))
+	for key, value := range effective {
+		if strings.Contains(value, "{{") || strings.Contains(value, ";") || key == k8s.AlertRuleLabelId || key == managementlabels.AlertNameLabel {
+			continue
+		}
+		eligible[key] = value
+	}
+	return eligible
+}
 
+// buildRuleStamp builds the relabel config that pins the management ID to the
+// alerts of one rule. stampLabels must be the rule's effective (group-merged)
+// labels filtered by stampEligibleLabels: Prometheus fires group defaults on
+// the alert, so a stamp built from rule-level labels alone can be wider than
+// the rule and hit same-alertname peers.
+func buildRuleStamp(alertName string, stampLabels map[string]string, alertRuleId string) osmv1.RelabelConfig {
 	var keys []string
-	for k := range originalLabels {
+	for k := range stampLabels {
 		if k == "namespace" {
 			continue
 		}
@@ -329,17 +352,22 @@ func buildRelabelConfigs(alertName string, originalLabels map[string]string, ale
 	values := []string{alertName}
 	for _, k := range keys {
 		source = append(source, osmv1.LabelName(k))
-		values = append(values, originalLabels[k])
+		values = append(values, stampLabels[k])
 	}
 	pat := "^" + regexp.QuoteMeta(strings.Join(values, ";")) + "$"
-	configs = append(configs, osmv1.RelabelConfig{
+	return osmv1.RelabelConfig{
 		SourceLabels: source,
 		Regex:        pat,
 		TargetLabel:  k8s.AlertRuleLabelId,
 		Replacement:  alertRuleId,
 		Action:       "Replace",
-	})
+	}
+}
 
+// buildLabelChangeConfigs builds relabel configs that apply label overrides,
+// scoped to the rule's ID stamp.
+func buildLabelChangeConfigs(alertRuleId string, changes []labelChange) []osmv1.RelabelConfig {
+	var configs []osmv1.RelabelConfig
 	for _, change := range changes {
 		switch change.action {
 		case "Replace":
@@ -357,7 +385,6 @@ func buildRelabelConfigs(alertName string, originalLabels map[string]string, ale
 			})
 		}
 	}
-
 	return configs
 }
 
@@ -407,6 +434,23 @@ func upsertAlertRelabelConfig(
 	}
 	if _, err := k8sClient.AlertRelabelConfigs().Create(ctx, *arc); err != nil {
 		return fmt.Errorf("failed to create AlertRelabelConfig %s/%s: %w", arc.Namespace, arc.Name, err)
+	}
+	return nil
+}
+
+// ruleGroupLabels returns the labels of the PrometheusRule group containing
+// rule. rule must point into pr, as returned by getOriginalPlatformRuleFromPR.
+// Group labels are merged into the labels Prometheus serves on the alert.
+func ruleGroupLabels(pr *monitoringv1.PrometheusRule, rule *monitoringv1.Rule) map[string]string {
+	if pr == nil || rule == nil {
+		return nil
+	}
+	for gi := range pr.Spec.Groups {
+		for ri := range pr.Spec.Groups[gi].Rules {
+			if &pr.Spec.Groups[gi].Rules[ri] == rule {
+				return pr.Spec.Groups[gi].Labels
+			}
+		}
 	}
 	return nil
 }
