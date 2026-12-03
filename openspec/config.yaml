@@ -1,8 +1,9 @@
 schema: spec-driven
-apply:
-  guidance:
-    - Keep test summaries concise
-    - Keep code comment verbosity low
+operations:
+  apply:
+    guidance:
+      - Keep test summaries concise
+      - Keep code comment verbosity low
 
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
