@@ -31,6 +31,7 @@ import { useToast } from '@/features/perses-dashboards/components/ToastProvider'
 import { OCPDashboardToolbar } from '@/features/perses-dashboards/pages/dashboard-page/DashboardToolbar';
 import { ExternalPanelAddition } from '@/features/perses-dashboards/pages/dashboard-page/ExternalPanelAddition';
 import { useUpdateDashboardMutation } from '@/features/perses-dashboards/utils/dashboard-api';
+import { QueryParams } from '@/shared/constants/query-params';
 
 export interface DashboardAppProps {
   dashboardResource: DashboardResource | EphemeralDashboardResource;
@@ -85,7 +86,7 @@ export const OCPDashboardApp = (props: DashboardAppProps): ReactElement => {
     useDiscardChangesConfirmationDialog();
 
   const [searchParams] = useSearchParams();
-  const isEdit = searchParams.get('edit');
+  const isEdit = searchParams.get(QueryParams.Edit);
   useEffect(() => {
     if (isEdit === 'true') {
       setEditMode(true);

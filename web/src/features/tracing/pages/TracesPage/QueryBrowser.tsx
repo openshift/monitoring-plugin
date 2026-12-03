@@ -18,6 +18,7 @@ import { DEFAULT_LIMIT, LimitSelect } from '@/features/tracing/pages/TracesPage/
 import { ScatterPlot } from '@/features/tracing/pages/TracesPage/ScatterPlot';
 import { FilterToolbar } from '@/features/tracing/pages/TracesPage/Toolbar/FilterToolbar';
 import { TraceTable } from '@/features/tracing/pages/TracesPage/TraceTable';
+import { QueryParams } from '@/shared/constants/query-params';
 
 export function QueryBrowser() {
   return (
@@ -32,8 +33,11 @@ export function QueryBrowser() {
 export function QueryBrowserBody() {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const [tempo, setTempo] = useTempoInstance();
-  const [query, setQuery] = useQueryParam('q', withDefault(StringParam, '{}'));
-  const [limit, setLimit] = useQueryParam('limit', withDefault(NumberParam, DEFAULT_LIMIT));
+  const [query, setQuery] = useQueryParam(QueryParams.Q, withDefault(StringParam, '{}'));
+  const [limit, setLimit] = useQueryParam(
+    QueryParams.Limit,
+    withDefault(NumberParam, DEFAULT_LIMIT),
+  );
   const { refresh } = useTimeRange();
   const { data: tempoResources } = useTempoResources();
   const isInitialRender = useRef(true);

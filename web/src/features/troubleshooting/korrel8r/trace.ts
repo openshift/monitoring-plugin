@@ -6,6 +6,7 @@ import {
   URIRef,
 } from '@/features/troubleshooting/korrel8r/types';
 import { Duration, parseRange, Period } from '@/features/troubleshooting/utils/time';
+import { QueryParams } from '@/shared/constants/query-params';
 
 // URL formats:
 // Get all spans in a single trace:
@@ -30,7 +31,7 @@ export class TraceDomain extends Domain {
   linkToQuery(link: URIRef): Query {
     const m = link.pathname.match(/observe\/traces(?:\/([0-9a-fA-F]{32})\/?)?$/);
     if (!m) throw this.badLink(link);
-    const traceQL = m[1] ? `{trace:id="${m[1]}"}` : link.searchParams.get('q') || '{}';
+    const traceQL = m[1] ? `{trace:id="${m[1]}"}` : link.searchParams.get(QueryParams.Q) || '{}';
     return this.class('span').query(traceQL);
   }
 
@@ -39,30 +40,33 @@ export class TraceDomain extends Domain {
     const traceQL = query.selector;
     const traceID = traceQL.match(/\{ *trace:id *= *"([0-9a-fA-F]{32})" *\}/)?.[1] || '';
     const period = constraint?.period;
-    let timeParams: { start?: string; end?: string };
+    let timeParams: { [QueryParams.Start]?: string; [QueryParams.End]?: string };
     if (period) {
       if (Duration.isDuration(period)) {
-        timeParams = { start: period.toString() };
+        timeParams = { [QueryParams.Start]: period.toString() };
       } else {
         const [start, end] = period.startEnd();
-        timeParams = { start: String(start.getTime()), end: String(end.getTime()) };
+        timeParams = {
+          [QueryParams.Start]: String(start.getTime()),
+          [QueryParams.End]: String(end.getTime()),
+        };
       }
     }
     return new URIRef(`observe/traces${traceID ? `/${traceID}` : ''}`, {
-      namespace: tempoNamespace,
-      name: tempoName,
-      tenant: tempoTenant,
-      q: !traceID && !/^\{\s*\}$/.test(traceQL) && traceQL,
+      [QueryParams.Namespace]: tempoNamespace,
+      [QueryParams.Name]: tempoName,
+      [QueryParams.Tenant]: tempoTenant,
+      [QueryParams.Q]: !traceID && !/^\{\s*\}$/.test(traceQL) && traceQL,
       ...timeParams,
     });
   }
 
   linkToPeriod(link: URIRef): Period | undefined {
-    const startParam = link.searchParams.get('start');
+    const startParam = link.searchParams.get(QueryParams.Start);
     if (!startParam) return undefined;
     const duration = Duration.parse(startParam);
     if (duration) return duration;
 
-    return parseRange(startParam, link.searchParams.get('end') || undefined);
+    return parseRange(startParam, link.searchParams.get(QueryParams.End) || undefined);
   }
 }

@@ -32,6 +32,7 @@ import {
 import { useTempoInstance } from '@/features/tracing/hooks/useTempoInstance';
 import { transformTrace } from '@/features/tracing/pages/TraceDetailPage/transform-trace';
 import { linkToSpan, linkToTrace, spanAttributeLinks } from '@/features/tracing/utils/links';
+import { QueryParams } from '@/shared/constants/query-params';
 
 import '@/features/tracing/pages/TraceDetailPage/TraceDetailPage.css';
 
@@ -54,7 +55,7 @@ function TraceDetailPageBody() {
   const { traceId } = useParams();
   const [tempo] = useTempoInstance();
   const location = useLocation();
-  const [selectedSpanId] = useQueryParam('selectSpan', StringParam);
+  const [selectedSpanId] = useQueryParam(QueryParams.SelectSpan, StringParam);
 
   return (
     <PersesTempoDatasourceWrapper

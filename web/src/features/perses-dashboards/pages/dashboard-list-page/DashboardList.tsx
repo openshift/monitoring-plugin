@@ -48,6 +48,7 @@ import {
 import { ITEMS_PER_PAGE, TablePagination } from '@/shared/components/table/TablePagination';
 import { TableToolbar } from '@/shared/components/table/TableToolbar';
 import { listPersesDashboardsDataTestIDs } from '@/shared/constants/data-test';
+import { QueryParams } from '@/shared/constants/query-params';
 import { getDashboardUrl, usePerspective } from '@/shared/hooks/usePerspective';
 import { ALL_NAMESPACES_KEY } from '@/shared/utils/utils';
 
@@ -201,7 +202,9 @@ const DashboardsTable: FC<DashboardsTableProps> = ({
       const metadata = board?.metadata;
       const id = metadata?.name;
       const displayName = board?.spec?.display?.name || id;
-      const dashboardsParams = `?dashboard=${metadata?.name}&project=${metadata?.project}`;
+      const dashboardsParams =
+        `?${QueryParams.Dashboard}=${metadata?.name}` +
+        `&${QueryParams.Project}=${metadata?.project}`;
       const dashboardName: DashboardRowNameLink = {
         link: (
           <Link
