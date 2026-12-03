@@ -73,6 +73,7 @@ import { useBoolean } from './hooks/useBoolean';
 import KebabDropdown from './kebab-dropdown';
 import IntervalDropdown from './poll-interval-dropdown';
 import { colors, Error, QueryBrowser } from './query-browser';
+import { makeLabelColumnSorter, makeValueColumnSorter } from './sort-utils';
 import TablePagination from './table-pagination';
 import { PrometheusAPIError, RootState } from './types';
 import {
@@ -526,16 +527,12 @@ export const QueryTable: React.FC<QueryTableProps> = ({ index, namespace, custom
 
     rows = _.map(result, rowMapper);
     if (sortBy) {
-      // Sort Values column numerically and sort all the other columns alphabetically
       const valuesColIndex = allLabelKeys.length + 1;
-      const sort =
-        sortBy.index === valuesColIndex
-          ? (cells) => {
-              const v = Number(cells[valuesColIndex]);
-              return Number.isNaN(v) ? 0 : v;
-            }
-          : `${sortBy.index}`;
-      rows = _.orderBy(rows, [sort], [sortBy.direction]);
+      if (sortBy.index === valuesColIndex) {
+        rows = rows.sort(makeValueColumnSorter(valuesColIndex, sortBy.direction));
+      } else {
+        rows = rows.sort(makeLabelColumnSorter(sortBy.index, sortBy.direction));
+      }
     }
   }
 
