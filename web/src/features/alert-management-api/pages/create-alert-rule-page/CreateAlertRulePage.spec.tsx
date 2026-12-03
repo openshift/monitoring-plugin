@@ -681,6 +681,23 @@ describe('CreateAlertRulePage', () => {
     expect(screen.getByRole('option', { name: 'team-a-rules' })).toBeDefined();
   });
 
+  it('reaches the search field by keyboard and closes on Escape', async () => {
+    renderPage();
+    selectUserSource();
+    const toggle = await openRulePicker();
+
+    fireEvent.keyDown(toggle, { key: 'Tab' });
+    const search = screen.getByRole('textbox', { name: 'Find by name or project' });
+    expect(document.activeElement).toBe(search);
+
+    // Tab inside the menu must not close it.
+    fireEvent.keyDown(search, { key: 'Tab' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    await act(async () => fireEvent.keyDown(search, { key: 'Escape' }));
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('shows a load error and retries when the projects cannot be fetched', async () => {
     vi.mocked(k8sListItems).mockRejectedValueOnce(new Error('forbidden'));
     renderPage();

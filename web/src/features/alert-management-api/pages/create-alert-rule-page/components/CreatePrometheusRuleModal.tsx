@@ -52,13 +52,15 @@ export const CreatePrometheusRuleModal = ({
   const [nameTouched, setNameTouched] = useState(false);
   const [projectTouched, setProjectTouched] = useState(false);
 
-  const fallbackNamespace =
-    defaultNamespace !== ''
-      ? defaultNamespace
-      : namespaces.includes(activeNamespace)
-        ? activeNamespace
-        : '';
-  const selectedNamespace = namespace === '' ? fallbackNamespace : namespace;
+  // Only a project the loaded list offers is selectable, so a stale staged or
+  // active project cannot enable Add while the list is loading or after it
+  // changed.
+  const fallbackNamespace = namespaces.includes(defaultNamespace)
+    ? defaultNamespace
+    : namespaces.includes(activeNamespace)
+      ? activeNamespace
+      : '';
+  const selectedNamespace = namespaces.includes(namespace) ? namespace : fallbackNamespace;
 
   const nameError: RuleMessage | null = validatePrometheusRuleName(name);
   const visibleNameError = nameTouched || name !== '' ? nameError : null;

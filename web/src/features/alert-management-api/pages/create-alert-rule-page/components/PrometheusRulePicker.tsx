@@ -13,7 +13,7 @@ import {
 } from '@patternfly/react-core';
 import type { MenuToggleElement } from '@patternfly/react-core';
 import { PlusCircleIcon } from '@patternfly/react-icons';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { CreatePrometheusRuleModal } from '@/features/alert-management-api/pages/create-alert-rule-page/components/CreatePrometheusRuleModal';
@@ -46,6 +46,7 @@ export const PrometheusRulePicker = ({
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const { groups, isLoading, error, failedProjects, refetch } = usePrometheusRuleTargets(isOpen);
 
   const placementError: RuleMessage | null = validatePlacement(placement);
@@ -86,6 +87,8 @@ export const PrometheusRulePicker = ({
         aria-label={t('PrometheusRule')}
         isOpen={isOpen}
         onOpenChange={setOpenState}
+        // Tab must reach the search field, so only Escape closes the menu.
+        onOpenChangeKeys={['Escape']}
         onSelect={(_event, value) => {
           if (typeof value !== 'string') {
             return;
@@ -111,6 +114,14 @@ export const PrometheusRulePicker = ({
             aria-invalid={placementError !== null}
             aria-describedby={placementError !== null ? ERROR_ID : undefined}
             onClick={() => setOpenState(!isOpen)}
+            onKeyDown={(event) => {
+              // The menu is portalled to the body, so Tab cannot reach the
+              // search field by DOM order; move focus there explicitly.
+              if (isOpen && event.key === 'Tab') {
+                event.preventDefault();
+                searchInputRef.current?.focus();
+              }
+            }}
           >
             {selectedText}
           </MenuToggle>
@@ -119,6 +130,7 @@ export const PrometheusRulePicker = ({
         <MenuSearch>
           <MenuSearchInput>
             <SearchInput
+              ref={searchInputRef}
               id="create-alert-rule-prometheus-rule-search"
               data-test={DataTestIDs.CreateAlertRuleWizard.PrometheusRuleSearch}
               aria-label={t('Find by name or project')}
@@ -138,10 +150,16 @@ export const PrometheusRulePicker = ({
           >
             {t('Create a new PrometheusRule')}
           </SelectOption>
-          {isLoading && <SelectOption isDisabled>{t('Loading PrometheusRules')}</SelectOption>}
-          {showEmpty && <SelectOption isDisabled>{t('No PrometheusRules found')}</SelectOption>}
-          {visibleGroups.map((group) => (
-            <SelectGroup key={group.namespace} label={group.namespace}>
+        </SelectList>
+        {(isLoading || showEmpty) && (
+          <SelectList>
+            {isLoading && <SelectOption isDisabled>{t('Loading PrometheusRules')}</SelectOption>}
+            {showEmpty && <SelectOption isDisabled>{t('No PrometheusRules found')}</SelectOption>}
+          </SelectList>
+        )}
+        {visibleGroups.map((group) => (
+          <SelectGroup key={group.namespace} label={group.namespace}>
+            <SelectList aria-label={group.namespace}>
               {group.rules.map((rule) => (
                 <SelectOption
                   key={optionValue(rule.namespace, rule.name)}
@@ -151,9 +169,9 @@ export const PrometheusRulePicker = ({
                   {rule.name}
                 </SelectOption>
               ))}
-            </SelectGroup>
-          ))}
-        </SelectList>
+            </SelectList>
+          </SelectGroup>
+        ))}
       </Select>
       {error === 'namespaces' && (
         <Alert isInline variant="danger" title={t('Projects could not be loaded.')}>

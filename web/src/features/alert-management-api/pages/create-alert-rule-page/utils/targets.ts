@@ -138,16 +138,16 @@ export const filterPrometheusRuleGroups = (
   groups: PrometheusRuleGroup[],
   search: string,
 ): PrometheusRuleGroup[] => {
-  const query = search.trim().toLocaleLowerCase();
+  const query = search.trim().toLowerCase();
   if (query === '') {
     return groups;
   }
 
   return groups.flatMap((group) => {
-    if (group.namespace.toLocaleLowerCase().includes(query)) {
+    if (group.namespace.toLowerCase().includes(query)) {
       return [group];
     }
-    const rules = group.rules.filter((rule) => rule.name.toLocaleLowerCase().includes(query));
+    const rules = group.rules.filter((rule) => rule.name.toLowerCase().includes(query));
     return rules.length === 0 ? [] : [{ namespace: group.namespace, rules }];
   });
 };
