@@ -70,12 +70,6 @@ export function SilencesManagementPage() {
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const [selection, setSelection] = useState<{
-    scope: string;
-    silences: typeof silences;
-    ids: Set<string>;
-  }>();
-
   const pagination = useTablePagination({ perPage: 20 });
   const { page, perPage, setPage } = pagination;
 
@@ -104,15 +98,21 @@ export function SilencesManagementPage() {
 
   const pageSilences = filteredSilences.slice((page - 1) * perPage, page * perPage);
   const filterScope = JSON.stringify(filters);
+  const [selection, setSelection] = useState(() => ({
+    scope: filterScope,
+    ids: new Set<string>(),
+  }));
 
-  // Keep selection across unchanged refreshes, but reset it when filters or data change.
-  const selected =
-    selection?.scope === filterScope && selection.silences === silences
-      ? selection.ids
-      : new Set<string>();
-
-  if (selection && selected !== selection.ids) {
-    setSelection(undefined);
+  // Preserve selections by ID across fetch refreshes and clear them on filter changes.
+  if (selection.scope !== filterScope) {
+    setSelection({ scope: filterScope, ids: new Set() });
+  } else if (selection.ids.size > 0) {
+    const remainingIds = new Set(
+      filteredSilences.flatMap(({ id }) => (selection.ids.has(id) ? [id] : [])),
+    );
+    if (remainingIds.size !== selection.ids.size) {
+      setSelection({ ...selection, ids: remainingIds });
+    }
   }
 
   useEffect(() => {
@@ -230,11 +230,11 @@ export function SilencesManagementPage() {
                 isCompact
                 rightActions={
                   <Flex alignItems={{ default: 'alignItemsCenter' }}>
-                    {selected.size > 0 && (
+                    {selection.ids.size > 0 && (
                       <FlexItem>
                         <Tooltip content={t('Expiring silences is not available yet')}>
                           <Button variant="secondary" isAriaDisabled>
-                            {t('Expire selected silences')} ({selected.size})
+                            {t('Expire selected silences')} ({selection.ids.size})
                           </Button>
                         </Tooltip>
                       </FlexItem>
@@ -257,10 +257,10 @@ export function SilencesManagementPage() {
                   columns={columns}
                   sort={sort}
                   onSort={(column, direction) => setSort({ column, direction })}
-                  selected={selected}
+                  selected={selection.ids}
                   onSelect={(ids, checked) =>
-                    setSelection(() => {
-                      const next = new Set(selected);
+                    setSelection((previous) => {
+                      const next = new Set(previous.ids);
                       ids.forEach((id) => {
                         if (checked) {
                           next.add(id);
@@ -268,11 +268,7 @@ export function SilencesManagementPage() {
                           next.delete(id);
                         }
                       });
-                      return {
-                        scope: filterScope,
-                        silences,
-                        ids: next,
-                      };
+                      return { ...previous, ids: next };
                     })
                   }
                 />

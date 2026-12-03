@@ -106,7 +106,9 @@ export function getSilenceFilterValues(silence: ManagedSilence, key: SilenceFilt
   const namespaceMatchers = silence.matchers.filter(({ name }) => name === 'namespace');
   switch (key) {
     case 'namespace':
-      return namespaceMatchers.map(({ value }) => value);
+      return namespaceMatchers.flatMap(({ value, isEqual, isRegex }) =>
+        (isEqual ?? true) && !isRegex ? [value] : [],
+      );
     case 'labels':
       return silence.matchers.map(matcherText);
     case 'scope':

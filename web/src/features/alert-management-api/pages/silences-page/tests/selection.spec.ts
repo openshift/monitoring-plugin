@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { SilenceStates } from '@openshift-console/dynamic-plugin-sdk';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import {
@@ -88,8 +89,14 @@ it.each(['rules', 'alerts', 'silences'] as const)(
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert0' }));
 
-    const refreshedQuery = endpoint === 'silences' ? query : managementQueries[endpoint];
-    refreshedQuery.dataUpdatedAt++;
+    if (endpoint === 'silences') {
+      query.data = structuredClone(query.data);
+      query.dataUpdatedAt++;
+    } else {
+      const refreshedQuery = managementQueries[endpoint];
+      refreshedQuery.data = { ...refreshedQuery.data };
+      refreshedQuery.dataUpdatedAt++;
+    }
     act(() => navigate('?refresh=1'));
 
     expect(
@@ -104,7 +111,7 @@ it.each(['rules', 'alerts', 'silences'] as const)(
 );
 
 it.each(['rules', 'alerts'] as const)(
-  'clears selection when %s data changes without new silences',
+  'preserves selection when %s data changes without new silences',
   (endpoint) => {
     mount();
 
@@ -114,13 +121,10 @@ it.each(['rules', 'alerts'] as const)(
     managementQueries[endpoint].dataUpdatedAt++;
     act(() => navigate('?refresh=1'));
 
-    expect(checkedRows(), `Changed ${endpoint} data should clear the selected rows`).toHaveLength(
-      0,
-    );
     expect(
-      screen.queryByRole('button', { name: /Expire selected silences/ }),
-      'Changed data should hide the bulk action until rows are selected again',
-    ).toBeNull();
+      (screen.getByRole('checkbox', { name: 'Select Alert0' }) as HTMLInputElement).checked,
+      `Changed ${endpoint} data should not deselect a silence still in the results`,
+    ).toBe(true);
   },
 );
 
@@ -189,16 +193,43 @@ it('does not restore stale selection when navigating back to an earlier filter',
   ).toHaveLength(0);
 });
 
-it('clears selection when data changes even if its update timestamp is unchanged', () => {
-  mount();
+it.each(['removed', 'expired'] as const)(
+  'clears a selected silence that is %s without losing other selections',
+  (change) => {
+    mount();
 
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert0' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert0' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert1' }));
 
-  query.data = query.data!.map((silence) => ({ ...silence, comment: 'Updated comment' }));
-  act(() => navigate('?refresh=1'));
+    const originalSilences = query.data!;
+    if (change === 'removed') {
+      query.data = originalSilences.filter(({ id }) => id !== '0');
+    } else {
+      query.data = originalSilences.map((silence) =>
+        silence.id === '0' ? { ...silence, status: { state: SilenceStates.Expired } } : silence,
+      );
+    }
+    act(() => navigate('?refresh=1'));
 
-  expect(
-    checkedRows(),
-    'Changed data should clear selection even without a new update timestamp',
-  ).toHaveLength(0);
-});
+    expect(
+      screen.queryByRole('checkbox', { name: 'Select Alert0' }),
+      'The removed or expired silence should no longer appear in the results',
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Expire selected silences (1)' }),
+      'Only the selection still in the results should count toward the bulk action',
+    ).toBeDefined();
+    expect(
+      (screen.getByRole('checkbox', { name: 'Select Alert1' }) as HTMLInputElement).checked,
+      'The other selected silence should stay checked',
+    ).toBe(true);
+
+    query.data = originalSilences;
+    act(() => navigate('?refresh=2'));
+
+    expect(
+      (screen.getByRole('checkbox', { name: 'Select Alert0' }) as HTMLInputElement).checked,
+      'Returning silences should not regain a pruned selection',
+    ).toBe(false);
+  },
+);

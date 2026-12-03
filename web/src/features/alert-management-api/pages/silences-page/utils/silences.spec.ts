@@ -99,20 +99,21 @@ it('filters namespaces and states with OR, labels with AND, and combines filter 
 });
 
 it.each([
-  { value: 'payments', isRegex: false, isEqual: true },
-  { value: 'prod.*', isRegex: true, isEqual: true },
-  { value: 'dev', isRegex: false, isEqual: false },
-  { value: 'test.*', isRegex: true, isEqual: false },
-])('treats any namespace matcher as namespace scoped: %j', (matcher) => {
+  { matcher: { value: 'payments', isRegex: false, isEqual: true }, exact: true },
+  { matcher: { value: 'payments', isRegex: false }, exact: true },
+  { matcher: { value: 'prod.*', isRegex: true, isEqual: true }, exact: false },
+  { matcher: { value: 'dev', isRegex: false, isEqual: false }, exact: false },
+  { matcher: { value: 'test.*', isRegex: true, isEqual: false }, exact: false },
+])('only uses exact equality for namespace filtering: $matcher', ({ matcher, exact }) => {
   const silence = makeManagedSilence({ matchers: [{ name: 'namespace', ...matcher }] });
   expect(
     getSilenceFilterValues(silence, 'scope'),
     'Every namespace matcher operator should imply namespace scope',
   ).toEqual(['Namespace']);
   expect(
-    getSilenceFilterValues(silence, 'namespace'),
-    'Namespace options should retain the original matcher value',
-  ).toEqual([matcher.value]);
+    filterSilences([silence], { ...defaultSilenceFilters, namespace: [matcher.value] }),
+    'Namespace filtering should match only exact equality matchers',
+  ).toEqual(exact ? [silence] : []);
 });
 
 it('counts each silence once per option and preserves label matcher operators', () => {
@@ -125,14 +126,20 @@ it('counts each silence once per option and preserves label matcher operators', 
           { name: 'env', value: 'prod.*', isRegex: true, isEqual: false },
         ],
       }),
-      makeManagedSilence({ matchers: [{ name: 'namespace', value: 'logging', isRegex: false }] }),
+      makeManagedSilence({
+        matchers: [
+          { name: 'namespace', value: 'logging', isRegex: false },
+          { name: 'namespace', value: 'prod.*', isRegex: true },
+          { name: 'namespace', value: 'dev', isRegex: false, isEqual: false },
+        ],
+      }),
       makeManagedSilence({ matchers: [] }),
     ],
     ((key: string) => `translated:${key}`) as TFunction,
   );
   expect(
     options.namespace,
-    'Namespace counts should deduplicate matchers within each silence',
+    'Namespace options should deduplicate exact matchers and exclude regex and negated matchers',
   ).toEqual([
     { value: 'logging', label: 'logging', count: 1 },
     { value: 'payments', label: 'payments', count: 1 },
