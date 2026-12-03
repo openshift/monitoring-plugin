@@ -46,7 +46,7 @@ export const PrometheusRulePicker = ({
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const { groups, isLoading, isError, refetch } = usePrometheusRuleTargets(isOpen);
+  const { groups, isLoading, error, failedProjects, refetch } = usePrometheusRuleTargets(isOpen);
 
   const placementError: RuleMessage | null = validatePlacement(placement);
   const selectedValue =
@@ -61,7 +61,7 @@ export const PrometheusRulePicker = ({
           namespace: placement.namespace,
         });
   const visibleGroups = filterPrometheusRuleGroups(groups, search);
-  const showEmpty = !isLoading && !isError && visibleGroups.length === 0;
+  const showEmpty = !isLoading && error === null && visibleGroups.length === 0;
 
   const setOpenState = (open: boolean) => {
     setIsOpen(open);
@@ -136,7 +136,7 @@ export const PrometheusRulePicker = ({
             data-test={DataTestIDs.CreateAlertRuleWizard.CreatePrometheusRuleOption}
             icon={<PlusCircleIcon />}
           >
-            {t('Create a new Prometheus Rule')}
+            {t('Create a new PrometheusRule')}
           </SelectOption>
           {isLoading && <SelectOption isDisabled>{t('Loading PrometheusRules')}</SelectOption>}
           {showEmpty && <SelectOption isDisabled>{t('No PrometheusRules found')}</SelectOption>}
@@ -155,12 +155,22 @@ export const PrometheusRulePicker = ({
           ))}
         </SelectList>
       </Select>
-      {isError && (
+      {error === 'namespaces' && (
+        <Alert isInline variant="danger" title={t('Projects could not be loaded.')}>
+          <Button variant="link" isInline onClick={refetch}>
+            {t('Retry')}
+          </Button>
+        </Alert>
+      )}
+      {error === 'rules' && (
         <Alert isInline variant="danger" title={t('PrometheusRules could not be loaded.')}>
           <Button variant="link" isInline onClick={refetch}>
             {t('Retry')}
           </Button>
         </Alert>
+      )}
+      {failedProjects > 0 && (
+        <Alert isInline variant="warning" title={t('Some PrometheusRules could not be listed.')} />
       )}
       <FieldNote>
         {t('The location cannot be changed later without recreating the alert.')}

@@ -1,16 +1,19 @@
 import { k8sListItems } from '@openshift-console/dynamic-plugin-sdk';
-import { useQueries } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 
 import { useNamespaceOptions } from '@/features/alert-management-api/pages/create-alert-rule-page/hooks/useNamespaceOptions';
 import {
   groupPrometheusRuleOptions,
+  listPrometheusRules,
   PrometheusRuleModel,
-  toPrometheusRuleOptions,
 } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/targets';
+
+/** Which resource failed: the project list, or the listing of every project. */
+export type PrometheusRuleTargetsError = 'namespaces' | 'rules' | null;
 
 /**
  * PrometheusRules in every project the user can see, grouped by namespace.
- * `enabled` defers the per-namespace listings until the picker is opened.
+ * `enabled` defers the per-project listings until the picker is opened.
  */
 export const usePrometheusRuleTargets = (enabled = true) => {
   const {
@@ -20,32 +23,38 @@ export const usePrometheusRuleTargets = (enabled = true) => {
     refetch: refetchNamespaces,
   } = useNamespaceOptions();
 
-  const queries = useQueries({
-    queries: namespaces.map((namespace) => ({
-      queryKey: ['prometheus-rules', namespace],
-      queryFn: () => k8sListItems({ model: PrometheusRuleModel, queryParams: { ns: namespace } }),
-      enabled: enabled && namespace !== '',
-      staleTime: 30000,
-      // One forbidden namespace should not block the rest of the list.
-      retry: false,
-    })),
+  const query = useQuery({
+    // The project list is part of the key: gaining project access refetches.
+    queryKey: ['prometheus-rules', namespaces],
+    queryFn: () =>
+      listPrometheusRules(namespaces, (namespace) =>
+        k8sListItems({ model: PrometheusRuleModel, queryParams: { ns: namespace } }),
+      ),
+    enabled: enabled && namespaces.length > 0,
+    staleTime: 30000,
+    // Per-project failures are collected, not thrown, so this only fires on an
+    // unexpected error in the listing itself.
+    retry: false,
   });
 
+  const failedNamespaces = query.data?.failedNamespaces ?? [];
+  const everyProjectFailed = namespaces.length > 0 && failedNamespaces.length === namespaces.length;
+
+  const error: PrometheusRuleTargetsError = hasNamespaceError
+    ? 'namespaces'
+    : query.isError || everyProjectFailed
+      ? 'rules'
+      : null;
+
   return {
-    groups: groupPrometheusRuleOptions(
-      queries.flatMap((query) => toPrometheusRuleOptions(query.data ?? [])),
-    ),
-    isLoading: isLoadingNamespaces || (enabled && queries.some((query) => query.isLoading)),
-    // Partial failures only hide the affected projects; report a failure when
-    // nothing could be listed at all.
-    isError: hasNamespaceError || (queries.length > 0 && queries.every((query) => query.isError)),
+    groups: groupPrometheusRuleOptions(query.data?.options ?? []),
+    isLoading: isLoadingNamespaces || (enabled && namespaces.length > 0 && query.isLoading),
+    error,
+    /** Projects whose listing failed while others succeeded; shown as a warning. */
+    failedProjects: error === null && failedNamespaces.length > 0 ? failedNamespaces.length : 0,
     refetch: () => {
       void refetchNamespaces();
-      queries.forEach((query) => {
-        if (query.isError) {
-          void query.refetch();
-        }
-      });
+      void query.refetch();
     },
   };
 };
