@@ -280,7 +280,7 @@ const MetricsActionsMenu: FC = () => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const { plugin } = useMonitoring();
 
-  const [isOpen, setIsOpen, , setClosed] = useBoolean(false);
+  const { value: isOpen, toggle: toggleIsOpen, setFalse: setClosed } = useBoolean();
 
   const isAllExpanded = useSelector((state: MonitoringState) =>
     getObserveState(plugin, state).queryBrowser.queries.every((q) => q?.isExpanded),
@@ -298,11 +298,11 @@ const MetricsActionsMenu: FC = () => {
     <Dropdown
       isOpen={isOpen}
       onSelect={setClosed}
-      onOpenChange={(open: boolean) => (open ? setIsOpen() : setClosed())}
+      onOpenChange={(open: boolean) => (open ? toggleIsOpen() : setClosed())}
       toggle={(toggleRef: Ref<MenuToggleElement>) => (
         <MenuToggle
           ref={toggleRef}
-          onClick={setIsOpen}
+          onClick={toggleIsOpen}
           isExpanded={isOpen}
           data-test={DataTestIDs.MetricsPageActionsDropdownButton}
         >

@@ -3,8 +3,12 @@ import { useEffect } from 'react';
 import { useBoolean } from '@/shared/hooks/useBoolean';
 
 export const usePluginAvailable = (pluginName: string): [boolean, boolean] => {
-  const [isPluginAvailable, , setPluginAvailable, setPluginUnavailable] = useBoolean(false);
-  const [loading, , , setCompleted] = useBoolean(true);
+  const {
+    value: isPluginAvailable,
+    setTrue: setPluginAvailable,
+    setFalse: setPluginUnavailable,
+  } = useBoolean();
+  const { value: loading, setFalse: setCompleted } = useBoolean(true);
 
   useEffect(() => {
     fetch(`/api/plugins/${pluginName}/plugin-manifest.json`)

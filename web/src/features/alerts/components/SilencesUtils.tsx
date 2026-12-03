@@ -59,8 +59,8 @@ export const SilenceDropdown: FC<SilenceDropdownProps> = ({ silence, toggleText 
   const navigate = useNavigate();
   const { namespace } = useMonitoringNamespace();
 
-  const [isOpen, setIsOpen, , setClosed] = useBoolean(false);
-  const [isModalOpen, , setModalOpen, setModalClosed] = useBoolean(false);
+  const { value: isOpen, toggle: toggleIsOpen, setFalse: setClosed } = useBoolean();
+  const { value: isModalOpen, setTrue: setModalOpen, setFalse: setModalClosed } = useBoolean();
 
   const editSilence = () => {
     navigate(getEditSilenceAlertUrl(perspective, silence.id, namespace));
@@ -104,13 +104,13 @@ export const SilenceDropdown: FC<SilenceDropdownProps> = ({ silence, toggleText 
         onSelect={setClosed}
         data-test="silence-actions"
         popperProps={{ position: 'right' }}
-        onOpenChange={(isOpen: boolean) => (isOpen ? setIsOpen() : setClosed())}
+        onOpenChange={(isOpen: boolean) => (isOpen ? toggleIsOpen() : setClosed())}
         toggle={(toggleRef: Ref<MenuToggleElement>) => (
           <MenuToggle
             ref={toggleRef}
             aria-label="kebab dropdown toggle"
             variant={toggleText ? 'default' : 'plain'}
-            onClick={setIsOpen}
+            onClick={toggleIsOpen}
             isExpanded={isOpen}
             data-test={DataTestIDs.KebabDropdownButton}
           >
@@ -134,8 +134,8 @@ export const ExpireSilenceModal: FC<ExpireSilenceModalProps> = ({
   const { perspective } = usePerspective();
   const { namespace } = useMonitoringNamespace();
 
-  const [isInProgress, , setInProgress, setNotInProgress] = useBoolean(false);
-  const [success, , setSuccess] = useBoolean(false);
+  const { value: isInProgress, setTrue: setInProgress, setFalse: setNotInProgress } = useBoolean();
+  const { value: success, setTrue: setSuccess } = useBoolean();
   const [errorMessage, setErrorMessage] = useState();
 
   const expireSilence = () => {

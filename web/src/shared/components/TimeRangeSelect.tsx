@@ -48,7 +48,7 @@ export function TimeRangeSelect({
 }: TimeRangeSelectProps) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
 
-  const [isModalOpen, , setModalOpen, setModalClosed] = useBoolean(false);
+  const { value: isModalOpen, setTrue: setModalOpen, setFalse: setModalClosed } = useBoolean();
 
   const [queryParams, setQueryParams] = useQueryParams({
     [QueryParams.TimeRange]: includeAnyTime ? NumberParam : TimeRangeParam,

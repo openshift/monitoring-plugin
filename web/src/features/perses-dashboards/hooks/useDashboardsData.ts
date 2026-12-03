@@ -24,7 +24,7 @@ export const useDashboardsData = () => {
 
   // track initial page load to prevent a full page loading state when swapping dashboards
   // or projects
-  const [initialPageLoad, , , setInitialPageLoadFalse] = useBoolean(true);
+  const { value: initialPageLoad, setFalse: setInitialPageLoadFalse } = useBoolean(true);
 
   // Retrieve perses dashboard information
   const { persesDashboards, persesDashboardsLoading, persesProjectsLoading } = usePerses();

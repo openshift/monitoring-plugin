@@ -224,7 +224,7 @@ type WatchErrorAlertProps = {
 };
 
 const WatchErrorAlert: FC<WatchErrorAlertProps> = ({ loadError, title }) => {
-  const [showError, , , hideError] = useBoolean(true);
+  const { value: showError, setFalse: hideError } = useBoolean(true);
 
   if (!showError) {
     return null;

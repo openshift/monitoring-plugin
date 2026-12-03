@@ -24,7 +24,7 @@ export const useLegacyDashboards = (urlBoard: string) => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [unfilteredLegacyDashboards, setUnfilteredLegacyDashboards] = useState<any>([]);
   const [legacyDashboardsError, setLegacyDashboardsError] = useState<string>();
-  const [legacyDashboardsLoading, , , setLegacyDashboardsLoaded] = useBoolean(true);
+  const { value: legacyDashboardsLoading, setFalse: setLegacyDashboardsLoaded } = useBoolean(true);
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const [queryParams] = useSearchParams();

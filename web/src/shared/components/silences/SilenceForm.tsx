@@ -175,7 +175,7 @@ export const SilenceFormContent: FC<SilenceFormProps> = ({
     }
   }
 
-  const [isOpen, setIsOpen, , setClosed] = useBoolean(false);
+  const { value: isOpen, toggle: toggleIsOpen, setFalse: setClosed } = useBoolean();
 
   const [comment, setComment] = useState(defaults.comment ?? '');
   const [createdBy, setCreatedBy] = useState(defaults.createdBy ?? '');
@@ -360,7 +360,7 @@ export const SilenceFormContent: FC<SilenceFormProps> = ({
                   toggle={(toggleRef: Ref<MenuToggleElement>) => (
                     <MenuToggle
                       ref={toggleRef}
-                      onClick={setIsOpen}
+                      onClick={toggleIsOpen}
                       isExpanded={isOpen}
                       isFullWidth
                       data-test={DataTestIDs.SilencesPageFormTestIDs.SilenceForToggle}
@@ -368,7 +368,7 @@ export const SilenceFormContent: FC<SilenceFormProps> = ({
                       {t(duration)}
                     </MenuToggle>
                   )}
-                  onOpenChange={setIsOpen}
+                  onOpenChange={toggleIsOpen}
                 >
                   <SelectList>{selectOptions}</SelectList>
                 </Select>

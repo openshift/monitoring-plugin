@@ -13,8 +13,8 @@ import { FC, MouseEvent as ReactMouseEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import '@/features/logging/components/precision-time-picker.css';
-import { useBoolean } from '@/features/logging/hooks/useBoolean';
 import { padLeadingZero } from '@/features/logging/utils/value-utils';
+import { useBoolean } from '@/shared/hooks/useBoolean';
 
 interface PrecisionTimePickerProps {
   time: string;
