@@ -2,6 +2,7 @@ import { ResourceIcon } from '@openshift-console/dynamic-plugin-sdk';
 import { Checkbox, DropdownItem, Flex, FlexItem } from '@patternfly/react-core';
 import { Table, Tbody, Td, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
+import { Link, useLocation } from 'react-router';
 
 import { AlertStateSummary } from '@/features/alert-management-api/components/table/AlertStateSummary';
 import { SortedColumnCells } from '@/features/alert-management-api/components/table/SortedColumnCells';
@@ -13,6 +14,7 @@ import {
 } from '@/features/alert-management-api/pages/rules-page/utils/rules';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
 import type { RuleSort } from '@/features/alert-management-api/utils/sort-rules';
+import { getAlertRuleDetailsSearch } from '@/features/alert-management-api/utils/urls';
 import KebabDropdown from '@/shared/components/KebabDropdown';
 import { SeverityBadge } from '@/shared/components/SeverityBadge';
 import { EmptyBox } from '@/shared/console/console-shared/src/components/empty-state/EmptyBox';
@@ -29,6 +31,7 @@ type RulesTableProps = {
 
 export function RulesTable({ rules, columns, sort, onSort, selected, onSelect }: RulesTableProps) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
+  const { search } = useLocation();
   const selectionColumn = {
     modifier: 'fitContent' as const,
     isStickyColumn: true,
@@ -50,7 +53,9 @@ export function RulesTable({ rules, columns, sort, onSort, selected, onSelect }:
         return (
           <Flex flexWrap={{ default: 'nowrap' }} spaceItems={{ default: 'spaceItemsNone' }}>
             <ResourceIcon kind={RuleResource.kind} />
-            <FlexItem>{rule.name}</FlexItem>
+            <FlexItem>
+              <Link to={getAlertRuleDetailsSearch(search, rule)}>{rule.name}</Link>
+            </FlexItem>
           </Flex>
         );
       case 'enablement':

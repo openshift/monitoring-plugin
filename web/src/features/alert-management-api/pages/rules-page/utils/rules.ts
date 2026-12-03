@@ -7,6 +7,7 @@ import {
   RuleFilters,
   RuleWithEnablement,
 } from '@/features/alert-management-api/types/types';
+import { getRuleDisplayLabels } from '@/features/alert-management-api/utils/rule-labels';
 import { parseTableColumns } from '@/features/alert-management-api/utils/table-columns';
 import { alertingRuleSource } from '@/shared/utils/alerts/alert-source';
 
@@ -161,13 +162,12 @@ export function toManagedRule(rule: RuleWithEnablement): ManagedRule {
     namespace: labels.openshift_io_prometheus_rule_namespace || '',
     managedBy: labels.openshift_io_rule_managed_by || 'None',
     component: component ?? 'Others',
+    prometheusRuleName: labels.openshift_io_prometheus_rule_name || '',
   };
 }
 
 export function getRuleLabelValues(rule: Pick<Rule, 'labels'>): string[] {
-  return Object.entries(rule.labels ?? {})
-    .filter(([key]) => key !== 'alertname' && !key.startsWith('openshift_io_'))
-    .map(([key, value]) => `${key}=${value}`);
+  return Object.entries(getRuleDisplayLabels(rule.labels)).map(([key, value]) => `${key}=${value}`);
 }
 
 export function getRuleAlertStateValues(rule: ManagedRule): string[] {

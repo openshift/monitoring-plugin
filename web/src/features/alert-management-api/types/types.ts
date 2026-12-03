@@ -23,6 +23,9 @@ export type AlertFilters = {
 export type RuleWithEnablement = Omit<Rule, 'alerts'> & {
   // UI-only until the backend returns alertingRuleEnabled.
   alertingRuleEnabled?: boolean | null;
+  // Not part of the SDK Rule type, but returned by the management API.
+  keepFiringFor?: number;
+  groupName?: string;
   alerts: (Rule['alerts'][number] & Pick<PrometheusAlert, 'alertComponent' | 'alertLayer'>)[];
 };
 
@@ -37,6 +40,7 @@ export type ManagedRule = RuleWithEnablement & {
   severity: string;
   namespace: string;
   managedBy: string;
+  prometheusRuleName: string;
 };
 
 export type RuleFilters = {

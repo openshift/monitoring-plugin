@@ -180,6 +180,7 @@ export const getMockRulesResponse = (): GetRulesResponse => {
         rule.labels.prometheus === 'openshift-monitoring/k8s' ? 'platform' : 'user';
       rule.labels.openshift_io_prometheus_rule_namespace =
         groupIndex === 0 ? 'openshift-monitoring' : namespaces[ruleIndex % namespaces.length];
+      rule.labels.openshift_io_prometheus_rule_name = group.name;
       rule.labels.openshift_io_rule_managed_by = groupIndex === 0 ? 'operator' : 'gitops';
       rule.labels.team = groupIndex === 0 ? 'platform' : 'application';
       rule.labels.environment = ruleIndex % 2 === 0 ? 'production' : 'staging';

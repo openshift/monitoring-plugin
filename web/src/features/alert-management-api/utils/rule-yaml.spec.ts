@@ -1,0 +1,90 @@
+import { load } from 'js-yaml';
+
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { toRuleYaml } from '@/features/alert-management-api/utils/rule-yaml';
+
+type YamlDocument = {
+  apiVersion: string;
+  kind: string;
+  metadata: Record<string, string>;
+  spec: { groups: { name: string; rules: Record<string, unknown>[] }[] };
+};
+
+const loadYaml = (yaml: string) => load(yaml) as YamlDocument;
+
+it('renders a platform rule as an AlertingRule with its owning resource and group', () => {
+  const yaml = toRuleYaml(
+    makeManagedRule({
+      name: 'ClusterDown',
+      query: 'up == 0',
+      duration: 300,
+      keepFiringFor: 60,
+      source: 'platform',
+      groupName: 'platform-group',
+      labels: {
+        alertname: 'ClusterDown',
+        severity: 'critical',
+        team: 'platform',
+        openshift_io_alert_rule_id: 'rid_example',
+        openshift_io_alerting_rule_name: 'my-platform-rules',
+      },
+      annotations: { summary: 'A cluster is down.' },
+    }),
+  );
+  const document = loadYaml(yaml);
+
+  expect(document.apiVersion).toBe('monitoring.openshift.io/v1');
+  expect(document.kind).toBe('AlertingRule');
+  expect(document.metadata).toEqual({
+    name: 'my-platform-rules',
+    namespace: 'openshift-monitoring',
+  });
+  expect(document.spec.groups[0]!.name).toBe('platform-group');
+  expect(document.spec.groups[0]!.rules[0]).toEqual({
+    alert: 'ClusterDown',
+    expr: 'up == 0',
+    for: '5m',
+    keep_firing_for: '1m',
+    labels: { severity: 'critical', team: 'platform' },
+    annotations: { summary: 'A cluster is down.' },
+  });
+});
+
+it('falls back to the platform owning resource and group defaults', () => {
+  const document = loadYaml(toRuleYaml(makeManagedRule({ source: 'platform', labels: {} })));
+
+  expect(document.metadata).toEqual({
+    name: 'platform-alert-rules',
+    namespace: 'openshift-monitoring',
+  });
+  expect(document.spec.groups[0]!.name).toBe('platform-alert-rules');
+});
+
+it('renders a user rule as a PrometheusRule from its metadata labels and defaults its group', () => {
+  const document = loadYaml(
+    toRuleYaml(
+      makeManagedRule({
+        name: 'HighLatency',
+        query: 'latency > 1',
+        duration: 0,
+        source: 'user',
+        labels: {
+          openshift_io_prometheus_rule_name: 'user-rules',
+          openshift_io_prometheus_rule_namespace: 'team-a',
+          severity: 'warning',
+        },
+        annotations: {},
+      }),
+    ),
+  );
+
+  expect(document.apiVersion).toBe('monitoring.coreos.com/v1');
+  expect(document.kind).toBe('PrometheusRule');
+  expect(document.metadata).toEqual({ name: 'user-rules', namespace: 'team-a' });
+  expect(document.spec.groups[0]!.name).toBe('user-defined-rules');
+  expect(document.spec.groups[0]!.rules[0]).toEqual({
+    alert: 'HighLatency',
+    expr: 'latency > 1',
+    labels: { severity: 'warning' },
+  });
+});
