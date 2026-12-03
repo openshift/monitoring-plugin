@@ -113,6 +113,9 @@ func main() {
 	if err = srv.StartHTTPServer(); err != nil {
 		panic(err)
 	}
+
+	// Give up the alert metrics leadership (and its lease) before exiting.
+	srv.WaitForLeaderElection()
 }
 
 func mergeEnvValue(key string, arg string) string {
