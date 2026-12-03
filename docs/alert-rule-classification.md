@@ -170,6 +170,22 @@ Location: `pkg/management/get_alerts.go`, `pkg/k8s/prometheus_alerts.go`
   - Base response matches Prometheus `/api/v1/alerts`.
   - Additional fields are additive and safe for clients like Perses.
 
+## Rules API Enrichment
+Location: `pkg/management/get_rules.go`
+
+- Endpoint: `GET /api/v1/alerting/rules`
+- Every alerting rule is enriched with `alertComponent` and `alertLayer` using
+  the same classification as alerts: the shared matcher tables run against the
+  rule's labels after relabeling (so ARC-stored override labels apply), with the
+  namespace taken from `openshift_io_prometheus_rule_namespace` when the rule
+  carries no `namespace` label.
+- Static classification only: `_from` labels are not resolved on rules because
+  they need live alert label values; per-alert resolution stays on the alerts
+  endpoint.
+- Unmatched rules classify as component `Others` with the layer derived from the
+  rule's source (platform or `openshift-monitoring` → `cluster`, otherwise
+  `namespace`).
+
 ## Prometheus/Thanos Sources
 Location: `pkg/k8s/prometheus_alerts.go`
 

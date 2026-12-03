@@ -8,6 +8,9 @@ import (
 
 	osmv1 "github.com/openshift/api/monitoring/v1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
+	"github.com/prometheus/common/model"
+	"github.com/prometheus/prometheus/model/relabel"
+	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
@@ -562,6 +565,7 @@ func TestUpdatePlatformAlertRule_IgnoresProtectedLabels(t *testing.T) {
 
 	updatedRule := copyRule(upOriginalPlatformRule)
 	updatedRule.Labels["openshift_io_alert_rule_id"] = "fake"
+	updatedRule.Labels[k8s.AlertRuleDroppedLabel] = k8s.AlertRuleDroppedValue
 
 	err := client.UpdatePlatformAlertRule(context.Background(), upPlatformRuleId, updatedRule)
 	if err != nil {
@@ -571,6 +575,9 @@ func TestUpdatePlatformAlertRule_IgnoresProtectedLabels(t *testing.T) {
 		for _, cfg := range createdARC.Spec.Configs {
 			if string(cfg.TargetLabel) == "openshift_io_alert_rule_id" && cfg.Replacement == "fake" {
 				t.Error("protected label openshift_io_alert_rule_id must not be overridden by the request")
+			}
+			if string(cfg.TargetLabel) == k8s.AlertRuleDroppedLabel {
+				t.Errorf("unexpected relabel config targeting %q", cfg.TargetLabel)
 			}
 		}
 	}
@@ -724,6 +731,445 @@ func TestDropAlertRule_CreatesARCWithIdStampAndDrop(t *testing.T) {
 	}
 	if !hasDrop {
 		t.Error("expected Drop config")
+	}
+}
+
+func TestDropAlertRule_SameNameAcrossPlatformCRs(t *testing.T) {
+	for _, peerTeam := range []string{"network", "storage"} {
+		t.Run(peerTeam, func(t *testing.T) {
+			client, mock := newDropRestoreClient(t)
+			target := drOriginalPlatformRule.DeepCopy()
+			target.Labels = nil
+			id := alertrule.GetAlertingRuleId(target)
+			pr := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-monitoring", Name: "platform-rule-drop"},
+				Spec: monitoringv1.PrometheusRuleSpec{Groups: []monitoringv1.RuleGroup{{Name: "storage", Labels: map[string]string{"team": "storage"}, Rules: []monitoringv1.Rule{*target}}}}}
+			peer := pr.DeepCopy()
+			peer.Name = "other-rule"
+			peer.Spec.Groups[0].Labels["team"] = peerTeam
+			peer.Spec.Groups[0].Rules[0].Expr = intstr.FromString("up == 1")
+			peerID := alertrule.GetAlertingRuleId(&peer.Spec.Groups[0].Rules[0])
+			peerCached := monitoringv1.Rule{
+				Alert: target.Alert,
+				Labels: map[string]string{
+					managementlabels.AlertNameLabel:  target.Alert,
+					"team":                           peerTeam,
+					k8s.PrometheusRuleLabelNamespace: peer.Namespace,
+					k8s.PrometheusRuleLabelName:      peer.Name,
+					k8s.AlertRuleLabelId:             peerID,
+				},
+			}
+			mock.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {
+				return &testutils.MockRelabeledRulesInterface{
+					GetFunc: func(_ context.Context, got string) (monitoringv1.Rule, bool) {
+						switch got {
+						case id:
+							return drPlatformRule, true
+						case peerID:
+							return peerCached, true
+						}
+						return monitoringv1.Rule{}, false
+					},
+				}
+			}
+			mock.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+				return &testutils.MockPrometheusRuleInterface{PrometheusRules: map[string]*monitoringv1.PrometheusRule{
+					pr.Namespace + "/" + pr.Name: pr, peer.Namespace + "/" + peer.Name: peer,
+				}}
+			}
+			arcs := &testutils.MockAlertRelabelConfigInterface{AlertRelabelConfigs: map[string]*osmv1.AlertRelabelConfig{}}
+			mock.AlertRelabelConfigsFunc = func() k8s.AlertRelabelConfigInterface { return arcs }
+			err := client.DropAlertRule(t.Context(), id)
+			if peerTeam == "storage" {
+				require.ErrorAs(t, err, new(*management.ConflictError))
+				require.Empty(t, arcs.AlertRelabelConfigs)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, arcs.AlertRelabelConfigs, 1)
+			var configs []*relabel.Config
+			for _, arc := range arcs.AlertRelabelConfigs {
+				for _, rc := range arc.Spec.Configs {
+					cfg := relabel.DefaultRelabelConfig
+					cfg.NameValidationScheme = model.UTF8Validation
+					cfg.Action = relabel.Action(strings.ToLower(string(rc.Action)))
+					cfg.Regex = relabel.MustNewRegexp(rc.Regex)
+					cfg.Replacement, cfg.TargetLabel = rc.Replacement, string(rc.TargetLabel)
+					for _, source := range rc.SourceLabels {
+						cfg.SourceLabels = append(cfg.SourceLabels, model.LabelName(source))
+					}
+					configs = append(configs, &cfg)
+				}
+			}
+			rule := func(team string) *k8s.AlertingRule {
+				lbl := map[string]string{"alertname": target.Alert, "team": team}
+				return &k8s.AlertingRule{Name: target.Alert, Labels: lbl, Alerts: []k8s.PrometheusRuleAlert{{State: "firing", Labels: lbl}}}
+			}
+			f := grFixture{relabelConfig: configs, groups: []k8s.PrometheusRuleGroup{{Rules: []k8s.Rule{rule("storage"), rule(peerTeam)}}}}
+			groups, _, err := f.client(t).EnrichRules(t.Context(), k8s.GetRulesRequest{})
+			require.NoError(t, err)
+			dropped, retained := groups[0].Rules[0].(*k8s.AlertingRule), groups[0].Rules[1].(*k8s.AlertingRule)
+			require.False(t, dropped.AlertingRuleEnabled)
+			require.Empty(t, dropped.Alerts)
+			require.True(t, retained.AlertingRuleEnabled)
+			require.Len(t, retained.Alerts, 1)
+			require.Equal(t, "firing", retained.Alerts[0].State)
+		})
+	}
+}
+
+// TestDropAlertRule_PeerCacheEntryAmbiguity covers peers whose relabeled-rule
+// cache entry cannot be tied to the peer itself. The cache keeps one entry
+// per computed ID and the ID excludes group labels, so the entry for a
+// peer's ID may describe a same-ID clone in the same or another
+// PrometheusRule, or a stale CR. The peer's post-relabel labels are then
+// unverifiable, and the drop must be refused rather than trusting the
+// wrong entry in the distinctness check.
+func TestDropAlertRule_PeerCacheEntryAmbiguity(t *testing.T) {
+	target := drOriginalPlatformRule.DeepCopy()
+	target.Labels = nil
+	id := alertrule.GetAlertingRuleId(target)
+	targetPR := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-monitoring", Name: "platform-rule-drop"},
+		Spec: monitoringv1.PrometheusRuleSpec{Groups: []monitoringv1.RuleGroup{{Name: "storage", Labels: map[string]string{"team": "storage"}, Rules: []monitoringv1.Rule{*target}}}}}
+
+	peerRule := monitoringv1.Rule{Alert: target.Alert, Expr: intstr.FromString("up == 1")}
+	peerID := alertrule.GetAlertingRuleId(&peerRule)
+	// Differs from peerRule only by group labels, so it shares the ID.
+	cloneRule := monitoringv1.Rule{Alert: target.Alert, Expr: intstr.FromString("up == 1")}
+	require.Equal(t, peerID, alertrule.GetAlertingRuleId(&cloneRule))
+
+	networkGroup := monitoringv1.RuleGroup{Name: "network", Labels: map[string]string{"team": "network"}, Rules: []monitoringv1.Rule{peerRule}}
+	databaseGroup := monitoringv1.RuleGroup{Name: "database", Labels: map[string]string{"team": "database"}, Rules: []monitoringv1.Rule{cloneRule}}
+	peerPR := func(groups ...monitoringv1.RuleGroup) *monitoringv1.PrometheusRule {
+		return &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-monitoring", Name: "peer-rule"},
+			Spec: monitoringv1.PrometheusRuleSpec{Groups: groups}}
+	}
+	clonePR := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-monitoring", Name: "clone-rule"},
+		Spec: monitoringv1.PrometheusRuleSpec{Groups: []monitoringv1.RuleGroup{databaseGroup}}}
+
+	cached := func(team, name string) monitoringv1.Rule {
+		return monitoringv1.Rule{Alert: target.Alert, Labels: map[string]string{
+			managementlabels.AlertNameLabel:  target.Alert,
+			"team":                           team,
+			k8s.PrometheusRuleLabelNamespace: "openshift-monitoring",
+			k8s.PrometheusRuleLabelName:      name,
+			k8s.AlertRuleLabelId:             peerID,
+		}}
+	}
+
+	for name, tc := range map[string]struct {
+		peers []*monitoringv1.PrometheusRule
+		entry monitoringv1.Rule
+	}{
+		"clone in another PrometheusRule":  {peers: []*monitoringv1.PrometheusRule{peerPR(networkGroup), clonePR}, entry: cached("database", "clone-rule")},
+		"clone in the same PrometheusRule": {peers: []*monitoringv1.PrometheusRule{peerPR(networkGroup, databaseGroup)}, entry: cached("database", "peer-rule")},
+		"stale entry from a deleted CR":    {peers: []*monitoringv1.PrometheusRule{peerPR(networkGroup)}, entry: cached("network", "gone-rule")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, mock := newDropRestoreClient(t)
+			rules := map[string]*monitoringv1.PrometheusRule{targetPR.Namespace + "/" + targetPR.Name: targetPR}
+			for _, peer := range tc.peers {
+				rules[peer.Namespace+"/"+peer.Name] = peer
+			}
+			mock.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+				return &testutils.MockPrometheusRuleInterface{PrometheusRules: rules}
+			}
+			mock.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {
+				return &testutils.MockRelabeledRulesInterface{
+					GetFunc: func(_ context.Context, got string) (monitoringv1.Rule, bool) {
+						switch got {
+						case id:
+							return drPlatformRule, true
+						case peerID:
+							return tc.entry, true
+						}
+						return monitoringv1.Rule{}, false
+					},
+				}
+			}
+			arcs := &testutils.MockAlertRelabelConfigInterface{AlertRelabelConfigs: map[string]*osmv1.AlertRelabelConfig{}}
+			mock.AlertRelabelConfigsFunc = func() k8s.AlertRelabelConfigInterface { return arcs }
+
+			err := client.DropAlertRule(t.Context(), id)
+			require.ErrorAs(t, err, new(*management.ConflictError))
+			require.Empty(t, arcs.AlertRelabelConfigs)
+		})
+	}
+}
+
+// TestDropAlertRule_ForeignStampOnPeer covers AlertRelabelConfigs other than
+// the target's own that stamp the target's ID onto a peer's alerts: an
+// orphan left by a rule that moved PrometheusRules, or a GitOps-managed
+// config. The peer passes every distinctness check and the cache cannot
+// reveal the overlap (collectAlerts overwrites each rule's ID label with
+// its computed ID), so only the direct simulation of the foreign stamp
+// catches it.
+func TestDropAlertRule_ForeignStampOnPeer(t *testing.T) {
+	target := drOriginalPlatformRule.DeepCopy()
+	target.Labels = nil
+	id := alertrule.GetAlertingRuleId(target)
+	targetPR := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-monitoring", Name: "platform-rule-drop"},
+		Spec: monitoringv1.PrometheusRuleSpec{Groups: []monitoringv1.RuleGroup{{Name: "storage", Labels: map[string]string{"team": "storage"}, Rules: []monitoringv1.Rule{*target}}}}}
+
+	peerRule := monitoringv1.Rule{Alert: target.Alert, Expr: intstr.FromString("up == 1")}
+	peerID := alertrule.GetAlertingRuleId(&peerRule)
+	peerPR := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-monitoring", Name: "peer-rule"},
+		Spec: monitoringv1.PrometheusRuleSpec{Groups: []monitoringv1.RuleGroup{{Name: "network", Labels: map[string]string{"team": "network"}, Rules: []monitoringv1.Rule{peerRule}}}}}
+
+	peerEntry := monitoringv1.Rule{Alert: target.Alert, Labels: map[string]string{
+		managementlabels.AlertNameLabel:  target.Alert,
+		"team":                           "network",
+		k8s.PrometheusRuleLabelNamespace: peerPR.Namespace,
+		k8s.PrometheusRuleLabelName:      peerPR.Name,
+		k8s.AlertRuleLabelId:             peerID,
+	}}
+
+	// A broad stamp for the target's ID, as the pre-rewrite code generated
+	// from the alert name alone.
+	broadStamp := func(regex string) osmv1.RelabelConfig {
+		return osmv1.RelabelConfig{
+			SourceLabels: []osmv1.LabelName{managementlabels.AlertNameLabel},
+			Regex:        regex,
+			TargetLabel:  k8s.AlertRuleLabelId,
+			Replacement:  id,
+			Action:       "Replace",
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		arcName      string
+		regex        string
+		wantConflict bool
+	}{
+		"foreign stamp matches the peer":               {arcName: "arc-orphan-legacy", regex: "^" + target.Alert + "$", wantConflict: true},
+		"stamp in the target's own AlertRelabelConfig": {arcName: k8s.GetAlertRelabelConfigName(targetPR.Name, id), regex: "^" + target.Alert + "$"},
+		"foreign stamp matches no rule":                {arcName: "arc-orphan-legacy", regex: "^NoAlertCalledThis$"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, mock := newDropRestoreClient(t)
+			rules := map[string]*monitoringv1.PrometheusRule{
+				targetPR.Namespace + "/" + targetPR.Name: targetPR,
+				peerPR.Namespace + "/" + peerPR.Name:     peerPR,
+			}
+			mock.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+				return &testutils.MockPrometheusRuleInterface{PrometheusRules: rules}
+			}
+			mock.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {
+				return &testutils.MockRelabeledRulesInterface{
+					GetFunc: func(_ context.Context, got string) (monitoringv1.Rule, bool) {
+						switch got {
+						case id:
+							return drPlatformRule, true
+						case peerID:
+							return peerEntry, true
+						}
+						return monitoringv1.Rule{}, false
+					},
+				}
+			}
+			arcs := &testutils.MockAlertRelabelConfigInterface{AlertRelabelConfigs: map[string]*osmv1.AlertRelabelConfig{
+				"openshift-monitoring/" + tc.arcName: {ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-monitoring", Name: tc.arcName},
+					Spec: osmv1.AlertRelabelConfigSpec{Configs: []osmv1.RelabelConfig{broadStamp(tc.regex)}}},
+			}}
+			mock.AlertRelabelConfigsFunc = func() k8s.AlertRelabelConfigInterface { return arcs }
+
+			err := client.DropAlertRule(t.Context(), id)
+			if tc.wantConflict {
+				require.ErrorAs(t, err, new(*management.ConflictError))
+				require.Contains(t, err.Error(), "arc-orphan-legacy")
+				require.Len(t, arcs.AlertRelabelConfigs, 1)
+				return
+			}
+			require.NoError(t, err)
+			targetARC, ok := arcs.AlertRelabelConfigs["openshift-monitoring/"+k8s.GetAlertRelabelConfigName(targetPR.Name, id)]
+			require.True(t, ok)
+			require.Len(t, targetARC.Spec.Configs, 2)
+			require.Equal(t, "Drop", targetARC.Spec.Configs[1].Action)
+			// The broad stamp must not survive in any written config.
+			for _, cfg := range targetARC.Spec.Configs {
+				require.NotEqual(t, tc.regex, cfg.Regex)
+			}
+		})
+	}
+}
+
+// TestDropAlertRule_EditKeepsGroupLabelScopedStamp covers a distinguishing
+// label that lives on the rule group, not the rule. The initial drop stamps
+// with the effective (group-merged) labels; a later label edit must rebuild
+// the stamp from the same source, or a same-alertname peer from another CR
+// would be stamped with the target's ID and dropped too.
+func TestDropAlertRule_EditKeepsGroupLabelScopedStamp(t *testing.T) {
+	client, mock := newDropRestoreClient(t)
+	target := drOriginalPlatformRule.DeepCopy()
+	target.Labels = nil
+	id := alertrule.GetAlertingRuleId(target)
+	pr := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-monitoring", Name: "platform-rule-drop"},
+		Spec: monitoringv1.PrometheusRuleSpec{Groups: []monitoringv1.RuleGroup{{Name: "storage", Labels: map[string]string{"team": "storage"}, Rules: []monitoringv1.Rule{*target}}}}}
+	peer := pr.DeepCopy()
+	peer.Name = "other-rule"
+	peer.Spec.Groups[0].Labels["team"] = "network"
+	peer.Spec.Groups[0].Rules[0].Expr = intstr.FromString("up == 1")
+	peerID := alertrule.GetAlertingRuleId(&peer.Spec.Groups[0].Rules[0])
+	cachedTarget := monitoringv1.Rule{
+		Alert: target.Alert,
+		Labels: map[string]string{
+			managementlabels.AlertNameLabel:  target.Alert,
+			"team":                           "storage",
+			k8s.PrometheusRuleLabelNamespace: pr.Namespace,
+			k8s.PrometheusRuleLabelName:      pr.Name,
+			k8s.AlertRuleLabelId:             id,
+		},
+	}
+	peerCached := monitoringv1.Rule{
+		Alert: target.Alert,
+		Labels: map[string]string{
+			managementlabels.AlertNameLabel:  target.Alert,
+			"team":                           "network",
+			k8s.PrometheusRuleLabelNamespace: peer.Namespace,
+			k8s.PrometheusRuleLabelName:      peer.Name,
+			k8s.AlertRuleLabelId:             peerID,
+		},
+	}
+	mock.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {
+		return &testutils.MockRelabeledRulesInterface{
+			GetFunc: func(_ context.Context, got string) (monitoringv1.Rule, bool) {
+				switch got {
+				case id:
+					return cachedTarget, true
+				case peerID:
+					return peerCached, true
+				}
+				return monitoringv1.Rule{}, false
+			},
+		}
+	}
+	mock.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+		return &testutils.MockPrometheusRuleInterface{PrometheusRules: map[string]*monitoringv1.PrometheusRule{
+			pr.Namespace + "/" + pr.Name: pr, peer.Namespace + "/" + peer.Name: peer,
+		}}
+	}
+	arcs := &testutils.MockAlertRelabelConfigInterface{AlertRelabelConfigs: map[string]*osmv1.AlertRelabelConfig{}}
+	mock.AlertRelabelConfigsFunc = func() k8s.AlertRelabelConfigInterface { return arcs }
+
+	require.NoError(t, client.DropAlertRule(t.Context(), id))
+
+	updated := drOriginalPlatformRule.DeepCopy()
+	updated.Labels = map[string]string{"severity": "info"}
+	require.NoError(t, client.UpdatePlatformAlertRule(t.Context(), id, *updated))
+
+	var configs []*relabel.Config
+	for _, arc := range arcs.AlertRelabelConfigs {
+		for _, rc := range arc.Spec.Configs {
+			cfg := relabel.DefaultRelabelConfig
+			cfg.NameValidationScheme = model.UTF8Validation
+			cfg.Action = relabel.Action(strings.ToLower(string(rc.Action)))
+			cfg.Regex = relabel.MustNewRegexp(rc.Regex)
+			cfg.Replacement, cfg.TargetLabel = rc.Replacement, string(rc.TargetLabel)
+			for _, source := range rc.SourceLabels {
+				cfg.SourceLabels = append(cfg.SourceLabels, model.LabelName(source))
+			}
+			configs = append(configs, &cfg)
+		}
+	}
+	var stamp, severity *relabel.Config
+	for _, cfg := range configs {
+		switch {
+		case cfg.Action == relabel.Replace && cfg.TargetLabel == k8s.AlertRuleLabelId:
+			stamp = cfg
+		case cfg.Action == relabel.Replace && cfg.TargetLabel == "severity":
+			severity = cfg
+		}
+	}
+	require.NotNil(t, stamp, "expected id stamp after edit")
+	require.Equal(t, model.LabelNames{"alertname", "team"}, stamp.SourceLabels)
+	require.Equal(t, `^`+target.Alert+`;storage$`, stamp.Regex.String(), "stamp must stay scoped to the group label")
+	require.NotNil(t, severity, "expected severity override")
+	require.Equal(t, "info", severity.Replacement)
+
+	// The peer keeps firing: the rebuilt stamp must not have widened to it.
+	rule := func(team string) *k8s.AlertingRule {
+		lbl := map[string]string{"alertname": target.Alert, "team": team}
+		return &k8s.AlertingRule{Name: target.Alert, Labels: lbl, Alerts: []k8s.PrometheusRuleAlert{{State: "firing", Labels: lbl}}}
+	}
+	f := grFixture{relabelConfig: configs, groups: []k8s.PrometheusRuleGroup{{Rules: []k8s.Rule{rule("storage"), rule("network")}}}}
+	groups, _, err := f.client(t).EnrichRules(t.Context(), k8s.GetRulesRequest{})
+	require.NoError(t, err)
+	dropped, retained := groups[0].Rules[0].(*k8s.AlertingRule), groups[0].Rules[1].(*k8s.AlertingRule)
+	require.False(t, dropped.AlertingRuleEnabled)
+	require.Empty(t, dropped.Alerts)
+	require.True(t, retained.AlertingRuleEnabled)
+	require.Len(t, retained.Alerts, 1)
+}
+
+// TestDropAlertRule_PeerEqualizedByOwnOverride covers a peer whose earlier
+// AlertRelabelConfig override rewrote its distinguishing label to the target's
+// value in the merged secret. The stamp must refuse to drop in that case,
+// while an override that keeps the label distinct stays safe.
+func TestDropAlertRule_PeerEqualizedByOwnOverride(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		cachedTeam  string
+		peerMissing bool
+		wantErr     bool
+	}{
+		{name: "peer override equalizes team", cachedTeam: "storage", wantErr: true},
+		{name: "peer override keeps team distinct", cachedTeam: "network"},
+		{name: "peer missing from relabeled cache", peerMissing: true, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, mock := newDropRestoreClient(t)
+			target := drOriginalPlatformRule.DeepCopy()
+			target.Labels = nil
+			id := alertrule.GetAlertingRuleId(target)
+			pr := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-monitoring", Name: "platform-rule-drop"},
+				Spec: monitoringv1.PrometheusRuleSpec{Groups: []monitoringv1.RuleGroup{{Name: "storage", Labels: map[string]string{"team": "storage"}, Rules: []monitoringv1.Rule{*target}}}}}
+			peer := pr.DeepCopy()
+			peer.Name = "other-rule"
+			peer.Spec.Groups[0].Labels["team"] = "network"
+			peer.Spec.Groups[0].Rules[0].Expr = intstr.FromString("up == 1")
+			peerID := alertrule.GetAlertingRuleId(&peer.Spec.Groups[0].Rules[0])
+			peerCached := monitoringv1.Rule{
+				Alert: target.Alert,
+				Labels: map[string]string{
+					managementlabels.AlertNameLabel:  target.Alert,
+					"team":                           tc.cachedTeam,
+					k8s.PrometheusRuleLabelNamespace: peer.Namespace,
+					k8s.PrometheusRuleLabelName:      peer.Name,
+					k8s.AlertRuleLabelId:             peerID,
+				},
+			}
+			mock.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {
+				return &testutils.MockRelabeledRulesInterface{
+					GetFunc: func(_ context.Context, got string) (monitoringv1.Rule, bool) {
+						switch got {
+						case id:
+							return drPlatformRule, true
+						case peerID:
+							if tc.peerMissing {
+								return monitoringv1.Rule{}, false
+							}
+							return peerCached, true
+						}
+						return monitoringv1.Rule{}, false
+					},
+				}
+			}
+			mock.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+				return &testutils.MockPrometheusRuleInterface{PrometheusRules: map[string]*monitoringv1.PrometheusRule{
+					pr.Namespace + "/" + pr.Name: pr, peer.Namespace + "/" + peer.Name: peer,
+				}}
+			}
+			arcs := &testutils.MockAlertRelabelConfigInterface{AlertRelabelConfigs: map[string]*osmv1.AlertRelabelConfig{}}
+			mock.AlertRelabelConfigsFunc = func() k8s.AlertRelabelConfigInterface { return arcs }
+
+			err := client.DropAlertRule(t.Context(), id)
+			if tc.wantErr {
+				require.ErrorAs(t, err, new(*management.ConflictError))
+				require.Empty(t, arcs.AlertRelabelConfigs)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, arcs.AlertRelabelConfigs, 1)
+		})
 	}
 }
 

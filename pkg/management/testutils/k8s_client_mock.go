@@ -445,9 +445,13 @@ func (m *MockAlertingRuleInterface) Delete(ctx context.Context, name string) err
 
 // MockRelabeledRulesInterface is a mock implementation of k8s.RelabeledRulesInterface
 type MockRelabeledRulesInterface struct {
-	ListFunc   func(ctx context.Context) []monitoringv1.Rule
-	GetFunc    func(ctx context.Context, id string) (monitoringv1.Rule, bool)
-	ConfigFunc func() []*relabel.Config
+	ListFunc               func(ctx context.Context) []monitoringv1.Rule
+	SnapshotRules          []monitoringv1.Rule
+	UserWorkloadByID       map[string]bool
+	OriginalLabelsByID     map[string]map[string]string
+	PrometheusRuleFileByID map[string]string
+	GetFunc                func(ctx context.Context, id string) (monitoringv1.Rule, bool)
+	ConfigFunc             func() []*relabel.Config
 }
 
 func (m *MockRelabeledRulesInterface) List(ctx context.Context) []monitoringv1.Rule {
@@ -455,6 +459,22 @@ func (m *MockRelabeledRulesInterface) List(ctx context.Context) []monitoringv1.R
 		return m.ListFunc(ctx)
 	}
 	return []monitoringv1.Rule{}
+}
+
+func (m *MockRelabeledRulesInterface) Snapshot(ctx context.Context) ([]k8s.CachedRule, []*relabel.Config) {
+	rules := m.SnapshotRules
+	if rules == nil {
+		rules = m.List(ctx)
+	}
+	var entries []k8s.CachedRule
+	for _, rule := range rules {
+		original, ok := m.OriginalLabelsByID[rule.Labels[k8s.AlertRuleLabelId]]
+		if !ok {
+			original = rule.Labels
+		}
+		entries = append(entries, k8s.CachedRule{Rule: rule, OriginalLabels: original, UserWorkload: m.UserWorkloadByID[rule.Labels[k8s.AlertRuleLabelId]], PrometheusRuleFile: m.PrometheusRuleFileByID[rule.Labels[k8s.AlertRuleLabelId]]})
+	}
+	return entries, m.Config()
 }
 
 func (m *MockRelabeledRulesInterface) Get(ctx context.Context, id string) (monitoringv1.Rule, bool) {

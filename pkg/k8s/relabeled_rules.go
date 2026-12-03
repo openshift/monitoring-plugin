@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 	"sync"
@@ -38,6 +39,12 @@ const (
 	PrometheusRuleLabelName      = "openshift_io_prometheus_rule_name"
 	AlertRuleLabelId             = "openshift_io_alert_rule_id"
 
+	// AlertRuleDroppedLabel marks cache entries of rules dropped by the alert
+	// relabel configs. Dropped entries keep their original (pre-relabel)
+	// labels so rule APIs can still resolve the rule's identity.
+	AlertRuleDroppedLabel = "openshift_io_alert_rule_dropped"
+	AlertRuleDroppedValue = "true"
+
 	AlertRuleClassificationComponentKey     = "openshift_io_alert_rule_component"
 	AlertRuleClassificationLayerKey         = "openshift_io_alert_rule_layer"
 	AlertRuleClassificationComponentFromKey = "openshift_io_alert_rule_component_from"
@@ -61,7 +68,7 @@ type relabeledRulesManager struct {
 	secretInformer          cache.SharedIndexInformer
 
 	// relabeledRules stores the relabeled rules in memory
-	relabeledRules map[string]monitoringv1.Rule
+	relabeledRules map[string]CachedRule
 	relabelConfigs []*relabel.Config
 	mu             sync.RWMutex
 }
@@ -201,13 +208,10 @@ func (rrm *relabeledRulesManager) sync(ctx context.Context, key string) error {
 		return fmt.Errorf("failed to load relabel configs: %w", err)
 	}
 
-	rrm.mu.Lock()
-	rrm.relabelConfigs = relabelConfigs
-	rrm.mu.Unlock()
-
 	alerts, allRuleIDs := rrm.collectAlerts(ctx, relabelConfigs)
 
 	rrm.mu.Lock()
+	rrm.relabelConfigs = relabelConfigs
 	rrm.relabeledRules = alerts
 	rrm.mu.Unlock()
 
@@ -267,8 +271,16 @@ func (rrm *relabeledRulesManager) loadRelabelConfigs() ([]*relabel.Config, error
 	return configs, nil
 }
 
-func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConfigs []*relabel.Config) (map[string]monitoringv1.Rule, map[string]struct{}) {
-	alerts := make(map[string]monitoringv1.Rule)
+// EffectiveRuleLabels applies rule-level overrides to inherited group labels.
+func EffectiveRuleLabels(groupLabels, ruleLabels map[string]string) map[string]string {
+	effective := make(map[string]string, len(groupLabels)+len(ruleLabels))
+	maps.Copy(effective, groupLabels)
+	maps.Copy(effective, ruleLabels)
+	return effective
+}
+
+func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConfigs []*relabel.Config) (map[string]CachedRule, map[string]struct{}) {
+	alerts := make(map[string]CachedRule)
 	seenIDs := make(map[string]struct{})
 
 	// Fetch all ARCs once from the informer cache (O(1) per-rule lookup below).
@@ -287,6 +299,7 @@ func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConf
 			continue
 		}
 
+		isPlatform := rrm.namespaceManager.IsClusterMonitoringNamespace(promRule.Namespace)
 		for _, group := range promRule.Spec.Groups {
 			for _, rule := range group.Rules {
 				// Only process alerting rules (skip recording rules)
@@ -306,23 +319,31 @@ func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConf
 				}
 				seenIDs[alertRuleId] = struct{}{}
 
-				clonedLabels := make(map[string]string, len(rule.Labels)+5)
-				for k, v := range rule.Labels {
-					clonedLabels[k] = v
-				}
-				rule.Labels = clonedLabels
+				// Keep the persisted ID based on the CR rule alone, but match and
+				// relabel the labels Prometheus serves, including group defaults.
+				original := EffectiveRuleLabels(group.Labels, rule.Labels)
+				rule.Labels = maps.Clone(original)
+
+				// Do not trust any user-provided dropped marker, for the same
+				// reason as the alert rule id above.
+				delete(rule.Labels, AlertRuleDroppedLabel)
 
 				rule.Labels[managementlabels.AlertNameLabel] = rule.Alert
 
-				if rrm.namespaceManager.IsClusterMonitoringNamespace(promRule.Namespace) {
+				if isPlatform {
 					lb := labels.NewBuilder(labels.FromMap(rule.Labels))
 					keep := relabel.ProcessBuilder(lb, relabelConfigs...)
 					if !keep {
-						log.Infof("Skipping dropped alert %s from %s/%s", rule.Alert, promRule.Namespace, promRule.Name)
-						continue
+						// Retain dropped rules with their original labels plus a
+						// marker so rule APIs can still resolve their identity.
+						// Alert-facing consumers exclude them via List.
+						rule.Labels[AlertRuleDroppedLabel] = AlertRuleDroppedValue
+						log.Infof("Caching dropped alert %s from %s/%s", rule.Alert, promRule.Namespace, promRule.Name)
+					} else {
+						rule.Labels = lb.Labels().Map()
+						// A Replace action must not mark a retained rule as dropped.
+						delete(rule.Labels, AlertRuleDroppedLabel)
 					}
-
-					rule.Labels = lb.Labels().Map()
 				}
 
 				rule.Labels[AlertRuleLabelId] = alertRuleId
@@ -341,13 +362,20 @@ func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConf
 					rule.Labels[managementlabels.RelabelConfigManagedByLabel] = relabelConfigManagedBy
 				}
 
-				alerts[alertRuleId] = rule
+				alerts[alertRuleId] = CachedRule{Rule: rule, OriginalLabels: original, UserWorkload: !isPlatform, PrometheusRuleFile: prometheusRuleFileName(promRule)}
 			}
 		}
 	}
 
 	log.Debugf("Collected %d alerts", len(alerts))
 	return alerts, seenIDs
+}
+
+// prometheusRuleFileName returns the rule-file name the prometheus-operator
+// generates for a PrometheusRule: "<namespace>-<name>-<uid>.yaml". Prometheus
+// reports it as each group's file, tying served rules to their source CR.
+func prometheusRuleFileName(pr *monitoringv1.PrometheusRule) string {
+	return fmt.Sprintf("%s-%s-%s.yaml", pr.Namespace, pr.Name, string(pr.UID))
 }
 
 // alertingRuleOwner returns the name of the AlertingRule CR that generated
@@ -476,16 +504,43 @@ func DetermineManagedBy(ctx context.Context, alertRelabelConfigs AlertRelabelCon
 	return rrm.determineManagedBy(promRule, alertRuleId, arcByName)
 }
 
+// IsDroppedRule reports whether the cached rule was dropped by the alert
+// relabel configs. Dropped entries are retained in the cache with their
+// original labels and the dropped marker.
+func IsDroppedRule(ruleLabels map[string]string) bool {
+	return ruleLabels[AlertRuleDroppedLabel] == AlertRuleDroppedValue
+}
+
+// List retrieves the relabeled rules retained by the alert relabel configs.
+// Dropped rules are excluded; use Snapshot for rule APIs that
+// need to resolve dropped rules too.
 func (rrm *relabeledRulesManager) List(ctx context.Context) []monitoringv1.Rule {
 	rrm.mu.RLock()
 	defer rrm.mu.RUnlock()
 
 	result := make([]monitoringv1.Rule, 0, len(rrm.relabeledRules))
 	for _, rule := range rrm.relabeledRules {
-		result = append(result, deepCopyRule(rule))
+		if IsDroppedRule(rule.Labels) {
+			continue
+		}
+		result = append(result, deepCopyRule(rule.Rule))
 	}
 
 	return result
+}
+
+func (rrm *relabeledRulesManager) Snapshot(ctx context.Context) ([]CachedRule, []*relabel.Config) {
+	rrm.mu.RLock()
+	defer rrm.mu.RUnlock()
+
+	result := make([]CachedRule, 0, len(rrm.relabeledRules))
+	for _, rule := range rrm.relabeledRules {
+		rule.Rule = deepCopyRule(rule.Rule)
+		rule.OriginalLabels = maps.Clone(rule.OriginalLabels)
+		result = append(result, rule)
+	}
+
+	return result, append([]*relabel.Config(nil), rrm.relabelConfigs...)
 }
 
 func (rrm *relabeledRulesManager) Get(ctx context.Context, id string) (monitoringv1.Rule, bool) {
@@ -497,7 +552,7 @@ func (rrm *relabeledRulesManager) Get(ctx context.Context, id string) (monitorin
 		return monitoringv1.Rule{}, false
 	}
 
-	return deepCopyRule(rule), true
+	return deepCopyRule(rule.Rule), true
 }
 
 func deepCopyRule(r monitoringv1.Rule) monitoringv1.Rule {
