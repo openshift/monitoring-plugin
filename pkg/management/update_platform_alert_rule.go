@@ -2,6 +2,7 @@ package management
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 
@@ -66,11 +67,15 @@ func (c *client) UpdatePlatformAlertRule(ctx context.Context, alertRuleId string
 	if arErr != nil {
 		return arErr
 	}
-	if arFound && ar != nil {
-		if gitOpsManaged, operatorManaged := k8s.IsExternallyManagedObject(ar); gitOpsManaged {
-			return notAllowedGitOpsEdit()
-		} else if operatorManaged {
-			return c.applyLabelChangesViaAlertRelabelConfig(ctx, arcNamespace, alertRuleId, *originalRule, alertRule.Labels)
+	if blocked, ok := arGitOpsAllowance(ar, arFound); ok {
+		return blocked.Err
+	}
+	if resolvePlatformLabelRoute(rule, ar, arFound) == platformLabelRouteAlertingRule {
+		if allowance := evaluatePlatformUpdateAllowed(
+			rule, prMeta, ar, arFound, nil,
+			PlatformUpdateTargetAlertingRule, platformMutationLabel,
+		); allowance.Err != nil {
+			return allowance.Err
 		}
 		return c.updateAlertingRuleLabels(ctx, ar, originalRule.Alert, alertRuleId, alertRule.Labels, arName)
 	}
@@ -81,7 +86,7 @@ func (c *client) UpdatePlatformAlertRule(ctx context.Context, alertRuleId string
 func filterAndValidatePlatformLabelChanges(labels map[string]string) (map[string]string, error) {
 	filtered := make(map[string]string)
 	for k, v := range labels {
-		if !isProtectedLabel(k) {
+		if !isProtectedLabel(k) && !isPreviewProvenanceLabel(k) {
 			filtered[k] = v
 		}
 	}
@@ -118,14 +123,15 @@ func (c *client) updateAlertingRuleLabels(
 	if err != nil {
 		return err
 	}
-	target, found := findAlertByNameInAlertingRule(ar, originalAlertName)
-	if !found || target == nil {
+	groupIdx, alertIdx, found := findAlertIndicesInAlertingRule(ar, originalAlertName)
+	if !found {
 		return &NotFoundError{
 			Resource:       "AlertRule",
 			Id:             alertRuleId,
 			AdditionalInfo: fmt.Sprintf("alert %q not found in AlertingRule %s", originalAlertName, arName),
 		}
 	}
+	target := &ar.Spec.Groups[groupIdx].Rules[alertIdx]
 	if target.Labels == nil {
 		target.Labels = map[string]string{}
 	}
@@ -142,16 +148,15 @@ func (c *client) updateAlertingRuleLabels(
 	return nil
 }
 
-func findAlertByNameInAlertingRule(ar *osmv1.AlertingRule, alertName string) (*osmv1.Rule, bool) {
+func findAlertIndicesInAlertingRule(ar *osmv1.AlertingRule, alertName string) (groupIdx, alertIdx int, found bool) {
 	for gi := range ar.Spec.Groups {
 		for ri := range ar.Spec.Groups[gi].Rules {
-			r := &ar.Spec.Groups[gi].Rules[ri]
-			if r.Alert == alertName {
-				return r, true
+			if ar.Spec.Groups[gi].Rules[ri].Alert == alertName {
+				return gi, ri, true
 			}
 		}
 	}
-	return nil, false
+	return 0, 0, false
 }
 
 func (c *client) applyLabelChangesViaAlertRelabelConfig(ctx context.Context, namespace string, alertRuleId string, originalRule monitoringv1.Rule, rawLabels map[string]string) error {
@@ -174,8 +179,11 @@ func (c *client) applyLabelChangesViaAlertRelabelConfig(ctx context.Context, nam
 	if err != nil {
 		return fmt.Errorf("failed to get AlertRelabelConfig %s/%s: %w", namespace, arcName, err)
 	}
-	if err := validatePlatformUpdatePreconditions(relabeled, nil, relabelConfigIfFound(found, existingArc)); err != nil {
-		return err
+	if allowance := evaluatePlatformUpdateAllowed(
+		relabeled, nil, nil, false, relabelConfigIfFound(found, existingArc),
+		PlatformUpdateTargetAlertRelabelConfig, platformMutationLabel,
+	); allowance.Err != nil {
+		return allowance.Err
 	}
 
 	original := copyStringMap(originalRule.Labels)
@@ -400,14 +408,34 @@ func (c *client) RestoreAlertRule(ctx context.Context, alertRuleId string) error
 		// the Drop action suppresses them from Prometheus results. Fall back
 		// to scanning ARCs by annotation to locate the one to restore.
 		var findErr error
-		arcNamespace, existingArc, arcName, findErr = c.findARCByAlertRuleID(ctx, alertRuleId)
+		existingArc, arcName, findErr = c.findARCByAlertRuleID(ctx, alertRuleId)
 		if findErr != nil {
 			return findErr
 		}
 		if existingArc == nil {
 			return nil
 		}
-		if err := validateDropRestorePreconditions(monitoringv1.Rule{}, nil, nil, existingArc); err != nil {
+		arcNamespace = k8s.ClusterMonitoringNamespace
+		// The dropped rule is absent from the relabeled cache, so resolve
+		// the source PrometheusRule from the ARC to apply the same
+		// ownership check as the cache-present path. A missing source
+		// PrometheusRule is not fatal: the ARC below still carries the
+		// ownership check, and the restore must be able to remove a Drop
+		// config whose source rule has since disappeared.
+		prName := existingArc.Labels[managementlabels.ARCLabelPrometheusRuleNameKey]
+		if prName == "" {
+			return &NotFoundError{
+				Resource:       "PrometheusRule",
+				Id:             alertRuleId,
+				AdditionalInfo: "AlertRelabelConfig does not identify its PrometheusRule",
+			}
+		}
+		sourcePR, srcErr := c.resolveDroppedRuleSourcePR(ctx, prName, alertRuleId)
+		var sourcePRNotFound *NotFoundError
+		if srcErr != nil && !errors.As(srcErr, &sourcePRNotFound) {
+			return srcErr
+		}
+		if err := validateDropRestorePreconditions(monitoringv1.Rule{}, sourcePR, nil, existingArc); err != nil {
 			return err
 		}
 	}
@@ -440,20 +468,29 @@ func (c *client) RestoreAlertRule(ctx context.Context, alertRuleId string) error
 
 // findARCByAlertRuleID searches for an ARC by its alert-rule-id annotation in
 // the platform monitoring namespace.
-func (c *client) findARCByAlertRuleID(ctx context.Context, alertRuleId string) (string, *osmv1.AlertRelabelConfig, string, error) {
-	namespaces := []string{k8s.ClusterMonitoringNamespace}
-	for _, ns := range namespaces {
-		arcs, err := c.k8sClient.AlertRelabelConfigs().List(ctx, ns)
-		if err != nil {
-			return "", nil, "", fmt.Errorf("failed to list AlertRelabelConfigs in %s: %w", ns, err)
-		}
-		for i := range arcs {
-			arc := arcs[i]
-			if arc.Annotations != nil && arc.Annotations[managementlabels.ARCAnnotationAlertRuleIDKey] == alertRuleId {
-				arcCopy := arc
-				return ns, &arcCopy, arc.Name, nil
-			}
-		}
+func (c *client) findARCByAlertRuleID(ctx context.Context, alertRuleId string) (*osmv1.AlertRelabelConfig, string, error) {
+	arcs, err := c.k8sClient.AlertRelabelConfigs().List(ctx, k8s.ClusterMonitoringNamespace)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to list AlertRelabelConfigs in %s: %w", k8s.ClusterMonitoringNamespace, err)
 	}
-	return "", nil, "", nil
+	for i := range arcs {
+		arc := arcs[i]
+		if arc.Annotations == nil || arc.Annotations[managementlabels.ARCAnnotationAlertRuleIDKey] != alertRuleId {
+			continue
+		}
+		// The informer list runs with the service account. Re-read the ARC
+		// through the manager GET so the caller's read permissions are
+		// enforced before its contents are used for the preview.
+		authorized, found, err := c.k8sClient.AlertRelabelConfigs().Get(ctx, arc.Namespace, arc.Name)
+		if err != nil {
+			return nil, "", fmt.Errorf("failed to get AlertRelabelConfig %s/%s: %w", arc.Namespace, arc.Name, err)
+		}
+		if !found {
+			// The ARC was removed between the list and the read; treat it as
+			// absent rather than failing the request.
+			return nil, "", nil
+		}
+		return authorized, arc.Name, nil
+	}
+	return nil, "", nil
 }
