@@ -165,6 +165,12 @@ export function filterSilences(silences: ManagedSilence[], filters: SilenceFilte
   });
 }
 
+// Sort states by lifecycle (Active, Pending, Expired); unknown or missing states sort last.
+function silenceStateRank(silence: ManagedSilence): number {
+  const rank = silenceStates.indexOf(silence.status?.state);
+  return rank === -1 ? silenceStates.length : rank;
+}
+
 export function sortSilences(
   silences: ManagedSilence[],
   { column, direction }: SilenceSort,
@@ -173,7 +179,7 @@ export function sortSilences(
     let comparison: number;
     switch (column) {
       case 'state':
-        comparison = (a.status?.state ?? '').localeCompare(b.status?.state ?? '');
+        comparison = silenceStateRank(a) - silenceStateRank(b);
         break;
       case 'firingAlerts':
         comparison = (a.firingAlerts?.length ?? 0) - (b.firingAlerts?.length ?? 0);

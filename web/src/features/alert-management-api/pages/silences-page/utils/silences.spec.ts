@@ -219,6 +219,22 @@ it.each(['name', 'createdBy', 'state', 'matchers', 'startsAt', 'endsAt'] as cons
   },
 );
 
+it('sorts state by lifecycle order instead of alphabetically', () => {
+  const silences = [
+    makeManagedSilence({ id: 'expired', name: 'A', status: { state: SilenceStates.Expired } }),
+    makeManagedSilence({ id: 'pending', name: 'B', status: { state: SilenceStates.Pending } }),
+    makeManagedSilence({ id: 'active', name: 'C', status: { state: SilenceStates.Active } }),
+  ];
+  expect(
+    sortSilences(silences, { column: 'state', direction: 'asc' }).map(({ id }) => id),
+    'Ascending state should follow Active, Pending, Expired',
+  ).toEqual(['active', 'pending', 'expired']);
+  expect(
+    sortSilences(silences, { column: 'state', direction: 'desc' }).map(({ id }) => id),
+    'Descending state should follow Expired, Pending, Active',
+  ).toEqual(['expired', 'pending', 'active']);
+});
+
 it.each(['asc', 'desc'] as const)(
   'uses ascending name and ID tie-breakers when sorting %s',
   (direction) => {
