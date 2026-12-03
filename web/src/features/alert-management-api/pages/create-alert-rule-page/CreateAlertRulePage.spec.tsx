@@ -151,7 +151,7 @@ const selectExistingRule = async (name: string) => {
 const openCreateRuleDialog = async () => {
   await openRulePicker();
   await act(async () =>
-    fireEvent.click(screen.getByRole('option', { name: 'Create a new Prometheus Rule' })),
+    fireEvent.click(screen.getByRole('option', { name: 'Create a new PrometheusRule' })),
   );
 };
 
@@ -573,6 +573,29 @@ describe('CreateAlertRulePage', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('marks only the field that lost focus as invalid', async () => {
+    renderPage();
+    fillRequiredFields();
+    selectUserSource();
+    await openCreateRuleDialog();
+
+    const name = byTestId(
+      DataTestIDs.CreateAlertRuleWizard.PrometheusRuleNameInput,
+    ) as HTMLInputElement;
+    const project = byTestId(
+      DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect,
+    ) as HTMLSelectElement;
+
+    fireEvent.blur(name);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(project.getAttribute('aria-invalid')).not.toBe('true');
+    expect(screen.queryByText('A project is required')).toBeNull();
+
+    fireEvent.blur(project);
+    expect(project.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('A project is required')).toBeDefined();
+  });
+
   it.each(['high memory', 'HighMemory2', 'A'.repeat(50)])(
     'blocks progression for an invalid alert name: %s',
     (alertName) => {
@@ -663,13 +686,25 @@ describe('CreateAlertRulePage', () => {
     renderPage();
     selectUserSource();
 
-    expect(await screen.findByText('PrometheusRules could not be loaded.')).toBeDefined();
+    expect(await screen.findByText('Projects could not be loaded.')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() =>
-      expect(screen.queryByText('PrometheusRules could not be loaded.')).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByText('Projects could not be loaded.')).toBeNull());
 
     await openRulePicker();
+    expect(await screen.findByRole('option', { name: 'create-new' })).toBeDefined();
+  });
+
+  it('warns when only some projects could be listed', async () => {
+    vi.mocked(k8sListItems)
+      .mockResolvedValueOnce([{ metadata: { name: 'team-a' } }, { metadata: { name: 'team-b' } }])
+      .mockRejectedValueOnce(new Error('forbidden'))
+      .mockResolvedValueOnce([{ metadata: { name: 'create-new', namespace: 'team-b' } }]);
+    renderPage();
+    selectUserSource();
+    await openRulePicker();
+
+    expect(await screen.findByText('Some PrometheusRules could not be listed.')).toBeDefined();
+    expect(screen.queryByText('PrometheusRules could not be loaded.')).toBeNull();
     expect(await screen.findByRole('option', { name: 'create-new' })).toBeDefined();
   });
 
@@ -682,7 +717,7 @@ describe('CreateAlertRulePage', () => {
     await openRulePicker();
 
     expect(await screen.findByText('No PrometheusRules found')).toBeDefined();
-    expect(screen.getByRole('option', { name: 'Create a new Prometheus Rule' })).toBeDefined();
+    expect(screen.getByRole('option', { name: 'Create a new PrometheusRule' })).toBeDefined();
   });
 
   it('shows a load error but still allows creating a PrometheusRule', async () => {
@@ -697,7 +732,7 @@ describe('CreateAlertRulePage', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
 
     await act(async () =>
-      fireEvent.click(screen.getByRole('option', { name: 'Create a new Prometheus Rule' })),
+      fireEvent.click(screen.getByRole('option', { name: 'Create a new PrometheusRule' })),
     );
     expect(screen.getByRole('dialog')).toBeDefined();
   });

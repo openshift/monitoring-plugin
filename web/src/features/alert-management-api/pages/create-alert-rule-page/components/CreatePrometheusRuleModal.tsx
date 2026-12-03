@@ -48,7 +48,9 @@ export const CreatePrometheusRuleModal = ({
   // '' means no explicit choice yet; the staged or active project shows until
   // the user picks one, and the projects list may still be loading.
   const [namespace, setNamespace] = useState('');
-  const [touched, setTouched] = useState(false);
+  // Per field: blurring one field must not mark the other invalid.
+  const [nameTouched, setNameTouched] = useState(false);
+  const [projectTouched, setProjectTouched] = useState(false);
 
   const fallbackNamespace =
     defaultNamespace !== ''
@@ -59,11 +61,15 @@ export const CreatePrometheusRuleModal = ({
   const selectedNamespace = namespace === '' ? fallbackNamespace : namespace;
 
   const nameError: RuleMessage | null = validatePrometheusRuleName(name);
-  const visibleNameError = touched || name !== '' ? nameError : null;
+  const visibleNameError = nameTouched || name !== '' ? nameError : null;
+  const projectError: RuleMessage | null =
+    selectedNamespace === '' ? 'A project is required' : null;
+  const visibleProjectError = projectTouched ? projectError : null;
 
   const add = () => {
     if (nameError !== null || selectedNamespace === '') {
-      setTouched(true);
+      setNameTouched(true);
+      setProjectTouched(true);
       return;
     }
     onAdd(selectedNamespace, name.trim());
@@ -77,7 +83,7 @@ export const CreatePrometheusRuleModal = ({
       aria-labelledby="create-prometheus-rule-title"
     >
       <ModalHeader
-        title={t('Create a new Prometheus Rule')}
+        title={t('Create a new PrometheusRule')}
         labelId="create-prometheus-rule-title"
         description={t('Provide the basic details for your new PrometheusRule Custom Resource.')}
         help={
@@ -111,7 +117,7 @@ export const CreatePrometheusRuleModal = ({
               data-test={DataTestIDs.CreateAlertRuleWizard.PrometheusRuleNameInput}
               value={name}
               onChange={(_event, value) => setName(value)}
-              onBlur={() => setTouched(true)}
+              onBlur={() => setNameTouched(true)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
@@ -149,8 +155,9 @@ export const CreatePrometheusRuleModal = ({
               data-test={DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect}
               value={selectedNamespace}
               onChange={(_event, value) => setNamespace(value)}
-              validated={touched && selectedNamespace === '' ? 'error' : 'default'}
-              aria-describedby={selectedNamespace === '' ? PROJECT_ERROR_ID : undefined}
+              onBlur={() => setProjectTouched(true)}
+              validated={visibleProjectError !== null ? 'error' : 'default'}
+              aria-describedby={visibleProjectError !== null ? PROJECT_ERROR_ID : undefined}
             >
               {selectedNamespace === '' && (
                 <FormSelectOption value="" label={t('Select a project')} isDisabled />
@@ -166,8 +173,8 @@ export const CreatePrometheusRuleModal = ({
             <FieldNote>
               {t('The Kubernetes namespace where this new PrometheusRule will be deployed.')}
             </FieldNote>
-            {touched && selectedNamespace === '' && (
-              <FieldError id={PROJECT_ERROR_ID} message="A namespace is required" />
+            {visibleProjectError !== null && (
+              <FieldError id={PROJECT_ERROR_ID} message={visibleProjectError} />
             )}
             {isError && (
               <Button variant="link" isInline onClick={() => void refetch()}>
