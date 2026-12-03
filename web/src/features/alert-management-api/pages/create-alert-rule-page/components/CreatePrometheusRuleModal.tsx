@@ -3,19 +3,16 @@ import {
   Button,
   Form,
   FormGroup,
-  MenuToggle,
+  FormSelect,
+  FormSelectOption,
   Modal,
   ModalBody,
   ModalFooter,
   ModalHeader,
   ModalVariant,
   Popover,
-  Select,
-  SelectList,
-  SelectOption,
   TextInput,
 } from '@patternfly/react-core';
-import type { MenuToggleElement } from '@patternfly/react-core';
 import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -51,7 +48,6 @@ export const CreatePrometheusRuleModal = ({
   // '' means no explicit choice yet; the staged or active project shows until
   // the user picks one, and the projects list may still be loading.
   const [namespace, setNamespace] = useState('');
-  const [isProjectOpen, setIsProjectOpen] = useState(false);
   const [touched, setTouched] = useState(false);
 
   const fallbackNamespace =
@@ -145,52 +141,28 @@ export const CreatePrometheusRuleModal = ({
             isRequired
             fieldId="create-prometheus-rule-project"
           >
-            <Select
-              aria-label={t('Project')}
-              isOpen={isProjectOpen}
-              onOpenChange={setIsProjectOpen}
-              // The modal hides its siblings from assistive tech; keep the
-              // menu inside the dialog instead of portalling it to the body.
-              popperProps={{ appendTo: 'inline' }}
-              selected={selectedNamespace}
-              onSelect={(_event, value) => {
-                if (typeof value === 'string') {
-                  setNamespace(value);
-                }
-                setIsProjectOpen(false);
-              }}
-              shouldFocusToggleOnSelect
-              toggle={(toggleRef: React.Ref<MenuToggleElement>) => (
-                <MenuToggle
-                  ref={toggleRef}
-                  id="create-prometheus-rule-project"
-                  data-test={DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect}
-                  isExpanded={isProjectOpen}
-                  isFullWidth
-                  isInForm
-                  aria-describedby={selectedNamespace === '' ? PROJECT_ERROR_ID : undefined}
-                  onClick={() => setIsProjectOpen((open) => !open)}
-                >
-                  {selectedNamespace === '' ? t('Select a project') : selectedNamespace}
-                </MenuToggle>
-              )}
+            {/* A native select keeps the popup out of the modal body: the
+                popper-rendered Select menu extended the scroll area and drew
+                its scrollbar across the dialog's rounded corner. */}
+            <FormSelect
+              id="create-prometheus-rule-project"
+              data-test={DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect}
+              value={selectedNamespace}
+              onChange={(_event, value) => setNamespace(value)}
+              validated={touched && selectedNamespace === '' ? 'error' : 'default'}
+              aria-describedby={selectedNamespace === '' ? PROJECT_ERROR_ID : undefined}
             >
-              <SelectList>
-                {isLoading && <SelectOption isDisabled>{t('Loading projects')}</SelectOption>}
-                {!isLoading && !isError && namespaces.length === 0 && (
-                  <SelectOption isDisabled>{t('No projects found')}</SelectOption>
-                )}
-                {namespaces.map((project) => (
-                  <SelectOption
-                    key={project}
-                    value={project}
-                    isSelected={project === selectedNamespace}
-                  >
-                    {project}
-                  </SelectOption>
-                ))}
-              </SelectList>
-            </Select>
+              {selectedNamespace === '' && (
+                <FormSelectOption value="" label={t('Select a project')} isDisabled />
+              )}
+              {isLoading && <FormSelectOption value="" label={t('Loading projects')} isDisabled />}
+              {!isLoading && !isError && namespaces.length === 0 && (
+                <FormSelectOption value="" label={t('No projects found')} isDisabled />
+              )}
+              {namespaces.map((project) => (
+                <FormSelectOption key={project} value={project} label={project} />
+              ))}
+            </FormSelect>
             <FieldNote>
               {t('The Kubernetes namespace where this new PrometheusRule will be deployed.')}
             </FieldNote>
