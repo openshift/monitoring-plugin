@@ -185,6 +185,29 @@ const sortPipelineWithBoundaries = (pipeline: Array<PipelineStage>): Array<Pipel
   return result;
 };
 
+const pipelineMatch = (
+  pipelineStage: PipelineStage,
+  pipelineStageMatch: Partial<PipelineStage>,
+  matchOptions?: { matchLabel?: string },
+) => {
+  if (pipelineStageMatch.operator && pipelineStage.operator === pipelineStageMatch.operator) {
+    return true;
+  }
+
+  if (pipelineStageMatch.value && pipelineStage.value === pipelineStageMatch.value) {
+    return true;
+  }
+
+  if (
+    matchOptions?.matchLabel &&
+    pipelineStage.labelsInFilter?.every((label) => label.label === matchOptions.matchLabel)
+  ) {
+    return true;
+  }
+
+  return false;
+};
+
 export class LogQLQuery {
   streamSelector: Array<LabelMatcher> = [];
   streamSelectors: Array<Array<LabelMatcher>> = [];
@@ -258,31 +281,28 @@ export class LogQLQuery {
     return this;
   };
 
+  indexOfPipelineStage(
+    pipelineStageToFind: Partial<PipelineStage>,
+    matchOptions?: { matchLabel?: string },
+  ) {
+    return this.pipeline.findIndex((existingStage) =>
+      pipelineMatch(existingStage, pipelineStageToFind, matchOptions),
+    );
+  }
+
   removePipelineStage = (
     pipelineStageToRemove: Partial<PipelineStage>,
     matchOptions?: { matchLabel?: string },
   ) => {
-    this.pipeline = this.pipeline.filter((existingStage) => {
-      if (
-        pipelineStageToRemove.operator &&
-        existingStage.operator === pipelineStageToRemove.operator
-      ) {
-        return false;
-      }
+    this.pipeline = this.pipeline.filter(
+      (existingStage) => !pipelineMatch(existingStage, pipelineStageToRemove, matchOptions),
+    );
 
-      if (pipelineStageToRemove.value && existingStage.value === pipelineStageToRemove.value) {
-        return false;
-      }
+    return this;
+  };
 
-      if (
-        matchOptions?.matchLabel &&
-        existingStage.labelsInFilter?.every((label) => label.label === matchOptions.matchLabel)
-      ) {
-        return false;
-      }
-
-      return true;
-    });
+  replacePipelineStage = (index: number, newPipelineStage: PipelineStage) => {
+    this.pipeline[index] = newPipelineStage;
 
     return this;
   };

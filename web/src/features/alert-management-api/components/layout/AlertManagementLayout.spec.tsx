@@ -5,10 +5,14 @@ import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { QueryParamProvider } from 'use-query-params';
 
-import { AlertManagementLayout } from '@/features/alert-management-api/components/layout/AlertManagementLayout';
+import {
+  AlertManagementChrome,
+  AlertManagementLayout,
+} from '@/features/alert-management-api/components/layout/AlertManagementLayout';
 import { AlertManagementProvider } from '@/features/alert-management-api/pages/AlertManagementRouter';
 import { SilencesManagementPage } from '@/features/alert-management-api/pages/PlaceholderPages';
 import { AlertRulesManagementPage } from '@/features/alert-management-api/pages/rules-page/RulesPage';
+import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/urls';
 import { McpCmoAlertingPage } from '@/features/incidents/pages/IncidentsPage';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
@@ -201,6 +205,67 @@ describe('alert management navigation', () => {
       breadcrumb.getByText('Silences').getAttribute('aria-current'),
       'the current Silences breadcrumb should not be a link',
     ).toBeNull();
+  });
+
+  it('adds a section crumb plus its own leaf on the create alert rule route', () => {
+    renderLayout('/monitoring/v2/management/alertrules/~new', 'Create wizard');
+
+    const breadcrumb = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(
+      breadcrumb.getByRole('link', { name: 'Management' }).getAttribute('href'),
+      'the Management crumb should link back to the management landing page',
+    ).toBe('/monitoring/v2/management/alertrules');
+    expect(
+      breadcrumb.getByText('Create alert rule'),
+      'the leaf crumb should name the wizard, not fall back to the active tab',
+    ).toBeDefined();
+    expect(
+      breadcrumb.queryByText('Alerts'),
+      'the wizard must not claim to be on the Alerts page',
+    ).toBeNull();
+    expect(
+      screen.queryByRole('navigation', { name: 'Management pages' }),
+      'the management subtabs should be hidden on the wizard route',
+    ).toBeNull();
+    expect(screen.getByText('Create wizard'), 'the wizard content should render').toBeDefined();
+  });
+
+  it('draws a divider between every pair of breadcrumbs', () => {
+    const renderCrumbs = (pathname: string) => {
+      const { container, unmount } = renderLayout(pathname, 'Page');
+      const items = container.querySelectorAll('.pf-v6-c-breadcrumb__item');
+      const dividers = container.querySelectorAll('.pf-v6-c-breadcrumb__item-divider');
+      unmount();
+      return { count: items.length, dividers: dividers.length };
+    };
+
+    expect(renderCrumbs('/monitoring/v2/alerts')).toEqual({ count: 3, dividers: 2 });
+    expect(renderCrumbs('/monitoring/v2/management/alertrules/~new')).toEqual({
+      count: 4,
+      dividers: 3,
+    });
+  });
+
+  it('gives the wizard a breadcrumb but no alerting tabs or page title', () => {
+    render(
+      <MemoryRouter initialEntries={[CREATE_ALERT_RULE_PATH]}>
+        <AlertManagementChrome>Wizard content</AlertManagementChrome>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.queryByRole('navigation', { name: 'Alerting pages' }),
+      'the alerting tabs belong to the list pages, not the wizard',
+    ).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Management' })).toBeNull();
+    expect(
+      screen.queryByRole('heading', { name: 'Alerting' }),
+      'the wizard owns its own heading',
+    ).toBeNull();
+
+    const breadcrumb = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(breadcrumb.getByText('Create alert rule')).toBeDefined();
+    expect(screen.getByText('Wizard content')).toBeDefined();
   });
 
   it('allows changing the refresh interval and shows the last refresh time', async () => {

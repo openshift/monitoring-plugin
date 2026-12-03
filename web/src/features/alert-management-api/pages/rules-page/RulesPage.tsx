@@ -15,9 +15,10 @@ import {
 } from '@patternfly/react-core';
 import { RhUiFilterFillIcon } from '@patternfly/react-icons';
 import { InnerScrollContainer } from '@patternfly/react-table';
+import type { ComponentProps } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 
 import { SelectedFilters } from '@/features/alert-management-api/components/filters/SelectedFilters';
 import { PageWithFilters } from '@/features/alert-management-api/components/layout/PageWithFilters';
@@ -44,16 +45,23 @@ import {
   serializeFilterParams,
 } from '@/features/alert-management-api/utils/filter-params';
 import { defaultRuleSort, sortRules } from '@/features/alert-management-api/utils/sort-rules';
+import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/urls';
 import { useTablePagination } from '@/shared/components/table/hooks/useTablePagination';
 import { TablePagination } from '@/shared/components/table/TablePagination';
 import { AccessDenied } from '@/shared/console/console-shared/src/components/empty-state/AccessDenied';
 import { LoadingBox } from '@/shared/console/console-shared/src/components/loading/LoadingBox';
+import { DataTestIDs } from '@/shared/constants/data-test';
 import { QueryParams } from '@/shared/constants/query-params';
 import { getSeverityColors } from '@/shared/utils/alerts/formatting';
 import { startCase } from '@/shared/utils/strings';
 
 const filterKeys = Object.keys(ruleFilterLabels) as RuleFilterKey[];
 const filtersId = 'alert-rule-filters';
+
+// Button's component prop does not forward router props, so bind the route here.
+const CreateAlertRuleLink = (props: ComponentProps<typeof Link>) => (
+  <Link {...props} to={CREATE_ALERT_RULE_PATH} />
+);
 
 export function AlertRulesManagementPage() {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
@@ -182,12 +190,13 @@ export function AlertRulesManagementPage() {
                   </Tooltip>
                 </FlexItem>
                 <FlexItem>
-                  {/* TODO, keeping t & tooltip for later use */}
-                  <Tooltip content={t('Rule creation is not available yet')}>
-                    <Button variant="primary" isAriaDisabled>
-                      {t('Create a new alert rule')}
-                    </Button>
-                  </Tooltip>
+                  <Button
+                    variant="primary"
+                    component={CreateAlertRuleLink}
+                    data-test={DataTestIDs.CreateAlertRuleButton}
+                  >
+                    {t('Create a new alert rule')}
+                  </Button>
                 </FlexItem>
               </Flex>
               <SelectedFilters<RuleFilters, RuleFilterKey>

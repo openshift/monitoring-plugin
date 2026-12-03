@@ -5,6 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 
+import { getAlertFingerprintPrefix } from '@/shared/hooks/agentic-runs/alert-identifier';
+import { AGENTIC_RUN_LABEL_FINGERPRINT } from '@/shared/hooks/agentic-runs/constants';
+import { useAgenticRunCheck } from '@/shared/hooks/agentic-runs/useAgenticRunCheck';
+
 const mocks = vi.hoisted(() => ({
   k8sListItems: vi.fn(),
 }));
@@ -20,10 +24,6 @@ vi.mock('@/shared/console/models', () => ({
     apiVersion: 'v1alpha1',
   },
 }));
-
-import { getAlertFingerprintPrefix } from '@/shared/hooks/agentic-runs/alert-identifier';
-import { AGENTIC_RUN_LABEL_FINGERPRINT } from '@/shared/hooks/agentic-runs/constants';
-import { useAgenticRunCheck } from '@/shared/hooks/agentic-runs/useAgenticRunCheck';
 
 const createWrapper = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

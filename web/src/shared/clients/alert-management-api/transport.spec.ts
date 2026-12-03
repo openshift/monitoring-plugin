@@ -22,12 +22,13 @@ import {
 } from '@/shared/clients/alert-management-api/generated/api';
 
 const mocks = vi.hoisted(() => ({ consoleFetch: vi.fn() }));
-vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({ consoleFetch: mocks.consoleFetch }));
-vi.mock('@/shared/utils/utils', () => ({
-  getPrometheusBasePath: () => '/api/plugins/monitoring-plugin/api/v1/alerting',
+vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
+  ...(await vi.importActual('@openshift-console/dynamic-plugin-sdk/lib/api/common-types')),
+  ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),
+  consoleFetch: mocks.consoleFetch,
 }));
 
-const basePath = '/api/plugins/monitoring-plugin/api/v1/alerting';
+const basePath = '/api/proxy/plugin/monitoring-plugin/backend/api/v1/alerting';
 const respond = (body: unknown, status = 200) =>
   mocks.consoleFetch.mockImplementation(() =>
     Promise.resolve(new Response(JSON.stringify(body), { status })),
@@ -154,12 +155,16 @@ describe('generated Management API client with Console transport', () => {
     respond({ id: 'created' }, 201);
     const body = { alertingRule: { alert: 'Example', expr: 'up == 0' } };
     await expect(createAlertRule(body)).resolves.toEqual({ id: 'created' });
-    expect(mocks.consoleFetch.mock.calls[0][1]).toEqual(
+    expect(mocks.consoleFetch).toHaveBeenNthCalledWith(
+      1,
+      `${basePath}/rules`,
       expect.objectContaining({ method: 'POST', body: JSON.stringify(body) }),
     );
     respond({ rules: [{ id: 'created', statusCode: 204 }] });
     await bulkDeleteUserDefinedAlertRules({ ruleIds: ['created'] });
-    expect(mocks.consoleFetch.mock.calls[1][1]).toEqual(
+    expect(mocks.consoleFetch).toHaveBeenNthCalledWith(
+      2,
+      `${basePath}/rules`,
       expect.objectContaining({ method: 'DELETE', body: '{"ruleIds":["created"]}' }),
     );
   });

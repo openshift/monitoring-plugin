@@ -1,8 +1,3 @@
-vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
-  consoleFetchJSON: vi.fn(),
-  K8sResourceCommon: {},
-}));
-
 import {
   filtersFromQuery,
   getContentPipelineStage,
@@ -19,6 +14,11 @@ import {
 } from '@/features/logging/components/ParseResources';
 import { LabelMatcher, PipelineStage } from '@/features/logging/utils/logql-query';
 import { Schema } from '@/features/logging/utils/logs-types';
+
+vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
+  consoleFetchJSON: vi.fn(),
+  K8sResourceCommon: {},
+}));
 
 const availableAttributes = (schema: Schema): AttributeList => {
   const labelMatchers = getStreamLabelsFromSchema(schema);
@@ -594,6 +594,18 @@ describe('Attribute filters', () => {
         },
         expectedQuery:
           '{ kubernetes_namespace_name=~"namespace-3|namespace-4", label="test" } |= `new line filter` | json | other="filter" | level="unknown" or level="" or level=~"error|err|eror"',
+      },
+      // preserve query when multiple existing "|=" filters
+      {
+        initialQuery:
+          '{ kubernetes_pod_name=~"a-pod|b-pod", kubernetes_namespace_name=~"ns-1|ns-2", label="test", kubernetes_container_name="container-1" } |=`some line content` |=`some more line content` | other="filter" |  level="unknown" or level="" or level=~"err|error|eror"',
+        filters: {
+          namespace: new Set(['namespace-3', 'namespace-4']),
+          content: new Set(['new line filter']),
+          severity: new Set(['error', 'unknown']),
+        },
+        expectedQuery:
+          '{ kubernetes_namespace_name=~"namespace-3|namespace-4", label="test" } |= `new line filter` |= `some more line content` | json | other="filter" | level="unknown" or level="" or level=~"error|err|eror"',
       },
       {
         initialQuery:

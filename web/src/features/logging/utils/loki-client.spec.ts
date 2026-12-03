@@ -1,13 +1,13 @@
-vi.mock('@openshift-console/dynamic-plugin-sdk/lib/utils/k8s/ws-factory', () => ({
-  WSFactory: vi.fn(function () {}),
-}));
-
 import { SchemaConfig } from '@/features/logging/utils/logs-types';
 import {
   getFetchConfig,
   isQueryRangeResponse,
   throwResponseError,
 } from '@/features/logging/utils/loki-client';
+
+vi.mock('@openshift-console/dynamic-plugin-sdk/lib/utils/k8s/ws-factory', () => ({
+  WSFactory: vi.fn(function () {}),
+}));
 
 vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   consoleFetchJSON: vi.fn(),

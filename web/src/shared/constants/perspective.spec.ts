@@ -1,11 +1,11 @@
-vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({}));
-
 import {
   getPerspectiveForPath,
   PerspectiveName,
   UrlRootName,
 } from '@/shared/constants/perspective';
 import { getAlertRulesUrl } from '@/shared/hooks/usePerspective';
+
+vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({}));
 
 describe('getPerspectiveForPath', () => {
   it.each(Object.values(PerspectiveName))('resolves %s routes', (perspective) => {

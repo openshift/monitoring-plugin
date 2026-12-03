@@ -96,3 +96,100 @@ be **silenced** via Alertmanager silences.
 ARC-based operations (classification overrides, drop/restore) are not available
 for any user-defined rule because the user workload stack does not process
 AlertRelabelConfigs. If this capability is needed, open an RFE against CMO.
+
+### Create alert rule wizard
+
+Frontend for `POST /api/v1/alerting/rules`, at
+`/monitoring/v2/management/alertrules/~new` in the v2 alerting UI, reached from
+"Create a new alert rule" on the alert rules page.
+
+| Step | Fields |
+|---|---|
+| Alert rules details | Alert name (1–49 ASCII letters, either case), expression, firing (immediately / after N + unit), severity (required), source (Platform \| User), alert scope, affected component, append to |
+| Metadata and notifications | Summary (required), description, labels (`key=value` chips; spaces or commas separate them; `severity` and `openshift_io_alert_rule_*` are set by their own fields), optional runbook URL |
+| Review and create | Read-only summary with per-section "Edit step" links, then Create |
+
+**Source** decides where the rule lands. `Platform` writes into the shared
+`platform-alert-rules` `AlertingRule` CR in `openshift-monitoring` (the backend
+creates it if missing); `User` targets a `PrometheusRule` the user picks or names,
+whose namespace and name the backend requires.
+
+**Alert scope** and **affected component** accept `Automatic`, a static value, or
+`From label`, which writes `openshift_io_alert_rule_layer_from` /
+`openshift_io_alert_rule_component_from`. Everything else about classification is
+unchanged — see [alert-rule-classification.md](alert-rule-classification.md).
+
+**Decisions** where the ticket (OU-1435), the prototype and the mockups disagree or
+say nothing:
+
+- **Labels**: spaces, commas and newlines separate entries; Enter or leaving the
+  field adds the valid ones as chips. Invalid entries stay in the input with their
+  error and block Next and Create: no `=`, an invalid key, an empty value, a repeated
+  key, or `severity` / `openshift_io_alert_rule_*`, which come from their own fields.
+  The field is optional, although both mockups mark it required.
+- **Stricter than the server**: severity is required, firing "after" needs a positive
+  whole number of a unit, and a ticked runbook URL is required and must be http(s).
+- **Create** is enabled only while every step is valid: earlier steps stay editable
+  from the step nav after the review step is reached.
+- **Feature placement**: the wizard lives in `features/alert-management-api/`
+  because it writes through the management API and sits on the v2 routes, both
+  owned by that feature; `features/alerts/` reads Prometheus and Alertmanager
+  through the console proxies.
+
+Code layout (`web/src/features/alert-management-api/pages/create-alert-rule-page/`):
+
+- `utils/` — pure model: `draft.ts` (shape + steps), `validate.ts`, `labels.ts`,
+  `payload.ts` (draft → `CreateAlertRuleRequest`), `targets.ts`, `errors.ts`.
+  Validators and error mapping take `t` and return translated messages, so every
+  message is a literal `t()` call the i18n extractor can find
+- `components/` — one component per step
+- `hooks/useRuleDraft.ts` — draft state. Steps, navigation and the footer are
+  PatternFly's `Wizard`; the page uses PatternFly components only, no custom CSS
+
+Deferred: edit mode (OU-1462), target-cluster (fleet) selection, notification
+receivers, the YAML toggle and Download YAML, the expression editor with PromQL
+highlighting and "Run query" (OU-1459, together with the query graph), "Affected
+component" as one creatable typeahead (its own ticket), and Cypress coverage.
+
+### Management API proxy
+
+The frontend calls the management API at
+`/api/proxy/plugin/monitoring-plugin/backend/api/v1/alerting`
+(`ALERT_MANAGEMENT_API_BASE_PATH`). This uses the `backend` service proxy declared
+by CMO in the `monitoring-plugin` `ConsolePlugin`, with `UserToken` authorization
+so the backend receives the end-user bearer token for RBAC checks.
+
+Unlike the GET-only `/api/plugins/<name>/` asset proxy, the service proxy supports
+management API writes (`POST`/`PATCH`/`DELETE`) as well as reads. The proxy
+declaration is maintained in
+[CMO's monitoring-plugin component](https://github.com/openshift/cluster-monitoring-operator/blob/main/jsonnet/components/monitoring-plugin.libsonnet).
+Older CMO releases without the `backend` proxy alias need an update or backport.
+
+For local development, `scripts/start-console.sh` registers the same
+`/api/proxy/plugin/monitoring-plugin/backend/` route with `BRIDGE_PLUGIN_PROXY`,
+forwarding the remaining `/api/v1/alerting/...` path to the plugin backend.
+Restart `make start-console` after changing it. Alert and rule reads are mocked
+under `NODE_ENV=development`, so successful reads alone do not verify the proxy.
+
+### Local development: the backend caches the plugin manifest
+
+`pkg/server/plugin_handler.go` reads `web/dist/plugin-manifest.json` **once at
+startup** and serves that patched copy forever. Webpack (dev server or a
+production build) rewrites `dist/plugin-manifest.json` with a new `buildHash` and
+a new `loadScripts` entry file whenever it rebuilds, so after any rebuild the
+running backend serves a manifest that points at an entry file which no longer
+exists. The console then reports the plugin as degraded and its navigation
+(`Observe`, `Alerting`, …) disappears. The bridge logs:
+
+```
+GET request for "monitoring-plugin" plugin failed with status code 404
+```
+
+Restart `make start-backend` to pick the manifest up again. Check with:
+
+```sh
+curl -s http://localhost:9443/plugin-manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["loadScripts"])'
+python3 -c 'import json; print(json.load(open("web/dist/plugin-manifest.json"))["loadScripts"])'
+```
+
+A manifest handler that re-reads the file per request would remove this trap.

@@ -374,7 +374,9 @@ Card.displayName = 'Card';
 const PanelsRow: FC<PanelsRowProps> = ({ row, perspective, dashboardName }) => {
   const showButton = row.showTitle && !_.isEmpty(row.title);
 
-  const [isExpanded, toggleIsExpanded] = useBoolean(showButton ? !row.collapse : true);
+  const { value: isExpanded, toggle: toggleIsExpanded } = useBoolean(
+    showButton ? !row.collapse : true,
+  );
 
   return (
     <Flex direction={{ default: 'column' }} data-test-id={`panel-${_.kebabCase(row?.title)}`}>

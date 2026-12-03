@@ -5,9 +5,9 @@ import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AlertFilterSelect } from '@/features/alert-management-api/components/filters/AlertFilterSelect';
-import { NamespaceFilter } from '@/features/alert-management-api/components/filters/NamespaceFilter';
 import { ScopeFilter } from '@/features/alert-management-api/components/filters/ScopeFilter';
 import { SeverityFilter } from '@/features/alert-management-api/components/filters/SeverityFilter';
+import { NamespaceSelector } from '@/features/alert-management-api/components/NamespaceSelector';
 import { AlertFilters, ManagedAlert } from '@/features/alert-management-api/types/types';
 import {
   defaultAlertFilters,
@@ -104,7 +104,7 @@ export function AlertsFilterDrawer({ alerts, filters, onChange, onClose }: Props
           }
         />
       </Flex>
-      <NamespaceFilter
+      <NamespaceSelector
         options={filterOptionsByKey(alerts, 'namespace')}
         selected={filters.namespace}
         onChange={(namespace) => onChange({ ...filters, namespace })}

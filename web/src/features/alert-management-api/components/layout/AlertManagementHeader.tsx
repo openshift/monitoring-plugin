@@ -1,69 +1,21 @@
 import { DocumentTitle, ListPageHeader } from '@openshift-console/dynamic-plugin-sdk';
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  PageBreadcrumb,
-  PageSection,
-  Tab,
-  Tabs,
-  TabTitleText,
-} from '@patternfly/react-core';
+import { PageSection, Tab, Tabs, TabTitleText } from '@patternfly/react-core';
 import { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
+import '@/features/alert-management-api/assets/alerts-list.css';
+import { AlertManagementBreadcrumb } from '@/features/alert-management-api/components/layout/AlertManagementBreadcrumb';
 import {
   RefreshControl,
   RefreshControlProps,
 } from '@/features/alert-management-api/components/layout/RefreshControl';
-import '@/features/alert-management-api/assets/alerts-list.css';
+import {
+  getActivePrimaryTab,
+  managementTabs,
+  topLevelTabs,
+} from '@/features/alert-management-api/utils/alert-management-navigation';
 import { useFeatures } from '@/shared/hooks/useFeatures';
-
-const topLevelTabs = {
-  alerts: {
-    href: '/monitoring/v2/alerts',
-    // t('Alerts')
-    name: 'Alerts',
-  },
-  incidents: {
-    href: '/monitoring/v2/incidents',
-    // t('Incidents')
-    name: 'Incidents',
-  },
-  management: {
-    href: '/monitoring/v2/management/alertrules',
-    // t('Management')
-    name: 'Management',
-  },
-};
-
-const managementTabs = [
-  {
-    href: '/monitoring/v2/management/alertrules',
-    // t('Alert rules')
-    name: 'Alert rules',
-  },
-  {
-    href: '/monitoring/v2/management/silences',
-    // t('Silences')
-    name: 'Silences',
-  },
-];
-
-const getActivePrimaryTab = (pathname: string) => {
-  switch (pathname) {
-    case topLevelTabs.alerts.href:
-      return topLevelTabs.alerts;
-    case topLevelTabs.incidents.href:
-      return topLevelTabs.incidents;
-    case managementTabs[0].href:
-      return managementTabs[0];
-    case managementTabs[1].href:
-      return managementTabs[1];
-    default:
-      return topLevelTabs.alerts;
-  }
-};
 
 export function AlertManagementHeader({
   children,
@@ -93,15 +45,7 @@ export function AlertManagementHeader({
   return (
     <>
       <DocumentTitle>{t('Alerts (management)')}</DocumentTitle>
-      <PageBreadcrumb hasBodyWrapper={false}>
-        <Breadcrumb aria-label={t('Breadcrumb')}>
-          <BreadcrumbItem>{t('Observe')}</BreadcrumbItem>
-          <BreadcrumbItem>
-            <Link to={topLevelTabs.alerts.href}>{t('Alerting')}</Link>
-          </BreadcrumbItem>
-          <BreadcrumbItem isActive>{t(activePrimaryTab?.name)}</BreadcrumbItem>
-        </Breadcrumb>
-      </PageBreadcrumb>
+      <AlertManagementBreadcrumb />
       <div className="alert-management-api__alert-management-header__page-title">
         <ListPageHeader title={t('Alerting')}>
           {/* incidents page doesn't support polling currently, can be

@@ -1,3 +1,5 @@
+import { cancellableFetch, isFetchError } from '@/features/logging/utils/cancellable-fetch';
+
 const { mockConsoleFetch, mockPost } = vi.hoisted(() => {
   const mockPost = vi.fn();
   const mockConsoleFetch = Object.assign(vi.fn(), { post: mockPost });
@@ -7,8 +9,6 @@ const { mockConsoleFetch, mockPost } = vi.hoisted(() => {
 vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   consoleFetchJSON: mockConsoleFetch,
 }));
-
-import { cancellableFetch, isFetchError } from '@/features/logging/utils/cancellable-fetch';
 
 describe('cancellableFetch with consoleFetchJSON', () => {
   beforeEach(() => {

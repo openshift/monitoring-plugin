@@ -142,6 +142,7 @@ export default defineConfig([
       },
     },
     rules: {
+      'import/first': 'error',
       'no-restricted-imports': [
         'error',
         {
@@ -180,6 +181,7 @@ export default defineConfig([
           ],
         },
       ],
+      'import/first': 'error',
       'import/order': [
         'error',
         {
