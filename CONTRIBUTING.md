@@ -49,11 +49,15 @@ Before you start contributing, ensure you have the following tools installed:
    make install
    ```
 
+   `make install` runs `npm install` in `web/`, whose `prepare` script installs the
+   Git hooks (`web/.husky/pre-commit` and `pre-push`). Run it in every fresh clone or
+   new `git worktree` before committing; see
+   [Commits fail with `husky.sh` not found](#commits-fail-with-huskysh-not-found).
+
 3. **Verify setup**:
 
    ```bash
-   make lint-frontend
-   make lint-backend
+   make lint
    ```
 
 For detailed setup instructions, see [README.md](./README.md#local-development).
@@ -91,8 +95,7 @@ This project uses [Prow](https://docs.prow.k8s.io/) for CI/CD automation. Pull r
 2. **Before submitting**, run the following checks locally and address any errors:
 
    ```bash
-   make lint-frontend    # ESLint and Prettier checks
-   make lint-backend     # Go fmt and mod tidy
+   make lint             # ESLint, TypeScript, Go, shell and Markdown checks
    make test-translations # Verify i18n keys
    make test-backend     # Go unit tests
    make test-frontend    # Vitest unit tests
@@ -504,6 +507,17 @@ To check manually before pushing, run:
 
 ```bash
 make lint-frontend
+```
+
+#### Commits fail with `husky.sh` not found
+
+The hooks source `web/.husky/_/husky.sh`, which `husky install` generates and Git
+ignores. In a checkout where it was never generated (a fresh clone or new worktree, or
+after `npm ci --ignore-scripts`), `git commit` fails with
+`cannot open web/.husky/_/husky.sh`. Install it with:
+
+```bash
+make install-frontend
 ```
 
 #### Tests failing locally but passing in CI

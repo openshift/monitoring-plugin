@@ -1,0 +1,82 @@
+# Versioned file names make Make reinstall a tool when its version changes.
+
+LOCALBIN ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST))))/bin
+
+SHELLCHECK_VERSION    ?= v0.11.0
+SHFMT_VERSION         ?= v3.14.1
+RUMDL_VERSION         ?= v0.3.4
+GOLANGCI_LINT_VERSION ?= v2.11.3
+
+SHELLCHECK    = $(LOCALBIN)/shellcheck-$(SHELLCHECK_VERSION)
+SHFMT         = $(LOCALBIN)/shfmt-$(SHFMT_VERSION)
+RUMDL         = $(LOCALBIN)/rumdl-$(RUMDL_VERSION)
+GOLANGCI_LINT = $(LOCALBIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)
+
+TOOLS_OS   := $(shell uname -s | tr '[:upper:]' '[:lower:]')
+TOOLS_ARCH := $(shell uname -m)
+ifneq ($(filter $(TOOLS_ARCH),x86_64 amd64),)
+TOOLS_ARCH_SC := x86_64
+TOOLS_ARCH_GO := amd64
+else ifneq ($(filter $(TOOLS_ARCH),aarch64 arm64),)
+TOOLS_ARCH_SC := aarch64
+TOOLS_ARCH_GO := arm64
+endif
+# On other architectures only tool installs fail, so other targets keep working.
+
+# Static musl build on Linux.
+TOOLS_OS_RUST := $(if $(filter darwin,$(TOOLS_OS)),apple-darwin,unknown-linux-musl)
+
+CURL := curl -fsSL --retry 5
+
+# $(call tools_fetch,<url>,<dest>)
+define tools_fetch
+[ -n "$(TOOLS_ARCH_GO)" ] || { echo "unsupported architecture for tool install: $(TOOLS_ARCH)" >&2; exit 1; }; \
+$(CURL) -o "$(2)" "$(1)"
+endef
+
+$(LOCALBIN):
+	mkdir -p $(LOCALBIN)
+
+$(SHELLCHECK): | $(LOCALBIN)
+	@set -e; tmp=$$(mktemp -d "$(LOCALBIN)/.tmp.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+	$(call tools_fetch,https://github.com/koalaman/shellcheck/releases/download/$(SHELLCHECK_VERSION)/shellcheck-$(SHELLCHECK_VERSION).$(TOOLS_OS).$(TOOLS_ARCH_SC).tar.gz,$$tmp/sc.tar.gz); \
+	tar -xzf "$$tmp/sc.tar.gz" -C "$$tmp"; \
+	mv "$$tmp/shellcheck-$(SHELLCHECK_VERSION)/shellcheck" $@; \
+	ln -sf $(notdir $@) $(LOCALBIN)/shellcheck
+
+$(SHFMT): | $(LOCALBIN)
+	@set -e; tmp=$$(mktemp -d "$(LOCALBIN)/.tmp.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+	$(call tools_fetch,https://github.com/mvdan/sh/releases/download/$(SHFMT_VERSION)/shfmt_$(SHFMT_VERSION)_$(TOOLS_OS)_$(TOOLS_ARCH_GO),$$tmp/shfmt); \
+	chmod +x "$$tmp/shfmt"; \
+	mv "$$tmp/shfmt" $@; \
+	ln -sf $(notdir $@) $(LOCALBIN)/shfmt
+
+$(RUMDL): | $(LOCALBIN)
+	@set -e; tmp=$$(mktemp -d "$(LOCALBIN)/.tmp.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+	$(call tools_fetch,https://github.com/rvben/rumdl/releases/download/$(RUMDL_VERSION)/rumdl-$(RUMDL_VERSION)-$(TOOLS_ARCH_SC)-$(TOOLS_OS_RUST).tar.gz,$$tmp/rumdl.tar.gz); \
+	tar -xzf "$$tmp/rumdl.tar.gz" -C "$$tmp"; \
+	mv "$$tmp/rumdl" $@; \
+	ln -sf $(notdir $@) $(LOCALBIN)/rumdl
+
+$(GOLANGCI_LINT): | $(LOCALBIN)
+	@set -e; tmp=$$(mktemp -d "$(LOCALBIN)/.tmp.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+	name=golangci-lint-$(patsubst v%,%,$(GOLANGCI_LINT_VERSION))-$(TOOLS_OS)-$(TOOLS_ARCH_GO); \
+	$(call tools_fetch,https://github.com/golangci/golangci-lint/releases/download/$(GOLANGCI_LINT_VERSION)/$$name.tar.gz,$$tmp/gl.tar.gz); \
+	tar -xzf "$$tmp/gl.tar.gz" -C "$$tmp"; \
+	mv "$$tmp/$$name/golangci-lint" $@; \
+	ln -sf $(notdir $@) $(LOCALBIN)/golangci-lint
+
+.PHONY: shellcheck shfmt rumdl golangci-lint tools clean-tools
+shellcheck: $(SHELLCHECK)
+	@ln -sf $(notdir $(SHELLCHECK)) $(LOCALBIN)/shellcheck
+shfmt: $(SHFMT)
+	@ln -sf $(notdir $(SHFMT)) $(LOCALBIN)/shfmt
+rumdl: $(RUMDL)
+	@ln -sf $(notdir $(RUMDL)) $(LOCALBIN)/rumdl
+golangci-lint: $(GOLANGCI_LINT)
+	@ln -sf $(notdir $(GOLANGCI_LINT)) $(LOCALBIN)/golangci-lint
+
+tools: shellcheck shfmt rumdl golangci-lint
+
+clean-tools:
+	rm -rf $(LOCALBIN)

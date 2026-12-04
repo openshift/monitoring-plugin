@@ -27,6 +27,7 @@
 ### Development Setup
 
 - See README.md for full setup
+- Run `make tools` to install the pinned non-npm tools (`shellcheck`, `shfmt`, `rumdl`, `golangci-lint`) into `bin/`
 - Deployment: https://github.com/observability-ui/development-tools/
 
 ## Development Context
@@ -173,13 +174,20 @@ spec:
 ### Before submitting a PR run the following and address any errors:
 
 ```bash
-make lint-frontend
-make lint-backend
+make lint            # lint-frontend, lint-backend, lint-shell and lint-markdown
 make test-translations
 make test-backend
 make test-frontend
 # future slash command for test execution
 ```
+
+Lint targets only check. To fix formatting in place, run `make format-shell` (`shfmt`) and
+`make format-markdown` (`rumdl fmt`); limit a run with `FILES`, for example
+`make format-shell FILES="a.sh"` or `make format-markdown FILES="b.md"`.
+The pre-commit hook runs `make lint-shell` and `make lint-markdown` on staged `*.sh` and `*.md`
+files. If they fail, it formats them and blocks the commit; review the fixes, `git add` and commit again. Hooks need
+`make install-frontend` (husky) in every fresh clone or worktree, or commits fail. `.shellignore`
+uses gitignore-style patterns; remove baseline entries once their scripts pass `make lint-shell`.
 
 ### PR Requirements:
 

@@ -1,0 +1,14 @@
+# Shell lint exclusions, gitignore-style (no `!`). Exact file entries must exist.
+
+# Never linted: generated or dependency scripts.
+/.git/
+node_modules/
+/bin/
+/web/dist/
+**/.husky/_/
+# Being removed.
+/web/cypress/
+
+# Baseline: directories with scripts not yet lint-clean. Remove entries as they are fixed.
+.agents/
+web/i18n-scripts/
