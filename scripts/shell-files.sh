@@ -5,7 +5,7 @@
 set -euo pipefail
 
 caller_dir=$PWD
-cd "$(dirname "$0")/.."
+CDPATH='' cd "$(dirname "$0")/.."
 repo_root=$PWD
 exclude_file=.shellignore
 
