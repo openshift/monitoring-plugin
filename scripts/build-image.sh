@@ -17,7 +17,7 @@ ENDCOLOR='\033[0m'
 
 if [[ $INTERACTIVE == 1 ]]; then
     # Prompt user for TAG
-    read -p "$(echo -e "${RED}Enter a value for TAG [${TAG}]: ${ENDCOLOR}")" USER_TAG
+    read -r -p "$(echo -e "${RED}Enter a value for TAG [${TAG}]: ${ENDCOLOR}")" USER_TAG
     if [ -n "$USER_TAG" ]; then
         TAG="$USER_TAG"
     fi
@@ -57,8 +57,8 @@ echo -e "${GREEN} Linting... ${ENDCOLOR}"
 make lint-backend
 
 echo -e "${GREEN} Building image '${IMAGE}' with ${OCI_BIN} ${ENDCOLOR}"
-$OCI_BIN build -t $IMAGE --platform=linux/amd64 -f $DOCKER_FILE_NAME .
+"$OCI_BIN" build -t "$IMAGE" --platform=linux/amd64 -f "$DOCKER_FILE_NAME" .
 
 if [[ $PUSH == 1 ]]; then
-    $OCI_BIN push $IMAGE
+    "$OCI_BIN" push "$IMAGE"
 fi

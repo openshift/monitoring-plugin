@@ -1,7 +1,7 @@
 # 5. Customization and Visual Bugs
 **Automation Status**: NOT AUTOMATED
 
-### 5.1 Theme & Visual Polish
+## 5.1 Theme & Visual Polish
 - [ ] Light/dark theme switching works correctly
 - [ ] Chart legend displays properly with correct colors
 - [ ] Chart responsiveness on window resize

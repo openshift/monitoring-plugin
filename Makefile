@@ -7,8 +7,16 @@ MONITORING_FEATURES    ?=alerting,alert-management-api,overview,targets,legacy-d
 ALL_FEATURES    ?=$(MONITORING_FEATURES),cluster-health-analyzer,perses-dashboards,logging
 MCP_DEVSPACE_FEATURES  ?=cluster-health-analyzer,perses-dashboards,perses-ui-customization,acm-alerting
 
-GOLANGCI_LINT = $(shell pwd)/_output/tools/bin/golangci-lint
-GOLANGCI_LINT_VERSION ?= v2.11.3
+# Makefile.tools' first rule would otherwise become the default goal.
+.DEFAULT_GOAL := install-frontend
+
+# Optional: image builds may copy only the Makefile.
+TOOLS_MAKEFILE := $(dir $(lastword $(MAKEFILE_LIST)))Makefile.tools
+-include $(TOOLS_MAKEFILE)
+
+.PHONY: require-tools
+require-tools:
+	@[ -n "$(SHELLCHECK)" ] || { echo "$(TOOLS_MAKEFILE) not found: the lint and format targets need it" >&2; exit 1; }
 
 export NODE_OPTIONS?=--max_old_space_size=8192
 
@@ -48,10 +56,40 @@ start-coo-console:
 i18n-frontend:
 	cd web && npm run i18n
 
+.PHONY: lint
+lint: lint-frontend lint-backend lint-shell lint-markdown
+
 .PHONY: lint-frontend
 lint-frontend:
 	cd web && npm run lint
 	cd web && npm run lint:tsc:cypress
+
+.PHONY: lint-shell
+lint-shell: require-tools $(SHELLCHECK) $(SHFMT)
+	@set -e; \
+	files=$$(./scripts/shell-files.sh $(FILES)); \
+	if [ -z "$$files" ]; then echo "lint-shell: nothing to check"; exit 0; fi; \
+	rc=0; \
+	$(SHELLCHECK) --severity=style $$files || rc=1; \
+	$(SHFMT) -d $$files || rc=1; \
+	n=$$(echo $$files | wc -w | tr -d ' '); \
+	[ $$rc -ne 0 ] || echo "Success: No issues found in $$n file$$([ $$n -eq 1 ] || echo s)"; \
+	exit $$rc
+
+.PHONY: format-shell
+format-shell: require-tools $(SHFMT)
+	@set -e; \
+	files=$$(./scripts/shell-files.sh $(FILES)); \
+	if [ -z "$$files" ]; then echo "format-shell: nothing to format"; exit 0; fi; \
+	$(SHFMT) -w -l $$files
+
+.PHONY: lint-markdown
+lint-markdown: require-tools $(RUMDL)
+	$(RUMDL) check $(or $(FILES),.)
+
+.PHONY: format-markdown
+format-markdown: require-tools $(RUMDL)
+	$(RUMDL) fmt $(or $(FILES),.)
 
 .PHONY: install-backend
 install-backend:
@@ -110,17 +148,9 @@ build-image:
 install:
 	make install-frontend && make install-backend
 
-# Download and install golangci-lint if not already installed
-.PHONY: golangci-lint
-golangci-lint:
-	@[ -f $(GOLANGCI_LINT) ] || { \
-		set -e ;\
-		curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(shell dirname $(GOLANGCI_LINT)) $(GOLANGCI_LINT_VERSION) ;\
-	}
-
 .PHONY: lint-backend
-lint-backend: golangci-lint
-	go mod tidy
+lint-backend: require-tools $(GOLANGCI_LINT)
+	go mod tidy -diff
 	$(GOLANGCI_LINT) -c $(shell pwd)/.golangci-lint.yaml run --verbose
 
 .PHONY: build-mcp-image

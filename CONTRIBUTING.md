@@ -49,11 +49,15 @@ Before you start contributing, ensure you have the following tools installed:
    make install
    ```
 
+   `make install` runs `npm install` in `web/`, whose `prepare` script installs the
+   Git hooks (`web/.husky/pre-commit` and `pre-push`). Run it in every fresh clone or
+   new `git worktree` before committing; see
+   [Commits fail with `husky.sh` not found](#commits-fail-with-huskysh-not-found).
+
 3. **Verify setup**:
 
    ```bash
-   make lint-frontend
-   make lint-backend
+   make lint
    ```
 
 For detailed setup instructions, see [README.md](./README.md#local-development).
@@ -91,8 +95,7 @@ This project uses [Prow](https://docs.prow.k8s.io/) for CI/CD automation. Pull r
 2. **Before submitting**, run the following checks locally and address any errors:
 
    ```bash
-   make lint-frontend    # ESLint and Prettier checks
-   make lint-backend     # Go fmt and mod tidy
+   make lint             # ESLint, TypeScript, Go, shell and Markdown checks
    make test-translations # Verify i18n keys
    make test-backend     # Go unit tests
    make test-frontend    # Vitest unit tests
@@ -123,7 +126,7 @@ The Prow bot manages labels based on reviews. The following labels are required 
 
 Use descriptive branch names that reference the JIRA issue:
 
-```
+```text
 ou-1234-feature-description
 coo-1234-fix-bug-description
 ou-1234-refactor-component
@@ -131,14 +134,14 @@ ou-1234-refactor-component
 
 #### Commit Messages
 
-- Use the format from https://www.conventionalcommits.org/en/v1.0.0/
+- Use the format from <https://www.conventionalcommits.org/en/v1.0.0/>
 - Reference the JIRA issue if applicable
 - Keep commits focused and atomic
 - Prefer multiple focused commits over one large commit
 
 **Good commit message**:
 
-```
+```text
 feat(alerts): add filter by severity
 
 Add dropdown to filter alerts by severity level on the alerts page.
@@ -149,7 +152,7 @@ Fixes OU-1234
 
 **Avoid**:
 
-```
+```text
 fixed stuff
 update
 changes
@@ -172,7 +175,7 @@ changes
 
 #### Files
 
-File naming conventions (TypeScript, Go, shell scripts, CSS, and more) are defined in the canonical **[Style Guide](STYLEGUIDE.md)**. All new and renamed files must conform to those rules.
+File naming conventions (TypeScript, Go, shell scripts, CSS, and more) are defined in the canonical **[Style Guide](docs/STYLEGUIDE.md)**. All new and renamed files must conform to those rules.
 
 #### File Placement
 
@@ -504,6 +507,17 @@ To check manually before pushing, run:
 
 ```bash
 make lint-frontend
+```
+
+#### Commits fail with `husky.sh` not found
+
+The hooks source `web/.husky/_/husky.sh`, which `husky install` generates and Git
+ignores. In a checkout where it was never generated (a fresh clone or new worktree, or
+after `npm ci --ignore-scripts`), `git commit` fails with
+`cannot open web/.husky/_/husky.sh`. Install it with:
+
+```bash
+make install-frontend
 ```
 
 #### Tests failing locally but passing in CI

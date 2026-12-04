@@ -1,6 +1,42 @@
-**/.DS_Store
+# Mirrors .gitignore; keep in sync, or local files (e.g. credentials) reach the image.
+# Avoid `**/` patterns: Dockerfile.art also copies the $REMOTE_SOURCES Go module cache.
 .git
 .gitignore
+**/.DS_Store
+node_modules
 web/node_modules
+dist
 web/dist
+/bin/
 plugin-backend
+e2e.test
+
+# Written by scripts/start-console.sh.
+.monitoring-plugin-bridge-sa-token
+.bridge-ca-bundle.crt
+.loki-service-ca.crt
+.devcontainer/dev.env
+
+# Editor, agent and dev-environment state.
+web/.husky/_/
+.vscode
+.claude/
+web/.claude/
+.pi/
+.agents/local/
+.tokensave/
+.devspace
+
+# Build and test output.
+_output/
+tasks/
+web/dist-logging/
+web/po-files/
+web/coverage/
+web/test-results/
+web/screenshots/
+web/.vitest/attachments/
+web/cypress/screenshots/
+web/cypress/videos/
+web/cypress/downloads/
+web/cypress/export-env.sh
