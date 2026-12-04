@@ -24,7 +24,7 @@ export const useTablePagination = ({
   };
 
   const updateSearchParams = useCallback(
-    (page: number, perPage: number, options?: NavigateOptions) => {
+    (page: number, perPage: number, options: NavigateOptions = { replace: true }) => {
       setSearchParams?.((prev) => {
         const prevParams = new URLSearchParams(prev);
         prevParams.set(pageParam, `${page}`);
