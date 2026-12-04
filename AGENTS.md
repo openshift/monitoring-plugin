@@ -28,29 +28,29 @@
 
 - See README.md for full setup
 - Run `make tools` to install the pinned non-npm tools (`shellcheck`, `shfmt`, `rumdl`, `golangci-lint`) into `bin/`
-- Deployment: https://github.com/observability-ui/development-tools/
+- Deployment: <https://github.com/observability-ui/development-tools/>
 
 ## Development Context
 
-### When working on Alerts:
+### When working on Alerts
 
 - Files: `web/src/features/alerts/`
 - Integration: Alertmanager API
 - Testing: Cypress tests in `web/cypress/`
 
-### When working on Dashboards:
+### When working on Dashboards
 
 - **Legacy**: Standard OpenShift dashboards
 - **Perses**: `web/src/features/perses-dashboards/` (uses ECharts wrapper)
-- **Upstream**: https://github.com/perses/perses
+- **Upstream**: <https://github.com/perses/perses>
 
-### When working on ACM:
+### When working on ACM
 
 - Multi-cluster observability
 - Hub cluster aggregation
 - Thanos/Alertmanager integration
 
-### When working on Incidents Cypress tests:
+### When working on Incidents Cypress tests
 
 Before editing incident specs, the incidents page object, incident fixtures, or
 their schema/mock support code, read
@@ -63,12 +63,12 @@ their schema/mock support code, read
 
 ## Important Decision Points
 
-### Choosing Between Plugins:
+### Choosing Between Plugins
 
 - **monitoring-plugin**: Core observability (always available)
 - **monitoring-console-plugin**: Optional features (COO required)
 
-### Adding Dependencies:
+### Adding Dependencies
 
 - Check compatibility with OpenShift Console versions
 - Verify i18next translation support
@@ -116,18 +116,18 @@ The `web/src/` directory is organized into two top-level areas:
 
 | System      | Repository                                               | Purpose                           |
 | ----------- | -------------------------------------------------------- | --------------------------------- |
-| CMO         | https://github.com/openshift/cluster-monitoring-operator | Manages monitoring-plugin         |
-| COO         | https://github.com/rhobs/observability-operator          | Manages monitoring-console-plugin |
-| Perses      | https://github.com/perses/perses                         | Dashboard engine                  |
-| Console SDK | https://github.com/openshift/console                     | Plugin framework                  |
+| CMO         | <https://github.com/openshift/cluster-monitoring-operator> | Manages monitoring-plugin         |
+| COO         | <https://github.com/rhobs/observability-operator>          | Manages monitoring-console-plugin |
+| Perses      | <https://github.com/perses/perses>                         | Dashboard engine                  |
+| Console SDK | <https://github.com/openshift/console>                     | Plugin framework                  |
 
 ## Technical Documentation
 
 ### Console Plugin Framework
 
-- Plugin SDK: https://github.com/openshift/console/tree/main/frontend/packages/console-dynamic-plugin-sdk
-- Extensions docs: https://github.com/openshift/console/blob/main/frontend/packages/console-dynamic-plugin-sdk/docs/console-extensions.md
-- Example plugin: https://github.com/openshift/console/tree/main/dynamic-demo-plugin
+- Plugin SDK: <https://github.com/openshift/console/tree/main/frontend/packages/console-dynamic-plugin-sdk>
+- Extensions docs: <https://github.com/openshift/console/blob/main/frontend/packages/console-dynamic-plugin-sdk/docs/console-extensions.md>
+- Example plugin: <https://github.com/openshift/console/tree/main/dynamic-demo-plugin>
 
 ### Operator Integration
 
@@ -157,10 +157,10 @@ spec:
 
 ### Perses Integration Details
 
-- **Core**: https://github.com/perses/perses
-- **Plugins**: https://github.com/perses/plugins (chart specifications and datasources)
-- **Operator**: https://github.com/perses/perses-operator (Red Hat fork: https://github.com/rhobs/perses)
-- **Chart Engine**: ECharts (https://echarts.apache.org/)
+- **Core**: <https://github.com/perses/perses>
+- **Plugins**: <https://github.com/perses/plugins> (chart specifications and datasources)
+- **Operator**: <https://github.com/perses/perses-operator> (Red Hat fork: <https://github.com/rhobs/perses>)
+- **Chart Engine**: ECharts (<https://echarts.apache.org/>)
 
 ### ACM Observability
 
@@ -171,7 +171,7 @@ spec:
 
 ## Release & Testing
 
-### Before submitting a PR run the following and address any errors:
+### Before submitting a PR run the following and address any errors
 
 ```bash
 make lint            # lint-frontend, lint-backend, lint-shell and lint-markdown
@@ -189,7 +189,7 @@ files. If they fail, it formats them and blocks the commit; review the fixes, `g
 `make install-frontend` (husky) in every fresh clone or worktree, or commits fail. `.shellignore`
 uses gitignore-style patterns; remove baseline entries once their scripts pass `make lint-shell`.
 
-### PR Requirements:
+### PR Requirements
 
 - **Title format**: `[JIRA_ISSUE]: Description`
 - **Testing**: All linting and tests must pass
@@ -269,7 +269,7 @@ Configuration File: web/vitest.config.mts
 **Test File Location & Naming Convention**
 Pattern: \*.spec.ts files co-located with source code
 
-**Test Coverage Areas**
+##### Test Coverage Areas
 
 - Edge cases (null, undefined, empty values)
 - Normal behavior and expected outputs
@@ -286,7 +286,7 @@ Assertion Library: github.com/stretchr/testify v1.9.0
 **Test File Location & Naming Convention**
 Pattern: \*\_test.go files in the same directory as source code
 
-**Test Helper Functions**
+##### Test Helper Functions
 
 - `startTestServer()` - Starts server for testing
 - `prepareServerAssets()` - Sets up test environment
@@ -294,7 +294,7 @@ Pattern: \*\_test.go files in the same directory as source code
 - `checkHTTPReady()` - Waits for server to be ready
 - `getRequestResults()` - Makes HTTP requests
 
-**Test Coverage Areas**
+##### Test Coverage Areas
 
 - HTTP server functionality
 - HTTPS/TLS configuration
@@ -390,7 +390,7 @@ describe('MyComponent', () => {
 });
 ```
 
-### Release Pipeline:
+### Release Pipeline
 
 - **Konflux**: Handles CI/CD and release automation
 - **CMO releases**: Follow OpenShift release cycles
@@ -440,13 +440,13 @@ The canonical workflow is `.agents/skills/backport/SKILL.md` and handles:
 
 ## Security & RBAC
 
-### Plugin Security Model:
+### Plugin Security Model
 
 - Inherits OpenShift Console RBAC
 - Respects cluster monitoring permissions
 - ACM integration requires appropriate hub cluster access
 
-### Development Security:
+### Development Security
 
 - No credentials in code
 - Use cluster service accounts
@@ -462,19 +462,19 @@ The canonical workflow is `.agents/skills/backport/SKILL.md` and handles:
 
 ## Additional Resources
 
-### Development Tools & Scripts:
+### Development Tools & Scripts
 
-- **Monitoring Plugin**: https://github.com/observability-ui/development-tools/tree/main/monitoring-plugin
-- **Perses**: https://github.com/observability-ui/development-tools/tree/main/perses
-- **Wiki**: https://github.com/observability-ui/development-tools/tree/main/wiki
+- **Monitoring Plugin**: <https://github.com/observability-ui/development-tools/tree/main/monitoring-plugin>
+- **Perses**: <https://github.com/observability-ui/development-tools/tree/main/perses>
+- **Wiki**: <https://github.com/observability-ui/development-tools/tree/main/wiki>
 
-### Code Style & Standards:
+### Code Style & Standards
 
-- **TypeScript**: https://www.typescriptlang.org/
-- **React**: https://react.dev/
-- **Webpack**: https://webpack.js.org/
-- **Go**: https://go.dev/
-- **i18next**: https://www.i18next.com/
+- **TypeScript**: <https://www.typescriptlang.org/>
+- **React**: <https://react.dev/>
+- **Webpack**: <https://webpack.js.org/>
+- **Go**: <https://go.dev/>
+- **i18next**: <https://www.i18next.com/>
 
 ---
 

@@ -126,7 +126,7 @@ The Prow bot manages labels based on reviews. The following labels are required 
 
 Use descriptive branch names that reference the JIRA issue:
 
-```
+```text
 ou-1234-feature-description
 coo-1234-fix-bug-description
 ou-1234-refactor-component
@@ -134,14 +134,14 @@ ou-1234-refactor-component
 
 #### Commit Messages
 
-- Use the format from https://www.conventionalcommits.org/en/v1.0.0/
+- Use the format from <https://www.conventionalcommits.org/en/v1.0.0/>
 - Reference the JIRA issue if applicable
 - Keep commits focused and atomic
 - Prefer multiple focused commits over one large commit
 
 **Good commit message**:
 
-```
+```text
 feat(alerts): add filter by severity
 
 Add dropdown to filter alerts by severity level on the alerts page.
@@ -152,7 +152,7 @@ Fixes OU-1234
 
 **Avoid**:
 
-```
+```text
 fixed stuff
 update
 changes
@@ -175,7 +175,7 @@ changes
 
 #### Files
 
-File naming conventions (TypeScript, Go, shell scripts, CSS, and more) are defined in the canonical **[Style Guide](STYLEGUIDE.md)**. All new and renamed files must conform to those rules.
+File naming conventions (TypeScript, Go, shell scripts, CSS, and more) are defined in the canonical **[Style Guide](docs/STYLEGUIDE.md)**. All new and renamed files must conform to those rules.
 
 #### File Placement
 

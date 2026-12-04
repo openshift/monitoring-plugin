@@ -80,7 +80,7 @@ unstaged for the user to review; they decide what gets committed.
 
 A report has six fields:
 
-```
+```text
 job/run:   <prow url>
 first failing step: <name> (after <duration>)
 cause:      <one sentence>

@@ -1,11 +1,11 @@
-## 2. CRITICAL: Charts – UI Bugs
+# 2. CRITICAL: Charts – UI Bugs
 
 **Automation Status**: AUTOMATED in `reg_ui_charts_comprehensive.cy.ts` apart from 2.3.1 and 2.4
 - Uses fixture: `incident-scenarios/12-charts-ui-comprehensive.yaml`
 - Covers: Tooltip positioning, bar sorting & visibility, date/time display
 - Verifies: Incidents chart, alerts chart, multi-component tooltips, long alert names
 
-### Prerequisites: Test Data Setup for Chart Tests
+## Prerequisites: Test Data Setup for Chart Tests
 
 **CSV file**: [`simulate_scenarios/mixed-severity-escalation.csv`](../simulate_scenarios/mixed-severity-escalation.csv)
 
@@ -23,13 +23,14 @@ start,end,alertname,namespace,severity,silenced,labels
 ```
 
 **Quick Reference** (Charts Test Data):
+
 | Incident | Components | Duration | Severity | Time Range | Use For Testing |
 |----------|------------|----------|----------|------------|-----------------|
 | C | api-server | 0 min | Warning | 420 | Short duration visibility |
 | D | monitoring | 5 hrs | Multi-severity (Info→Warning→Critical) | 480-780 | Multi-severity segments |
 | E | etcd, kube-apiserver, kube-controller | 4 hrs | Critical | 840-1080 | Multi-component tooltip, long names |
 
-### 2.1 Tooltip Positioning Issues
+## 2.1 Tooltip Positioning Issues
 **BUG**: Tooltips were overlapping bars or going off-screen.  
 **Automation Status**: AUTOMATED
 
@@ -54,7 +55,7 @@ start,end,alertname,namespace,severity,silenced,labels
   - Verify Tooltip appears directly above each bar
   - Verify alert name length does not influence the behaviour (test long controller name)
 
-### 2.2 Bar Sorting & Visibility Issues
+## 2.2 Bar Sorting & Visibility Issues
 **BUGS**: Bars not sorted by start date, filtered bars not leaving space, short alerts not visible.  
 **Automation Status**: AUTOMATED
 
@@ -83,7 +84,7 @@ start,end,alertname,namespace,severity,silenced,labels
   - Hover to confirm tooltip shows Incident C
   - Verify bar has minimum visible width
 
-### 2.3 Date/Time Display Issues
+## 2.3 Date/Time Display Issues
 **BUGS**: Start/End times not displaying correctly, date format not respecting language.  
 **Automation Status**: AUTOMATED
 
@@ -105,18 +106,19 @@ start,end,alertname,namespace,severity,silenced,labels
   - Switch to Chinese (if available) and verify format changes
   - Verify `dateTimeFormatter(i18n.language)` respects setting
 
-### 2.3.1 (Not Automated)
+## 2.3.1 (Not Automated)
 - [ ] **Date Format Changed Immediately** (xfail):
   - Change the app language to Spanish
   - Check the "last updated date" field
   - Verify that the format changes without the need to reload the page
 
-### 2.3.2 Incident Bar Trimming on Time Filter Change
+## 2.3.2 Incident Bar Trimming on Time Filter Change
 **BUG**: When "Last N Days" is shorter than an incident's duration, the bar should be visually trimmed to show only the portion within the selected time window.
 **Automation Status**: NOT AUTOMATED
 
 **Background**:
 - Incorrect behavior: Changing time filter "squashes" the X-axis to the right while still showing the full incident bar
+
 - Correct behavior: Incident bar is trimmed/clipped to only display the portion that falls within the selected time range
 
 - [ ] **Bar Trimming - Long Incident with Short Filter**: Create an incident spanning 15 days
@@ -131,12 +133,12 @@ start,end,alertname,namespace,severity,silenced,labels
   - Verify tooltip shows correct End date
   - Verify the displayed duration reflects the full incident, not just the visible portion
 
-### 2.3.3 Mixed Severity Interval Boundary Times
+## 2.3.3 Mixed Severity Interval Boundary Times
 **Automation Status**: NOT AUTOMATED
 
 This section covers two related time display bugs in multi-severity incident tooltips.
 
-#### Issue 1: Boundary End Times Not Rounded (OU-1205)
+### Issue 1: Boundary End Times Not Rounded (OU-1205)
 **BUG**: Consecutive interval end times within the same incident bar are not 5-minute rounded in tooltips.
 
 **Background**:
@@ -146,19 +148,19 @@ This section covers two related time display bugs in multi-severity incident too
   - Interval 2: [200, 299, 'warning']
 - This results in end times like "23:29:59" instead of the expected rounded "23:30"
 - The fix should round the displayed tooltip text, not change the interval calculation logic
-
 - [ ] **End Times Should Be 5-Minute Rounded**: Use Incident D from test data (the multi-severity case: Info→Warning→Critical in the monitoring component)
   - Hover over each severity segment within the incident bar
   - Verify End time in tooltip shows rounded value (e.g., "23:30") not unrounded (e.g., "23:29:59")
   - Verify all interval boundaries display at 5-minute precision in tooltips
 
-#### Issue 2: Start Times 5 Minutes Off (OU-1221)
+### Issue 2: Start Times 5 Minutes Off (OU-1221)
 **BUG**: Multi-severity incident bar tooltip start times are 5 minutes off from the values shown in alert tooltips and alerts table.
 
 **Background**:
 - When hovering over a severity segment in an incident bar, the Start time shown differs from:
   - The Start time shown in the corresponding alert tooltip
   - The Start time shown in the alerts details table
+
 - This creates user confusion as the same data point shows different times in different UI elements
 
 - [ ] **Start Times Match Alert Tooltip**: Use Incident D from test data (the multi-severity case: Info→Warning→Critical in the monitoring component)
@@ -179,18 +181,20 @@ This section covers two related time display bugs in multi-severity incident too
   - Example failure: Info ends at "10:15" but Warning starts at "10:20"
   - Expected: Info ends at "10:15" and Warning starts at "10:15"
 
-### 2.4 Silences labels (Not Automated)
+## 2.4 Silences labels (Not Automated)
 - Verify that information about silences is contained in the alert name
   as `NetworkLatencyHigh (silenced)` instead of the additional `silenced=true`
   field
 
-### 2.5 Incorrect Padding for 100+ Alerts in an Incident (Not Automated)
+## 2.5 Incorrect Padding for 100+ Alerts in an Incident (Not Automated)
 **BUG**: When an incident contains 100+ alerts, the alerts chart height calculation produces excessive padding, pushing alert bars far below the visible area.
 **Verifies**: OU-1123
 
 **Background**:
 - The alerts chart dynamically calculates its height based on the number of alerts
+
 - With 100+ alerts, the padding/height formula creates a large empty gap between the "Alerts Timeline" header and the actual alert bars, which are pushed to the bottom of the chart area
+
 - After the fix, a smaller gap may still appear with ~500+ alerts — this is accepted as a known limitation
 
 - [ ] **No Excessive Padding with 100 Alerts**:
@@ -207,7 +211,7 @@ This section covers two related time display bugs in multi-severity incident too
   - A smaller gap may appear — verify it is not as severe as the original bug
   - This is accepted as a known limitation and does not block release
 
-### 2.6 Data Delay Info Alert (Not Automated)
+## 2.6 Data Delay Info Alert (Not Automated)
 **Feature**: Info alert banner informing users about data update frequency.
 **Verifies**: OU-1039
 

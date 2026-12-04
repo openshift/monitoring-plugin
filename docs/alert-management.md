@@ -1,17 +1,17 @@
-## Alert Management Notes
+# Alert Management Notes
 
 This document covers alert management behavior and prerequisites for the monitoring plugin.
 
 For metrics, client certificate authentication, and operator prerequisites, see
 [Backend metrics](metrics.md).
 
-### User workload monitoring prerequisites
+## User workload monitoring prerequisites
 
 To include **user workload** alerts and rules in `/api/v1/alerting/alerts` and `/api/v1/alerting/rules`, the user workload monitoring stack must be enabled. Follow the OpenShift documentation for enabling and configuring UWM:
 
-https://docs.redhat.com/en/documentation/monitoring_stack_for_red_hat_openshift/4.20/html/configuring_user_workload_monitoring/configuring-alerts-and-notifications-uwm
+<https://docs.redhat.com/en/documentation/monitoring_stack_for_red_hat_openshift/4.20/html/configuring_user_workload_monitoring/configuring-alerts-and-notifications-uwm>
 
-#### How the plugin reads user workload alerts/rules
+### How the plugin reads user workload alerts/rules
 
 The plugin prefers **Thanos tenancy** for user workload alerts/rules (RBAC-scoped, requires a namespace parameter). When the client does not provide a `namespace` filter, the plugin discovers candidate namespaces and queries Thanos tenancy per-namespace, using the end-user bearer token.
 
@@ -25,13 +25,13 @@ oc -n openshift-user-workload-monitoring expose svc/prometheus-user-workload-web
 
 If the route is missing/unreachable but tenancy is healthy, the plugin should still return user workload data and suppress route warnings.
 
-#### Alert states
+### Alert states
 
 - `/api/v1/alerting/alerts?state=pending`: pending alerts come from Prometheus.
 - `/api/v1/alerting/alerts?state=firing`: firing alerts come from Alertmanager when available.
 - `/api/v1/alerting/alerts?state=silenced`: silenced alerts come from Alertmanager (requires an Alertmanager endpoint).
 
-### Alertmanager routing choices
+## Alertmanager routing choices
 
 OpenShift supports routing user workload alerts to:
 
@@ -43,7 +43,7 @@ This is a cluster configuration choice and does not change the plugin API shape.
 
 The plugin intentionally reads from only the in-cluster Alertmanager endpoints. Supporting multiple external Alertmanagers would introduce ambiguous alert state and silencing outcomes because each instance can apply different routing, inhibition, and silence configurations.
 
-### Managing alert rules via the Management API
+## Managing alert rules via the Management API
 
 | Operation | Single | Bulk |
 |---|---|---|
@@ -78,7 +78,7 @@ The plugin intentionally reads from only the in-cluster Alertmanager endpoints. 
 - Request body includes `ruleIds` (1–100).
 - Always returns HTTP `200` with per-rule results.
 
-### Managing user-defined alert rules
+## Managing user-defined alert rules
 
 | Rule ownership | Editable? | Classification? | Drop/Restore? |
 |---|---|---|---|
@@ -181,7 +181,7 @@ running backend serves a manifest that points at an entry file which no longer
 exists. The console then reports the plugin as degraded and its navigation
 (`Observe`, `Alerting`, …) disappears. The bridge logs:
 
-```
+```text
 GET request for "monitoring-plugin" plugin failed with status code 404
 ```
 

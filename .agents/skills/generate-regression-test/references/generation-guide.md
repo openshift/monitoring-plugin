@@ -51,7 +51,7 @@ Generate automated regression tests from test documentation in `docs/incident_de
 
 1. Check if appropriate fixture exists for the test requirements
 2. If missing, prompt user:
-   ```
+   ```text
    Fixture not found for this test scenario.
 
    Required test data:
@@ -231,7 +231,7 @@ incidentsPage.elements.severityFilterChip().should("contain.text", "Critical");
 
 Prompt user:
 
-```
+```text
 The following elements/methods are needed but not present in incidents-page.ts:
 
 Elements needed:
@@ -327,7 +327,7 @@ Handle common failure scenarios gracefully and make reasonable decisions when re
 2. Make reasonable assumptions based on common UI testing patterns
 3. Document assumptions in test comments with TODO markers
 4. Prompt user:
-   ```
+   ```text
    Found ambiguities: [list specific unclear points]
    Proceeding with assumptions: [list assumptions]
    Test will include TODO comments for review. Continue?
@@ -346,7 +346,7 @@ incidentsPage.toggleFilter("Critical");
 
 1. Search for similar fixtures in `web/cypress/fixtures/incident-scenarios/`
 2. Prompt with options:
-   ```
+   ```text
    No fixture found. Required: [list requirements]
 
    Options:
@@ -359,7 +359,7 @@ incidentsPage.toggleFilter("Critical");
 
 1. Rank by specificity (incident count, severities, components match)
 2. Prompt with comparison:
-   ```
+   ```text
    Multiple fixtures match:
    1. 05-severity-filtering.yaml (90% match) ← Recommended
       ✓ Required severities, ✓ Components, ✓ Count
@@ -373,7 +373,7 @@ incidentsPage.toggleFilter("Critical");
 
 **Actions**:
 
-```
+```text
 Conflict detected:
 
 Documentation (Section X): [description]
@@ -394,7 +394,7 @@ Which to follow?
 1. Search likely locations: `web/cypress/views/`, `web/cypress/support/page-objects/`
 2. If different structure, attempt to adapt
 3. If not found:
-   ```
+   ```text
    incidents-page.ts not found.
 
    Options:
@@ -409,7 +409,7 @@ Which to follow?
 
 **Actions**:
 
-```
+```text
 DataTestID not found: [name]
 
 Fallback options:
@@ -426,7 +426,7 @@ Which approach?
 
 **Actions**:
 
-```
+```text
 Requirement may not be fully testable with fixtures:
 "[exact requirement]"
 
@@ -450,7 +450,7 @@ Approaches:
 
 **Template**:
 
-```
+```text
 [Issue] - [Why it matters]
 
 Options:

@@ -60,7 +60,7 @@ start,end,alertname,namespace,severity,silenced,labels
 - **Incident J** (2040-2220 / 3 hrs): NOT silenced (different namespace) - storage component
 
 **Timeline** (37 hours total, NO overlaps between incidents, 60 min gaps):
-```
+```text
 0──────180──240───360──420──480──────780──840────1080──1140────1380──1440─1500──1560───1740──1800───1980──2040───2220
   A (3hr)  │ B(2hr) │ C │  D (5hr multi)  │ E (4hr x3) │  F (4hr test)  │ G(1hr) │  H(3hr)  │  I(3hr)  │  J(3hr)
            60min gap    60    60min gap      60min gap    60min gap         60       60min      60min      60min
