@@ -19,6 +19,9 @@ const (
 	pluginDeploymentName = "monitoring-plugin"
 	leaderPollInterval   = 5 * time.Second
 	leaderPollTimeout    = 3 * time.Minute
+
+	followerCheckTimeout  = 3 * time.Minute
+	followerCheckMaxTries = 3
 )
 
 // TestAlertMetricsElectsSingleLeader verifies that with multiple plugin
@@ -59,7 +62,7 @@ func TestAlertMetricsElectsSingleLeader(t *testing.T) {
 	// Wait for at least two ready replicas and a Lease holder that is one of
 	// them. The holder is the single replica emitting the alert metrics.
 	var holder string
-	err = framework.Poll(leaderPollInterval, leaderPollTimeout, func() error {
+	err = framework.PollWithContext(ctx, leaderPollInterval, leaderPollTimeout, func(ctx context.Context) error {
 		lease, err := f.Clientset.CoordinationV1().Leases(k8s.ClusterMonitoringNamespace).Get(
 			ctx, k8s.MetricsLeaderLeaseName, metav1.GetOptions{},
 		)
@@ -109,4 +112,90 @@ func TestAlertMetricsElectsSingleLeader(t *testing.T) {
 	// The leader keeps serving the metric family while other replicas stand by.
 	samples := waitForMetricSamples(t, f, nil)
 	t.Logf("Metric family %s is served by the leader (%d series)", alertsEffectiveMetricName, len(samples))
+
+	// Followers must not emit the family: a collector running without
+	// leadership would duplicate every series cluster-wide.
+	assertFollowersExposeNoAlertMetrics(t, f, podSelector)
+}
+
+// assertFollowersExposeNoAlertMetrics scrapes every ready plugin replica
+// except the current Lease holder and asserts that none exposes an
+// effective-alert series. The check restarts when leadership changes
+// mid-scrape, so a leader handover cannot be mistaken for a follower
+// emitting metrics.
+func assertFollowersExposeNoAlertMetrics(t *testing.T, f *framework.Framework, podSelector string) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), followerCheckTimeout)
+	defer cancel()
+
+	for try := 1; ; try++ {
+		holder, err := leaseHolder(ctx, f)
+		if err != nil {
+			t.Fatalf("Failed to read the %s Lease: %v", k8s.MetricsLeaderLeaseName, err)
+		}
+
+		pods, err := f.Clientset.CoreV1().Pods(k8s.ClusterMonitoringNamespace).List(ctx, metav1.ListOptions{
+			LabelSelector: podSelector,
+		})
+		if err != nil {
+			t.Fatalf("Failed to list plugin pods: %v", err)
+		}
+
+		scraped := 0
+		leadershipMoved := false
+		for _, pod := range pods.Items {
+			if pod.Name == holder || !podReady(pod) {
+				continue
+			}
+
+			body, err := scrapePodMetrics(ctx, f, pod.Name)
+			if err != nil {
+				t.Fatalf("Failed to scrape follower %s: %v", pod.Name, err)
+			}
+
+			// Re-check the holder so a handover during the scrape cannot
+			// make the old leader look like an emitting follower.
+			currentHolder, err := leaseHolder(ctx, f)
+			if err != nil {
+				t.Fatalf("Failed to re-read the %s Lease: %v", k8s.MetricsLeaderLeaseName, err)
+			}
+			if currentHolder != holder {
+				t.Logf("Leadership moved from %s to %s during the follower check, retrying",
+					holder, currentHolder)
+				leadershipMoved = true
+				break
+			}
+
+			samples, err := parseMetricSamples(body)
+			if err != nil {
+				t.Fatalf("Failed to parse metrics of follower %s: %v", pod.Name, err)
+			}
+			if len(samples) != 0 {
+				t.Errorf("Follower %s exposes %d %s series, expected 0: %s",
+					pod.Name, len(samples), alertsEffectiveMetricName, samples[0].Metric.String())
+			}
+			scraped++
+		}
+
+		if !leadershipMoved {
+			if scraped == 0 {
+				t.Fatalf("No ready follower replica of %s found to scrape", pluginDeploymentName)
+			}
+			return
+		}
+		if try >= followerCheckMaxTries {
+			t.Fatal("Leadership kept changing during the follower check")
+		}
+	}
+}
+
+// podReady reports whether the pod's Ready condition is true.
+func podReady(pod corev1.Pod) bool {
+	for _, condition := range pod.Status.Conditions {
+		if condition.Type == corev1.PodReady {
+			return condition.Status == corev1.ConditionTrue
+		}
+	}
+	return false
 }

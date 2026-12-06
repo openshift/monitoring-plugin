@@ -92,9 +92,6 @@ type AlertRelabelConfigInterface interface {
 // AlertingRuleInterface defines operations for managing AlertingRules
 // in the cluster monitoring namespace
 type AlertingRuleInterface interface {
-	// List lists all AlertingRules in the cluster
-	List(ctx context.Context) ([]osmv1.AlertingRule, error)
-
 	// Get retrieves an AlertingRule by name
 	Get(ctx context.Context, name string) (*osmv1.AlertingRule, bool, error)
 
@@ -117,7 +114,7 @@ type RelabeledRulesInterface interface {
 	Get(ctx context.Context, id string) (monitoringv1.Rule, bool)
 
 	// Config returns the list of alert relabel configs
-	Config() []*relabel.Config
+	Snapshot(ctx context.Context) ([]monitoringv1.Rule, []*relabel.Config, error)
 }
 
 // RouteStatus describes the availability state of a monitoring route.

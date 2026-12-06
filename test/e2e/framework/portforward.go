@@ -10,10 +10,17 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 
+	"k8s.io/apimachinery/pkg/util/httpstream"
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 )
+
+// portForwardSetupTimeout bounds the SPDY upgrade request. Callers that
+// pass an unbounded context would otherwise block in tunnel setup before
+// their scrape timeout starts.
+const portForwardSetupTimeout = 30 * time.Second
 
 // PortForward forwards the container port of a pod to a random loopback
 // port using the e2e kubeconfig and returns the local address to connect
@@ -30,7 +37,21 @@ func (f *Framework) PortForward(ctx context.Context, namespace, podName string, 
 		Name(podName).
 		SubResource("portforward").
 		URL()
-	dialer := spdy.NewDialer(upgrader, &http.Client{Transport: roundTripper}, http.MethodPost, forwardURL)
+
+	// spdy.NewDialer builds its upgrade request without a context, and
+	// ForwardPorts only observes stopCh after dialing completes, so the
+	// request is built here with a setup deadline instead. The context
+	// bounds the TCP dial and the TLS handshake; an established tunnel is
+	// not tied to it and stays open until the caller stops it.
+	setupCtx, cancelSetup := context.WithTimeout(ctx, portForwardSetupTimeout)
+	defer cancelSetup()
+	dialer := dialerFunc(func(protocols ...string) (httpstream.Connection, string, error) {
+		req, err := http.NewRequestWithContext(setupCtx, http.MethodPost, forwardURL.String(), nil)
+		if err != nil {
+			return nil, "", fmt.Errorf("port-forward pod %s/%s: creating request: %w", namespace, podName, err)
+		}
+		return spdy.Negotiate(upgrader, &http.Client{Transport: roundTripper}, req, protocols...)
+	})
 
 	stopCh := make(chan struct{})
 	readyCh := make(chan struct{})
@@ -73,4 +94,11 @@ func (f *Framework) PortForward(ctx context.Context, namespace, podName string, 
 		close(stopCh)
 		return "", nil, fmt.Errorf("port-forward pod %s/%s: %w", namespace, podName, ctx.Err())
 	}
+}
+
+// dialerFunc adapts a function to the httpstream.Dialer interface.
+type dialerFunc func(protocols ...string) (httpstream.Connection, string, error)
+
+func (d dialerFunc) Dial(protocols ...string) (httpstream.Connection, string, error) {
+	return d(protocols...)
 }

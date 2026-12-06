@@ -75,8 +75,8 @@ func newClusterMonitoringConfigManager(ctx context.Context, clientset *kubernete
 
 	go informer.Run(ctx.Done())
 
-	if !cache.WaitForNamedCacheSync("ClusterMonitoringConfig informer", ctx.Done(), informer.HasSynced) {
-		return nil, fmt.Errorf("failed to sync ClusterMonitoringConfig informer")
+	if err := waitForCacheSync(ctx, "ClusterMonitoringConfig informer", informer.HasSynced); err != nil {
+		return nil, err
 	}
 
 	return m, nil

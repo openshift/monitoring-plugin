@@ -27,8 +27,10 @@ func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]
 		return nil, nil, fmt.Errorf("failed to get prometheus alerts: %w", err)
 	}
 
-	configs := c.k8sClient.RelabeledRules().Config()
-	rules := c.k8sClient.RelabeledRules().List(ctx)
+	rules, configs, err := c.k8sClient.RelabeledRules().Snapshot(ctx)
+	if err != nil && (req.Metrics == nil || req.Metrics.Source == k8s.AlertSourcePlatform) {
+		return nil, nil, err
+	}
 
 	result := make([]k8s.PrometheusAlert, 0, len(alerts))
 	for _, alert := range alerts {
