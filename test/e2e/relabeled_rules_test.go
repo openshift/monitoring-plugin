@@ -379,7 +379,9 @@ func TestRBAC_GetRules(t *testing.T) {
 			t.Logf("Admin GET /rules nsZ returned status %d, retrying", status)
 			return false, nil
 		}
-		// The namespace-less path uses a server-side namespace cache (30s TTL), so wait for it too.
+		// Note: with an empty namespace cache this falls back to the UWM
+		// proxy, so it does not prove cache convergence; see the user B wait
+		// below.
 		rulesAll, status, err := listAlertingRulesWithToken(ctx, f, f.BearerToken, "")
 		if err != nil || status != http.StatusOK {
 			t.Logf("Admin GET /rules (all namespaces) not ready: status %d, err %v", status, err)
@@ -394,6 +396,38 @@ func TestRBAC_GetRules(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("Timeout waiting for admin to see rules: %v", err)
+	}
+
+	// The admin namespace-less check above can pass while the namespace
+	// cache is still empty: with no user namespaces cached, the admin falls
+	// back to the UWM proxy, which user B cannot read. Wait for user B's
+	// namespace-less fan-out to converge before asserting.
+	err = wait.PollUntilContextTimeout(ctx, 2*time.Second, namespaceCacheConvergeTimeout, true, func(ctx context.Context) (bool, error) {
+		rules, status, err := listAlertingRulesWithToken(ctx, f, userB.Token, "")
+		if err != nil || status != http.StatusOK {
+			t.Logf("UserB GET /rules (all namespaces) not ready: status %d, err %v", status, err)
+			return false, nil
+		}
+		if !containsRule(rules, nsYName) {
+			t.Logf("Waiting for user B namespace-less fan-out (sees %d rules)", len(rules))
+			return false, nil
+		}
+		// The cache is now non-empty, so the admin's namespace-less view comes
+		// from the fan-out (not the UWM fallback). Make sure nsZ is cached too,
+		// so the NoNamespace_Z cases cannot pass just because nsZ was never
+		// queried.
+		adminRules, status, err := listAlertingRulesWithToken(ctx, f, f.BearerToken, "")
+		if err != nil || status != http.StatusOK || !containsRule(adminRules, nsZName) {
+			t.Logf("Waiting for nsZ in namespace cache: status %d, err %v", status, err)
+			return false, nil
+		}
+		t.Logf("UserB sees rule %s and namespace cache includes nsZ", nsYName)
+		return true, nil
+	})
+	if err != nil {
+		// Best effort: the cases table below reports the actual failure, and
+		// the negative cases still run.
+		t.Logf("User B namespace-less rules did not converge, continuing so the cases table reports it: %v", err)
 	}
 
 	cases := []struct {

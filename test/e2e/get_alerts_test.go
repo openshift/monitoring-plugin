@@ -215,6 +215,29 @@ func TestRBAC_GetAlerts(t *testing.T) {
 		t.Fatalf("Timeout waiting for admin to see alert: %v", err)
 	}
 
+	// The namespace-less path enumerates user namespaces from a server-side
+	// cache (namespaceCacheTTL, pkg/k8s/prometheus_alerts.go). The admin wait
+	// above is namespaced and bypasses it, so wait for user B's namespace-less
+	// view to converge before asserting.
+	err = wait.PollUntilContextTimeout(ctx, 5*time.Second, namespaceCacheConvergeTimeout, true, func(ctx context.Context) (bool, error) {
+		alerts, status, err := getAlertsWithToken(f, ctx, userB.Token, "")
+		if err != nil || status != http.StatusOK {
+			t.Logf("UserB GET /alerts (all namespaces) not ready: status %d, err %v", status, err)
+			return false, nil
+		}
+		if containsAlert(alerts, alertName) {
+			t.Logf("UserB sees alert %s via namespace-less fan-out", alertName)
+			return true, nil
+		}
+		t.Logf("Waiting for user B namespace-less fan-out (sees %d alerts)", len(alerts))
+		return false, nil
+	})
+	if err != nil {
+		// Best effort: the cases table below reports the actual failure, and
+		// the negative cases still run.
+		t.Logf("User B namespace-less alerts did not converge, continuing so the cases table reports it: %v", err)
+	}
+
 	cases := []struct {
 		name      string
 		token     string
