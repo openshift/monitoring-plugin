@@ -1,14 +1,18 @@
 # Backend metrics
 
 The backend serves Prometheus metrics at `/metrics` on its HTTPS listener.
-Go and process metrics are available regardless of the `alert-management-api`
-feature. With that feature enabled, the endpoint also exposes the effective
-alert timestamp metrics described below.
+Go and process metrics are available regardless of any feature. The endpoint
+also exposes the effective alert timestamp metrics described below when the
+alert metrics collector runs: with the `alert-management-api` feature or the
+standalone `alert-metrics` feature enabled. `alert-metrics` runs the
+collector without the alert management API routes and still requires a
+kubeconfig. It only reads AlertRelabelConfigs: the orphaned-config cleanup
+that writes them runs only with the alert management API.
 
 Authentication and authorization follow the [OpenShift metrics conventions](https://github.com/openshift/enhancements/blob/master/CONVENTIONS.md#handling-kube-apiserver-disruption).
 The endpoint authorizes `system:serviceaccount:openshift-monitoring:prometheus-k8s`
 using the client CA configured below. Other plugin routes, including `/health`,
-continue to accept connections without a client certificate.
+do not require a client certificate or reject one signed by another CA.
 
 ## Operator integration
 
@@ -18,8 +22,11 @@ management feature:
 - HTTPS with the plugin's serving certificate and key.
 - Mount the `openshift-monitoring/metrics-client-ca` ConfigMap at
   `/etc/tls/client` and set `--client-ca-file=/etc/tls/client/client-ca.crt`.
-  The backend reloads the mounted CA bundle when it rotates; no additional
-  Kubernetes API permissions are needed for metrics authentication.
+  The backend reloads the mounted CA bundle when it rotates and verifies
+  each scrape against the bundle it currently caches, so removing a CA also
+  rejects scrapes on connections that were authenticated before the
+  rotation. No additional Kubernetes API permissions are needed for
+  metrics authentication.
 - A ServiceMonitor selecting the plugin service, for example:
 
   ```yaml
@@ -33,12 +40,9 @@ management feature:
     - port: https
       scheme: https
       honorLabels: true
-      relabelings:
-      - action: labeldrop
-        regex: pod|namespace|service|container|endpoint
-      - targetLabel: instance
-        replacement: monitoring-plugin
-    scrapeClassName: tls-client-certificate-auth
+      tlsConfig:
+        serverName: monitoring-plugin.openshift-monitoring.svc
+    scrapeClass: tls-client-certificate-auth
     selector:
       matchLabels:
         app.kubernetes.io/name: monitoring-plugin
@@ -47,44 +51,69 @@ management feature:
 
   The `tls-client-certificate-auth` scrape class supplies the Prometheus
   client certificate from `openshift-monitoring/metrics-client-certs` and
-  validates the plugin's serving certificate. The relabelings drop the
-  scrape target's discovery labels and pin `instance` to the service name,
-  so a series carries the alert's effective labels, the reserved
-  `openshift_io_alert_source` label, and only the stable `job` and
-  `instance` scrape labels. `honorLabels: true` makes the alert's own
-  labels win over the remaining scrape labels, and the series identity is
-  stable when the leader moves to another replica.
+  validates the plugin's serving certificate; set `tlsConfig.serverName`
+  to the service DNS name, as above, so the certificate is validated
+  against the service rather than the scraped pod address. Keep every
+  replica a scrape target and do not pin `instance` or drop the discovery
+  labels in `relabelings`: with two replicas, identical target label sets make
+  Prometheus keep only one of the duplicate targets, it may not be the
+  leader, and alert series can be lost entirely. `honorLabels: true`
+  makes an alert's own labels (for example `namespace`) win over the
+  target's discovery labels. Only the elected leader exposes the alert
+  metric families, so alert series carry the current leader's target
+  labels; Go and process metrics keep their per-replica labels.
 
-When alert management is enabled, the plugin service account also needs `get`,
-`create`, and `update` on coordination API Leases in `openshift-monitoring`.
-The alert collector uses the `monitoring-plugin-metrics` Lease so only the
+While either feature runs the collector, the plugin service account also
+needs `get`, `create`, and `update` on coordination API Leases in
+`openshift-monitoring`. The alert collector uses the
+`monitoring-plugin-metrics` Lease so only the
 leader emits alert metrics. Lease election tolerates API disruption
 using the OpenShift timing defaults, and replicas rejoin after losing a lease.
-When the server shuts down gracefully, the leader releases the Lease so
-a replacement can take over without waiting for the Lease to expire. A new
+When the server shuts down gracefully, the leader attempts to release the
+Lease so a replacement can take over without waiting for the Lease to
+expire. If the API is unavailable, shutdown stops waiting after 15 seconds
+and a replacement takes over only when the Lease expires on its own. A new
 leadership term starts with an empty alert snapshot, and fetches from
-previous terms are ignored. The collector refreshes each source once per
-interval (30 seconds by default) whether or not it is scraped, and a source's
-series expire two refresh intervals after its last successful refresh: the
-slack of one interval tolerates a single slow or failed fetch, while a source
-whose fetches stop disappears from the metric. Slow fetches cannot extend
-freshness. Sources are tracked independently: if either retrieval fails,
-its series expire on the same limit while the other source's series continue
-to refresh. If alert-metric initialization fails, the server exits instead
-of serving without alert metrics.
+previous terms are ignored. Platform and user-workload refresh independently
+every 30 seconds by default. Active and pending series expire separately,
+two intervals after the start of their last successful fetch. For example,
+if platform Alertmanager is healthy but Prometheus is unavailable, active
+series refresh while pending series keep their original expiry. Incomplete
+Thanos tenancy results do not replace a user-workload snapshot unless the
+user-workload Prometheus route provides a fallback. This includes
+successful responses carrying partial-response warnings.
+
+The relabel Secret is retried separately from rule updates. Platform metrics
+wait for the first successful Secret read (or a confirmed absence); later
+read or parse failures leave the last valid configuration in use. If informer
+initialization fails, the server exits instead of serving without alert
+metrics. Initial informer synchronization waits
+are bounded to 30 seconds per informer, so an API that cannot be listed,
+for example because a CRD is missing, fails initialization instead of
+hanging the server.
 
 ## Alert management metrics
 
-`alerts_effective_active_at_timestamp_seconds` contains each alert that survives
-ARC relabeling. Its value is the earliest active timestamp in Unix seconds,
-with labels after relabeling, classification labels, and `alertstate`.
+`alerts_effective_active_at_timestamp_seconds` contains each platform alert that
+survives ARC relabeling. User-workload alerts skip ARC relabeling, so ARC drop
+rules do not remove them. The value is the earliest active timestamp in Unix
+seconds, with labels after relabeling, classification labels, and `alertstate`.
 Alerts whose effective labels and state
 are identical produce one series with the earliest timestamp. Overlapping backends
-are deduplicated with Alertmanager preferred over Prometheus and Thanos;
-Thanos-only user-workload alerts are retained. Alerts without an active
+are deduplicated at scrape time using only unexpired copies, with Alertmanager
+preferred over Prometheus and Thanos. A raw Thanos alert can also match a
+delivered user alert when the only differences are unambiguous external labels
+added by the sending Prometheus. A fresh fallback can still be exported
+after the preferred copy expires. Alerts without an active
 timestamp are excluded.
 
 Its `alertstate` label can be `firing`, `pending`, or `silenced`.
+
+User-workload firing and silenced states come from the user-workload
+Alertmanager, which owns the delivered state, while pending alerts come
+from Thanos tenancy. While the user-workload Alertmanager is unreachable,
+Thanos alerts alone are published, matching the platform behavior during
+an Alertmanager outage.
 
 To match Alertmanager timestamps to Prometheus `activeAt`, the plugin reads
 Prometheus's `/api/v1/status/config` endpoint and applies its alert relabeling
@@ -102,8 +131,10 @@ the configuration cannot be trusted for a specific alert. Matching simulates
 delivery: it applies the alert relabeling rules to the alert's labels and
 compares the result with the Alertmanager alert's labels, excluding on both
 sides the external labels the alert does not carry and that no relabeling
-rule reads or drops. The Alertmanager alert must carry a non-empty value for
-every excluded name; only a unique match enriches the timestamp, otherwise
+rule reads, drops, or writes. A label a rule writes stays in the
+comparison and its written value must match the Alertmanager alert's
+value. The Alertmanager alert must carry a non-empty value for every
+excluded name; only a unique match enriches the timestamp, otherwise
 Alertmanager's `startsAt` is kept.
 
 For example, with external labels `cluster="prod"` and
@@ -137,21 +168,51 @@ series identity stays stable and its value moves between `startsAt` and
 The alerting rules that consume `alerts_effective_active_at_timestamp_seconds`
 will be supplied by CMO in its own
 PrometheusRule resources (CNV-87536); this repository does not install them.
+They aggregate the leader's scrape target labels away, for example
+`max by (alertname, alertstate, openshift_io_alert_source)`
+(illustrative; CMO supplies the actual expressions), keeping every label
+that distinguishes alerts such as `alertstate`, so the series identity
+stays stable when leadership moves to another replica.
 They alert on the exposed series and are separate from any health monitoring
 of the plugin component itself.
 
 ## E2E testing
 
 The metrics E2E tests require a kubeconfig that can read
-`openshift-monitoring/metrics-client-certs` and create routes in
-`openshift-monitoring`. They use the secret's `tls.crt` and `tls.key` for
-scrapes. `PLUGIN_URL` usually points at a reencrypt route, which terminates
-TLS at the router and cannot forward the scrape client certificate, so the
-tests create their own passthrough route to the plugin service and scrape
-through it. As with the existing test framework, serving certificate
-validation is disabled for that route and its certificates.
+`openshift-monitoring/metrics-client-certs`, read the
+`monitoring-plugin-metrics` Lease and plugin pods, and create
+`pods/portforward` requests in `openshift-monitoring`. Before the tests
+run, `TestMain` enables user workload monitoring when it is off: it
+reads, creates when absent, and updates the
+`openshift-monitoring/cluster-monitoring-config` ConfigMap (so the
+kubeconfig also needs create and delete ConfigMap permissions), waits
+for the `user-workload` Prometheus in
+`openshift-user-workload-monitoring` to report Available, and restores
+the previous ConfigMap contents, deleting the ConfigMap it created, when
+the suite finishes. The effective-alert
+tests also create their fixtures with the kubeconfig: namespaces (the
+framework also deletes them on cleanup), PrometheusRules in those
+namespaces, and an AlertRelabelConfig in `openshift-monitoring`; they read
+the plugin's `/api/v1/alerting/alerts` with the framework's bearer token, which
+comes from the kubeconfig or, for client-certificate kubeconfigs, from a
+service-account token the framework creates. For those kubeconfigs the
+framework creates the ServiceAccount `e2e-management-api` in the `default`
+namespace and binds it to `cluster-admin` through the
+`e2e-management-api` ClusterRoleBinding; its generated token expires
+after one hour, and suite cleanup does not remove the ServiceAccount or
+the ClusterRoleBinding, so operators may want to delete them manually.
+They use the secret's
+`tls.crt` and `tls.key` for scrapes. Because `PLUGIN_URL` routes terminate
+TLS at the router and cannot forward the scrape client certificate, the
+tests instead read the metrics Lease to find the leader pod, resolve its
+HTTPS port, and scrape through a pod port-forward, which forwards the
+client certificate to the plugin directly. As with the existing test
+framework, serving certificate validation is disabled for the forwarded
+connection.
 
-Run `make test-e2e` against that backend. A CI runner that starts the backend
+Run `make test-e2e` against that backend with both `KUBECONFIG` and
+`PLUGIN_URL` set: the suite fails during framework initialization when
+either is missing. A CI runner that starts the backend
 over plain HTTP must enable TLS and update `PLUGIN_URL` before running this
 suite.
 

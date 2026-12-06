@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -24,6 +25,7 @@ import (
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/model/relabel"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 	"gopkg.in/yaml.v2"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -38,6 +40,8 @@ const (
 	namespaceCacheTTL     = 30 * time.Second
 	serviceHealthTimeout  = 5 * time.Second
 	serviceRequestTimeout = 10 * time.Second
+	metricsTenancyTimeout = 12 * time.Second
+	tenancyConcurrency    = 8
 	// serviceCACacheTTL is how long an out-of-cluster tenancy client
 	// reuses the service CA from openshift-config-managed. The cache
 	// skips a ConfigMap read on every request, and the bound is short
@@ -108,17 +112,17 @@ type prometheusAlerts struct {
 	deliveryConfigCalls singleflight.Group
 }
 
-// AlertFetchStatus reports source availability to the internal metric collector.
-// Warnings remain available to API callers without changing their response format.
-type AlertFetchStatus struct {
-	PlatformUnavailable bool
-	UserUnavailable     bool
+// AlertMetricsFetch selects one source and reports which alert states could
+// not be refreshed. Unlike the user API, denied requests are fetch failures.
+type AlertMetricsFetch struct {
+	Source             string
+	ActiveUnavailable  bool
+	PendingUnavailable bool
 }
 
 // GetAlertsRequest holds parameters for filtering alerts
 type GetAlertsRequest struct {
-	// FetchStatus, when supplied, receives source availability for this fetch.
-	FetchStatus *AlertFetchStatus `json:"-"`
+	Metrics *AlertMetricsFetch `json:"-"`
 	// Labels filters alerts by labels
 	Labels map[string]string
 	// State filters alerts by state: "firing", "pending", "silenced", or "" for all states
@@ -128,31 +132,18 @@ type GetAlertsRequest struct {
 type PrometheusAlert struct {
 	// Preserve upstream labels for delivery simulation before adding plugin metadata.
 	originalLabels map[string]string
-	// fetchSource records the backend the alert was fetched from, before
-	// enrichment relabels AlertSourceLabel from the matched rule.
-	fetchSource string
-
-	Labels      map[string]string `json:"labels"`
-	Annotations map[string]string `json:"annotations"`
-	State       string            `json:"state"`
-	ActiveAt    time.Time         `json:"activeAt"`
-	Value       string            `json:"value"`
+	// DeliveryDefaults are sender-added labels used only to match a raw
+	// Thanos alert to its delivered copy in the other metrics snapshot.
+	DeliveryDefaults map[string]string `json:"-"`
+	Labels           map[string]string `json:"labels"`
+	Annotations      map[string]string `json:"annotations"`
+	State            string            `json:"state"`
+	ActiveAt         time.Time         `json:"activeAt"`
+	Value            string            `json:"value"`
 
 	AlertRuleId    string `json:"alertRuleId,omitempty"`
 	AlertComponent string `json:"alertComponent,omitempty"`
 	AlertLayer     string `json:"alertLayer,omitempty"`
-}
-
-// FetchSource returns the backend the alert was fetched from, recorded at
-// fetch time. Unlike AlertSourceLabel it is not rewritten by enrichment, so
-// availability tracking can group alerts by the fetch that actually
-// returned them. Hand-built alerts without a recorded source fall back to
-// the label.
-func (alert *PrometheusAlert) FetchSource() string {
-	if alert.fetchSource != "" {
-		return alert.fetchSource
-	}
-	return alert.Labels[AlertSourceLabel]
 }
 
 // upstreamLabels returns the labels before plugin metadata was injected.
@@ -195,6 +186,10 @@ type prometheusAlertsData struct {
 type prometheusAlertsResponse struct {
 	Status string               `json:"status"`
 	Data   prometheusAlertsData `json:"data"`
+	// Warnings carries Thanos partial-response warnings: Thanos answers
+	// HTTP 200 with status success even when some namespace data is
+	// incomplete, so the payload alone must not be treated as complete.
+	Warnings []string `json:"warnings"`
 }
 
 type prometheusRuleGroupResponse struct {
@@ -236,46 +231,81 @@ func newPrometheusAlerts(routeClient routeclient.Interface, coreClient corev1cli
 
 func (pa *prometheusAlerts) FetchAlerts(ctx context.Context, req GetAlertsRequest) ([]PrometheusAlert, []string, error) {
 	var warnings []string
-	if req.FetchStatus != nil {
-		*req.FetchStatus = AlertFetchStatus{}
+	if req.Metrics != nil {
+		return pa.fetchAlertsForMetrics(ctx, req.Metrics)
 	}
 
 	platformAlerts, err := pa.getAlertsForSource(ctx, ClusterMonitoringNamespace, PlatformRouteName, PlatformAlertmanagerRouteName, AlertSourcePlatform)
 	if err != nil {
-		if req.FetchStatus != nil {
-			req.FetchStatus.PlatformUnavailable = true
-		}
-		// Namespace-scoped callers (Thanos tenancy) often lack platform
-		// Prometheus access, and status-tracking callers (the metrics
-		// collector) mark the platform source unavailable themselves.
-		// Soft-fail for both so the remaining sources are still returned.
-		if namespaceFromLabels(req.Labels) == "" && req.FetchStatus == nil {
+		// Namespace-scoped callers often lack platform Prometheus access.
+		if namespaceFromLabels(req.Labels) == "" {
 			return nil, nil, err
 		}
 		warnings = append(warnings, fmt.Sprintf("failed to get platform alerts: %v", err))
 	}
 
-	userAlerts, err := pa.getUserWorkloadAlerts(ctx, req)
+	userAlerts, userWarnings, err := pa.getUserWorkloadAlerts(ctx, req)
 	if err != nil {
-		if req.FetchStatus != nil {
-			req.FetchStatus.UserUnavailable = true
-		}
 		warnings = append(warnings, fmt.Sprintf("failed to get user workload alerts: %v", err))
 	}
+	warnings = append(warnings, userWarnings...)
 
 	mergedAlerts := append(platformAlerts, userAlerts...)
-
 	out := make([]PrometheusAlert, 0, len(mergedAlerts))
 	for _, a := range mergedAlerts {
-		if !matchesAlertState(req.State, a.State) {
-			continue
+		if matchesAlertState(req.State, a.State) && labelsMatch(&req, &a) {
+			out = append(out, a)
 		}
-		if !labelsMatch(&req, &a) {
-			continue
-		}
-		out = append(out, a)
 	}
 	return out, warnings, nil
+}
+
+func (pa *prometheusAlerts) fetchAlertsForMetrics(ctx context.Context, fetch *AlertMetricsFetch) ([]PrometheusAlert, []string, error) {
+	namespace, promRoute, amRoute := ClusterMonitoringNamespace, PlatformRouteName, PlatformAlertmanagerRouteName
+	var warnings []string
+	var tenancyErr error
+	switch fetch.Source {
+	case AlertSourcePlatform:
+	case AlertSourceUser:
+		namespace, promRoute, amRoute = UserWorkloadMonitoringNamespace, UserWorkloadRouteName, UserWorkloadAlertmanagerRouteName
+		tenancyCtx, cancel := context.WithTimeout(ctx, metricsTenancyTimeout)
+		namespaces, err := pa.discoverUserRuleNamespaces(tenancyCtx)
+		tenancyErr = err
+		if tenancyErr == nil && len(namespaces) > 0 {
+			var alerts []PrometheusAlert
+			var tenancyWarnings []string
+			alerts, tenancyWarnings, tenancyErr = pa.getAlertsViaThanosTenancyNamespaces(tenancyCtx, namespaces, true)
+			if tenancyErr == nil && len(tenancyWarnings) > 0 {
+				// A successful status with warnings means Thanos served a
+				// partial response; publishing it would replace the last
+				// complete user-workload snapshot and clear healthy series.
+				tenancyErr = fmt.Errorf("partial alert data: %s", strings.Join(tenancyWarnings, "; "))
+			}
+			if tenancyErr == nil {
+				cancel()
+				merged, mergeWarnings := pa.mergeUserWorkloadDeliveryState(ctx, alerts)
+				fetch.ActiveUnavailable, fetch.PendingUnavailable = false, false
+				return merged, mergeWarnings, nil
+			}
+		}
+		cancel()
+		if tenancyErr != nil {
+			warnings = append(warnings, fmt.Sprintf("incomplete Thanos tenancy alert fetch: %v", tenancyErr))
+		}
+	default:
+		return nil, nil, fmt.Errorf("unknown alert metrics source %q", fetch.Source)
+	}
+
+	alerts, amErr, promErr := pa.fetchRouteAlerts(ctx, namespace, promRoute, amRoute, fetch.Source)
+	// Alertmanager alone cannot replace an incomplete tenancy snapshot.
+	fetch.ActiveUnavailable = promErr != nil && (amErr != nil || tenancyErr != nil)
+	fetch.PendingUnavailable = promErr != nil
+	if fetch.ActiveUnavailable {
+		warnings = append(warnings, fmt.Sprintf("could not refresh active alerts from the routes: alertmanager: %v; prometheus: %v", amErr, promErr))
+	} else if fetch.PendingUnavailable {
+		warnings = append(warnings, fmt.Sprintf("could not refresh pending alerts: %v", promErr))
+	}
+	return alerts, warnings, nil
 }
 
 func (pa *prometheusAlerts) FetchRules(ctx context.Context, req GetRulesRequest) ([]PrometheusRuleGroup, []string, error) {
@@ -411,12 +441,26 @@ func (pa *prometheusAlerts) routeHealth(ctx context.Context, namespace string, r
 //   - Prom only: all Prom alerts returned (AM was unreachable).
 //   - Both fail: error propagated from Prometheus.
 func (pa *prometheusAlerts) getAlertsForSource(ctx context.Context, namespace string, promRouteName string, amRouteName string, source string) ([]PrometheusAlert, error) {
-	amAlerts, amErr := pa.getAlertmanagerAlerts(ctx, namespace, amRouteName, source)
-	promAlerts, promErr := pa.getAlertsViaProxy(ctx, namespace, promRouteName, source)
+	alerts, amErr, promErr := pa.fetchRouteAlerts(ctx, namespace, promRouteName, amRouteName, source)
 	// A caller denied by both backends has no visible alerts from this source.
 	if isForbiddenResponse(amErr) && isForbiddenResponse(promErr) {
 		return nil, nil
 	}
+	if amErr != nil && promErr != nil {
+		return nil, fmt.Errorf("alertmanager: %w; prometheus: %w", amErr, promErr)
+	}
+	return alerts, nil
+}
+
+func (pa *prometheusAlerts) fetchRouteAlerts(ctx context.Context, namespace, promRouteName, amRouteName, source string) ([]PrometheusAlert, error, error) {
+	var amAlerts []PrometheusAlert
+	var amErr error
+	var requests sync.WaitGroup
+	requests.Go(func() {
+		amAlerts, amErr = pa.getAlertmanagerAlerts(ctx, namespace, amRouteName, source)
+	})
+	promAlerts, promErr := pa.getAlertsViaProxy(ctx, namespace, promRouteName, source)
+	requests.Wait()
 
 	if amErr == nil {
 		if promErr == nil {
@@ -425,44 +469,42 @@ func (pa *prometheusAlerts) getAlertsForSource(ctx context.Context, namespace st
 			})
 		}
 		pending := filterAlertsByState(promAlerts, "pending")
-		return append(amAlerts, pending...), nil
+		return append(amAlerts, pending...), amErr, promErr
 	}
 
-	if promErr != nil {
-		return nil, fmt.Errorf("alertmanager: %w; prometheus: %w", amErr, promErr)
-	}
-
-	return promAlerts, nil
+	return promAlerts, amErr, promErr
 }
 
-func (pa *prometheusAlerts) getUserWorkloadAlerts(ctx context.Context, req GetAlertsRequest) ([]PrometheusAlert, error) {
+func (pa *prometheusAlerts) getUserWorkloadAlerts(ctx context.Context, req GetAlertsRequest) ([]PrometheusAlert, []string, error) {
 	if shouldPreferUserAlertmanager(req.State) {
 		alerts, err := pa.getUserWorkloadAlertsViaAlertmanager(ctx)
 		if err == nil {
-			return alerts, nil
+			return alerts, nil, nil
 		}
 		prometheusLog.Warnf("failed to get user workload alerts via alertmanager: %v", err)
 	}
 
 	namespace := namespaceFromLabels(req.Labels)
 	if namespace != "" {
-		alerts, err := pa.getAlertsViaThanosTenancy(ctx, namespace, AlertSourceUser)
+		alerts, warnings, err := pa.getAlertsViaThanosTenancy(ctx, namespace, AlertSourceUser)
 		if isForbiddenResponse(err) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return alerts, err
+		return alerts, warnings, err
 	}
 
 	userNamespaces := pa.userRuleNamespaces(ctx)
 	if len(userNamespaces) > 0 {
-		alerts, err := pa.getAlertsViaThanosTenancyNamespaces(ctx, userNamespaces, AlertSourceUser)
-		if err == nil {
-			return alerts, nil
+		alerts, warnings, err := pa.getAlertsViaThanosTenancyNamespaces(ctx, userNamespaces, false)
+		if err == nil || len(alerts) > 0 {
+			return alerts, warnings, err
 		}
-		prometheusLog.Warnf("failed to get user workload alerts via thanos tenancy namespaces: %v", err)
+		alerts, routeErr := pa.getAlertsForSource(ctx, UserWorkloadMonitoringNamespace, UserWorkloadRouteName, UserWorkloadAlertmanagerRouteName, AlertSourceUser)
+		return alerts, warnings, errors.Join(err, routeErr)
 	}
 
-	return pa.getAlertsForSource(ctx, UserWorkloadMonitoringNamespace, UserWorkloadRouteName, UserWorkloadAlertmanagerRouteName, AlertSourceUser)
+	alerts, err := pa.getAlertsForSource(ctx, UserWorkloadMonitoringNamespace, UserWorkloadRouteName, UserWorkloadAlertmanagerRouteName, AlertSourceUser)
+	return alerts, nil, err
 }
 
 func shouldPreferUserAlertmanager(state string) bool {
@@ -496,6 +538,46 @@ func (pa *prometheusAlerts) getUserWorkloadAlertsViaAlertmanager(ctx context.Con
 
 	pa.enrichActiveAtFromConfig(ctx, configKey, alerts, promAlerts, getConfig)
 	return append(alerts, filterAlertsByState(promAlerts, "pending")...), nil
+}
+
+// mergeUserWorkloadDeliveryState combines user-workload Alertmanager alerts
+// with Thanos tenancy alerts into the effective user-workload snapshot, the
+// same split as the platform path: Alertmanager owns the delivered active
+// states (firing and silenced) while Thanos contributes the pending alerts
+// it evaluated but Alertmanager has not delivered yet, plus the evaluation
+// timestamps used to enrich Alertmanager's startsAt. While the user-workload
+// Alertmanager is unreachable, Thanos alerts alone are published, matching
+// the platform behavior of publishing Prometheus alerts during an
+// Alertmanager outage.
+func (pa *prometheusAlerts) mergeUserWorkloadDeliveryState(ctx context.Context, thanosAlerts []PrometheusAlert) ([]PrometheusAlert, []string) {
+	amAlerts, amErr := pa.getAlertmanagerAlerts(ctx, UserWorkloadMonitoringNamespace, UserWorkloadAlertmanagerRouteName, AlertSourceUser)
+	if amErr != nil {
+		// The platform Alertmanager may have received these user alerts.
+		// Keep the Thanos labels intact for export if no delivery matches.
+		if slices.ContainsFunc(thanosAlerts, func(a PrometheusAlert) bool { return a.State == "firing" }) {
+			cfg, err := pa.cachedAlertDeliveryConfig(ctx, "user-metrics-delivery", func(ctx context.Context) ([]byte, error) {
+				raw, err := pa.getPrometheusResponse(ctx, UserWorkloadMonitoringNamespace, UserWorkloadRouteName, PrometheusConfigPath)
+				if err == nil {
+					return raw, nil
+				}
+				return pa.getServiceResponse(ctx, UserWorkloadMonitoringNamespace, UserWorkloadPrometheusServiceName, UserWorkloadPrometheusPort, PrometheusConfigPath)
+			})
+			if err == nil {
+				for i := range thanosAlerts {
+					alert := &thanosAlerts[i]
+					if alert.State == "firing" {
+						alert.DeliveryDefaults = cfg.survivingExternalDefaults(alert.upstreamLabels())
+					}
+				}
+			}
+		}
+		return thanosAlerts, []string{fmt.Sprintf("could not refresh delivered user workload alerts from alertmanager: %v", amErr)}
+	}
+
+	pa.enrichActiveAtFromConfig(ctx, "route/"+UserWorkloadMonitoringNamespace+"/"+UserWorkloadRouteName, amAlerts, thanosAlerts, func(configCtx context.Context) ([]byte, error) {
+		return pa.getPrometheusResponse(configCtx, UserWorkloadMonitoringNamespace, UserWorkloadRouteName, PrometheusConfigPath)
+	})
+	return append(amAlerts, filterAlertsByState(thanosAlerts, "pending")...), nil
 }
 
 func (pa *prometheusAlerts) getPrometheusAlertsViaService(ctx context.Context, namespace string, serviceName string, port int32, source string) ([]PrometheusAlert, error) {
@@ -650,23 +732,23 @@ func (pa *prometheusAlerts) getAlertsViaProxy(ctx context.Context, namespace str
 	return alertsResp.Data.Alerts, nil
 }
 
-func (pa *prometheusAlerts) getAlertsViaThanosTenancy(ctx context.Context, namespace string, source string) ([]PrometheusAlert, error) {
+func (pa *prometheusAlerts) getAlertsViaThanosTenancy(ctx context.Context, namespace string, source string) ([]PrometheusAlert, []string, error) {
 	raw, err := pa.getThanosTenancyResponse(ctx, ThanosQuerierTenancyAlertsPath, namespace)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var alertsResp prometheusAlertsResponse
 	if err := json.Unmarshal(raw, &alertsResp); err != nil {
-		return nil, fmt.Errorf("decode thanos response: %w", err)
+		return nil, nil, fmt.Errorf("decode thanos response: %w", err)
 	}
 
 	if alertsResp.Status != "success" {
-		return nil, fmt.Errorf("thanos API returned non-success status: %s", alertsResp.Status)
+		return nil, nil, fmt.Errorf("thanos API returned non-success status: %s", alertsResp.Status)
 	}
 
 	applyAlertMetadata(alertsResp.Data.Alerts, source, AlertBackendThanos)
-	return alertsResp.Data.Alerts, nil
+	return alertsResp.Data.Alerts, alertsResp.Warnings, nil
 }
 
 func (pa *prometheusAlerts) getAlertmanagerAlerts(ctx context.Context, namespace string, routeName string, source string) ([]PrometheusAlert, error) {
@@ -706,22 +788,29 @@ func (pa *prometheusAlerts) getUserWorkloadRules(ctx context.Context, req GetRul
 }
 
 func (pa *prometheusAlerts) userRuleNamespaces(ctx context.Context) []string {
+	namespaces, err := pa.discoverUserRuleNamespaces(ctx)
+	if err != nil {
+		prometheusLog.WithError(err).Warn("failed to discover user namespaces")
+	}
+	return namespaces
+}
+
+func (pa *prometheusAlerts) discoverUserRuleNamespaces(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if cached, ok := pa.nsCache.get(); ok {
-		return cached
+		return cached, nil
 	}
 
 	if pa.ruleManager == nil {
-		namespaces := pa.allNonPlatformNamespaces(ctx)
-		pa.nsCache.set(namespaces)
-		return namespaces
+		return pa.allNonPlatformNamespaces(ctx)
 	}
 
 	prometheusRules, err := pa.ruleManager.List()
 	if err != nil {
 		prometheusLog.WithError(err).Warn("failed to list PrometheusRules for user namespace discovery")
-		namespaces := pa.allNonPlatformNamespaces(ctx)
-		pa.nsCache.set(namespaces)
-		return namespaces
+		return pa.allNonPlatformNamespaces(ctx)
 	}
 
 	namespaces := map[string]struct{}{}
@@ -739,19 +828,19 @@ func (pa *prometheusAlerts) userRuleNamespaces(ctx context.Context) []string {
 	for ns := range namespaces {
 		out = append(out, ns)
 	}
+	slices.Sort(out)
 	pa.nsCache.set(out)
-	return out
+	return out, nil
 }
 
-func (pa *prometheusAlerts) allNonPlatformNamespaces(ctx context.Context) []string {
+func (pa *prometheusAlerts) allNonPlatformNamespaces(ctx context.Context) ([]string, error) {
 	if pa.coreClient == nil {
-		return nil
+		return nil, fmt.Errorf("no client available to list user namespaces")
 	}
 
 	namespaceList, err := pa.coreClient.Namespaces().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		prometheusLog.WithError(err).Warn("failed to list namespaces for user namespace discovery")
-		return nil
+		return nil, fmt.Errorf("failed to list namespaces for user namespace discovery: %w", err)
 	}
 
 	out := make([]string, 0, len(namespaceList.Items))
@@ -761,7 +850,9 @@ func (pa *prometheusAlerts) allNonPlatformNamespaces(ctx context.Context) []stri
 		}
 		out = append(out, ns.Name)
 	}
-	return out
+	slices.Sort(out)
+	pa.nsCache.set(out)
+	return out, nil
 }
 
 // fanOutThanosTenancy calls fetch for each namespace and accumulates visible
@@ -786,10 +877,48 @@ func fanOutThanosTenancy[T any](namespaces []string, fetch func(string) ([]T, er
 	return out, lastErr
 }
 
-func (pa *prometheusAlerts) getAlertsViaThanosTenancyNamespaces(ctx context.Context, namespaces []string, source string) ([]PrometheusAlert, error) {
-	return fanOutThanosTenancy(namespaces, func(ns string) ([]PrometheusAlert, error) {
-		return pa.getAlertsViaThanosTenancy(ctx, ns, source)
+func (pa *prometheusAlerts) getAlertsViaThanosTenancyNamespaces(ctx context.Context, namespaces []string, strict bool) ([]PrometheusAlert, []string, error) {
+	return fanOutTenancyAlerts(ctx, namespaces, func(namespace string) ([]PrometheusAlert, []string, error) {
+		alerts, warnings, err := pa.getAlertsViaThanosTenancy(ctx, namespace, AlertSourceUser)
+		if !strict && isForbiddenResponse(err) {
+			return nil, nil, nil
+		}
+		return alerts, warnings, err
 	})
+}
+
+func fanOutTenancyAlerts(ctx context.Context, namespaces []string, fetch func(string) ([]PrometheusAlert, []string, error)) ([]PrometheusAlert, []string, error) {
+	var requests errgroup.Group
+	requests.SetLimit(tenancyConcurrency)
+	results := make([][]PrometheusAlert, len(namespaces))
+	var warnings []string
+	var warningsMu sync.Mutex
+	for i, namespace := range namespaces {
+		if ctx.Err() != nil {
+			break
+		}
+		requests.Go(func() error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			alerts, warns, err := fetch(namespace)
+			if err != nil {
+				return fmt.Errorf("namespace %q: %w", namespace, err)
+			}
+			results[i] = alerts
+			if len(warns) > 0 {
+				warningsMu.Lock()
+				warnings = append(warnings, fmt.Sprintf("namespace %q: %s", namespace, strings.Join(warns, "; ")))
+				warningsMu.Unlock()
+			}
+			return nil
+		})
+	}
+	err := requests.Wait()
+	if err == nil {
+		err = ctx.Err()
+	}
+	return slices.Concat(results...), warnings, err
 }
 
 func (pa *prometheusAlerts) getRulesViaThanosTenancyNamespaces(ctx context.Context, namespaces []string, source string) ([]PrometheusRuleGroup, error) {
@@ -932,7 +1061,6 @@ func applyAlertMetadata(alerts []PrometheusAlert, source, backend string) {
 		if alerts[i].originalLabels == nil {
 			alerts[i].originalLabels = maps.Clone(alerts[i].Labels)
 		}
-		alerts[i].fetchSource = source
 		alerts[i].Labels[AlertSourceLabel] = source
 		alerts[i].Labels[AlertBackendLabel] = backend
 	}
@@ -983,6 +1111,36 @@ type alertDeliveryConfig struct {
 	Alerting struct {
 		RelabelConfigs []*relabel.Config `yaml:"alert_relabel_configs"`
 	} `yaml:"alerting"`
+}
+
+// Only match added defaults, not labels supplied by the rule or labels
+// consumed by delivery rules whose value can differ between sender replicas.
+func (cfg *alertDeliveryConfig) survivingExternalDefaults(upstream map[string]string) map[string]string {
+	if len(cfg.Global.ExternalLabels) == 0 || externalLabelsReadWithoutValue(upstream, cfg) {
+		return nil
+	}
+	builder := labels.NewBuilder(labels.FromMap(upstream))
+	for name, value := range cfg.Global.ExternalLabels {
+		if upstream[name] == "" {
+			builder.Set(name, value)
+		}
+	}
+	if !relabel.ProcessBuilder(builder, cfg.Alerting.RelabelConfigs...) {
+		return nil
+	}
+	added := builder.Labels().Map()
+	for name, value := range upstream {
+		if added[name] != value {
+			return nil
+		}
+		delete(added, name)
+	}
+	for name, value := range added {
+		if cfg.Global.ExternalLabels[name] != value {
+			return nil
+		}
+	}
+	return added
 }
 
 func parseAlertDeliveryConfig(raw []byte) (*alertDeliveryConfig, error) {
@@ -1202,20 +1360,76 @@ alerts:
 // externalLabelsReadWithoutValue reports whether a delivered identity would
 // depend on an external label the alert itself does not carry. The value
 // learned from a separate config request cannot be verified for this alert.
+// Rules apply in order: a rule that overwrites such a label with a value
+// derived from labels the alert carries resolves the dependency, so later
+// rules read the written value instead of the unknown upstream one.
 func externalLabelsReadWithoutValue(upstreamLabels map[string]string, config *alertDeliveryConfig) bool {
+	unknown := make(map[string]bool, len(config.Global.ExternalLabels))
 	for name, value := range config.Global.ExternalLabels {
-		if value != "" && upstreamLabels[name] == "" && deliveryReadsLabel(name, config.Alerting.RelabelConfigs) {
+		if value != "" && upstreamLabels[name] == "" {
+			unknown[name] = true
+		}
+	}
+	if len(unknown) == 0 {
+		return false
+	}
+
+	// Replay the rules over the labels this alert carries so a write is only
+	// trusted when the rule actually fires: a non-matching rule leaves the
+	// unknown upstream value in place.
+	builder := labels.NewBuilder(labels.FromMap(upstreamLabels))
+	for _, rule := range config.Alerting.RelabelConfigs {
+		if ruleReadsUnknownLabel(rule, unknown) {
 			return true
+		}
+		if !relabel.ProcessBuilder(builder, rule) {
+			// The rule drops the alert during delivery, so no delivered
+			// identity can depend on the unknown values.
+			return false
+		}
+		for name := range unknown {
+			if builder.Get(name) != "" {
+				delete(unknown, name)
+			}
+		}
+		if len(unknown) == 0 {
+			return false
 		}
 	}
 	return false
 }
 
+// ruleReadsUnknownLabel reports whether the rule reads the value of a label
+// whose delivery-time value is unknown: through a source label reference, a
+// labelmap action, or as the target of a keepequal or dropequal comparison.
+func ruleReadsUnknownLabel(rule *relabel.Config, unknown map[string]bool) bool {
+	for _, source := range rule.SourceLabels {
+		if unknown[string(source)] {
+			return true
+		}
+	}
+	if rule.Action == relabel.LabelMap {
+		for name := range unknown {
+			if rule.Regex.MatchString(name) {
+				return true
+			}
+		}
+	}
+	if (rule.Action == relabel.KeepEqual || rule.Action == relabel.DropEqual) && unknown[rule.TargetLabel] {
+		return true
+	}
+	return false
+}
+
 // deliveryReadsLabel reports whether any rule reads the value of the label,
-// through a source label reference or a labelmap action. Labeldrop and
-// labelkeep inspect names, not values.
+// through a source label reference, a labelmap action, or as the target of a
+// keepequal or dropequal comparison. Labeldrop and labelkeep inspect names,
+// not values.
 func deliveryReadsLabel(name string, configs []*relabel.Config) bool {
 	for _, rule := range configs {
+		if (rule.Action == relabel.KeepEqual || rule.Action == relabel.DropEqual) && rule.TargetLabel == name {
+			return true
+		}
 		for _, source := range rule.SourceLabels {
 			if string(source) == name {
 				return true
@@ -1371,6 +1585,7 @@ func copyStringSlice(in []string) []string {
 }
 
 func (pa *prometheusAlerts) executeRequest(ctx context.Context, client *http.Client, url string) ([]byte, error) {
+	defer client.CloseIdleConnections()
 	req, err := pa.createAuthenticatedRequest(ctx, url)
 	if err != nil {
 		return nil, err

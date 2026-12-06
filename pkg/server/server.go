@@ -87,6 +87,7 @@ const (
 	PersesUICustomization Feature = "perses-ui-customization"
 	ClusterHealthAnalyzer Feature = "cluster-health-analyzer"
 	AlertManagementAPI    Feature = "alert-management-api"
+	AlertMetrics          Feature = "alert-metrics"
 	Troubleshooting       Feature = "troubleshooting"
 	Tracing               Feature = "tracing"
 )
@@ -155,6 +156,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 
 	acmMode := cfg.Features[AcmAlerting]
 	alertManagementAPIMode := cfg.Features[AlertManagementAPI]
+	alertMetricsMode := cfg.Features[AlertMetrics]
 	tracingMode := cfg.Features[Tracing]
 	acmLocationsLength := len(cfg.AlertmanagerUrl) + len(cfg.ThanosQuerierUrl)
 
@@ -176,7 +178,7 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 	var k8sconfig *rest.Config
 	var err error
 	var k8sclient *dynamic.DynamicClient
-	if acmMode || alertManagementAPIMode || tracingMode {
+	if acmMode || alertManagementAPIMode || alertMetricsMode || tracingMode {
 		k8sconfig, err = loadKubeConfig()
 		if err != nil {
 			return nil, nil, fmt.Errorf("cannot load kubernetes config: %w", err)
@@ -196,19 +198,28 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 		tracingClient = k8sclient
 	}
 
-	// Initialize management client if management API feature is enabled.
-	// Use a bounded timeout so a slow/unreachable API server doesn't
-	// hang the entire server startup indefinitely.
+	// Initialize the management client if any feature that needs it is
+	// enabled: the alert management API itself or the alert metrics
+	// collector.
+	// Startup stays bounded when the API server is slow or unreachable:
+	// k8s.NewClient bounds every informer's initial cache sync, and the
+	// connection test below has its own timeout.
 	var managementClient management.Client
-	if alertManagementAPIMode {
+	if alertManagementAPIMode || alertMetricsMode {
 		// The k8s client must receive the long-lived ctx so that its
 		// informers keep running for the lifetime of the server.
 		// Do NOT pass a timeout-scoped context here: informers that
 		// are started with a cancelled context stop watching and the
 		// relabeled-rules cache freezes.
-		k8sClient, err := k8s.NewClient(ctx, k8sconfig)
+		// Orphaned-ARC cleanup stays off in metrics-only mode: its
+		// service account may not write AlertRelabelConfigs.
+		var clientOpts []k8s.ClientOption
+		if alertManagementAPIMode {
+			clientOpts = append(clientOpts, k8s.WithOrphanedARCCleanup())
+		}
+		k8sClient, err := k8s.NewClient(ctx, k8sconfig, clientOpts...)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to create k8s client for alert management API: %w", err)
+			return nil, nil, fmt.Errorf("failed to create k8s client for alert management: %w", err)
 		}
 
 		const initTimeout = 30 * time.Second
@@ -216,11 +227,15 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 		defer initCancel()
 
 		if err := k8sClient.TestConnection(initCtx); err != nil {
-			return nil, nil, fmt.Errorf("failed to connect to kubernetes cluster for alert management API: %w", err)
+			return nil, nil, fmt.Errorf("failed to connect to kubernetes cluster for alert management: %w", err)
 		}
 
 		managementClient = management.New(ctx, k8sClient)
-		log.Info("alert management API enabled")
+		if alertManagementAPIMode {
+			log.Info("alert management API enabled")
+		} else {
+			log.Info("alert metrics collector enabled")
+		}
 	}
 
 	// Without TLS (local development only), the /metrics endpoint has no
@@ -234,11 +249,8 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 			if err != nil {
 				return nil, nil, err
 			}
-			// Client certificates are verified against the provider at TLS
-			// handshake time (see below); authorizeMetrics then checks the
-			// scraper identity.
 			clientCA = provider
-			metricsAuthorizer = authorizeMetrics
+			metricsAuthorizer = authorizeMetrics(provider)
 		} else {
 			// Fail closed: without a client CA bundle, scrapes cannot be
 			// authenticated.
@@ -246,11 +258,6 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 			metricsAuthorizer = denyAllMetrics
 		}
 	}
-	router, pluginConfig, waitForLeaderElection, err := setupRoutes(ctx, cfg, managementClient, tracingClient, k8sconfig, metricsAuthorizer)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to set up routes: %w", err)
-	}
-
 	tlsConfig := &tls.Config{}
 
 	tlsEnabled := cfg.IsTLSEnabled()
@@ -260,16 +267,9 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 			return nil, nil, err
 		}
 		tlsConfig = baseTLSConfig
-
-		// Verify presented client certificates against the operator-managed
-		// CA bundle at handshake time; /metrics additionally checks the
-		// scraper identity. Connections without a certificate remain valid
-		// for every other route. Without a client CA bundle, certificates
-		// are only requested (and /metrics fails closed, see above).
+		// Only /metrics authenticates the client certificate. Other routes
+		// and the ACM proxies share this TLS config, not the scraper CA policy.
 		tlsConfig.ClientAuth = tls.RequestClientCert
-		if clientCA != nil {
-			tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
-		}
 
 		// Build and run the controller which reloads the certificate and key
 		// files whenever they change.
@@ -316,6 +316,12 @@ func createHTTPServer(ctx context.Context, cfg *Config) (*http.Server, func(), e
 		go certKeyPair.Run(ctx, 1)
 	}
 
+	// Register the metrics leader elector only after serving TLS is ready.
+	router, pluginConfig, waitForLeaderElection, err := setupRoutes(ctx, cfg, managementClient, tracingClient, k8sconfig, metricsAuthorizer)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to set up routes: %w", err)
+	}
+
 	timeout := 30 * time.Second
 	if pluginConfig != nil {
 		timeout = pluginConfig.Timeout
@@ -359,8 +365,10 @@ func setupRoutes(ctx context.Context, cfg *Config, managementClient management.C
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	if managementClient != nil {
-		managementRouter := managementrouter.New(managementClient)
-		router.PathPrefix("/api/v1/alerting").Handler(managementRouter)
+		if cfg.Features[AlertManagementAPI] {
+			managementRouter := managementrouter.New(managementClient)
+			router.PathPrefix("/api/v1/alerting").Handler(managementRouter)
+		}
 		var err error
 		waitForLeaderElection, err = metrics.Register(ctx, registry, managementClient, k8sconfig)
 		if err != nil {

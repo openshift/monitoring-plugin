@@ -35,8 +35,8 @@ func newAlertRelabelConfigManager(ctx context.Context, clientset *osmv1client.Cl
 
 	go arcm.arcInformer.Run(ctx.Done())
 
-	if !cache.WaitForNamedCacheSync("AlertRelabelConfig informer", ctx.Done(), arcm.arcInformer.HasSynced) {
-		return nil, fmt.Errorf("failed to sync AlertRelabelConfig informer")
+	if err := waitForCacheSync(ctx, "AlertRelabelConfig informer", arcm.arcInformer.HasSynced); err != nil {
+		return nil, err
 	}
 
 	return arcm, nil

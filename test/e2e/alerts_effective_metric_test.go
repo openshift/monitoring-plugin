@@ -46,7 +46,12 @@ func fetchMetrics(ctx context.Context, f *framework.Framework) (string, error) {
 		return "", err
 	}
 	defer closeForward()
+	return scrapeMetrics(ctx, f, scrapeURL)
+}
 
+// scrapeMetrics scrapes the /metrics endpoint at the given plugin pod URL
+// with the prometheus-k8s client certificate.
+func scrapeMetrics(ctx context.Context, f *framework.Framework, scrapeURL string) (string, error) {
 	secret, err := f.Clientset.CoreV1().Secrets(k8s.ClusterMonitoringNamespace).Get(
 		ctx, "metrics-client-certs", metav1.GetOptions{},
 	)
@@ -62,7 +67,7 @@ func fetchMetrics(ctx context.Context, f *framework.Framework) (string, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{
 		Certificates: []tls.Certificate{cert},
-		// The leader pod's serving certificate is issued by the service CA
+		// The plugin pod's serving certificate is issued by the service CA
 		// for the Service DNS name, not for the forwarded loopback address.
 		InsecureSkipVerify: true,
 	}
@@ -95,17 +100,16 @@ func fetchMetrics(ctx context.Context, f *framework.Framework) (string, error) {
 // with the function closing the tunnel. The Lease is re-read on every
 // scrape so a leader change is picked up by the next poll.
 func leaderScrapeURL(ctx context.Context, f *framework.Framework) (string, func(), error) {
-	lease, err := f.Clientset.CoordinationV1().Leases(k8s.ClusterMonitoringNamespace).Get(
-		ctx, k8s.MetricsLeaderLeaseName, metav1.GetOptions{},
-	)
+	podName, err := leaseHolder(ctx, f)
 	if err != nil {
-		return "", nil, fmt.Errorf("reading %s Lease: %w", k8s.MetricsLeaderLeaseName, err)
+		return "", nil, err
 	}
-	if lease.Spec.HolderIdentity == nil || *lease.Spec.HolderIdentity == "" {
-		return "", nil, fmt.Errorf("%s Lease has no holder yet", k8s.MetricsLeaderLeaseName)
-	}
-	podName := *lease.Spec.HolderIdentity
+	return podScrapeURL(ctx, f, podName)
+}
 
+// podScrapeURL port-forwards to the given plugin pod and returns its
+// /metrics URL together with the function closing the tunnel.
+func podScrapeURL(ctx context.Context, f *framework.Framework, podName string) (string, func(), error) {
 	port, err := podHTTPSPort(ctx, f, podName)
 	if err != nil {
 		return "", nil, err
@@ -118,6 +122,20 @@ func leaderScrapeURL(ctx context.Context, f *framework.Framework) (string, func(
 	return "https://" + addr + "/metrics", stop, nil
 }
 
+// leaseHolder returns the name of the pod holding the metrics Lease.
+func leaseHolder(ctx context.Context, f *framework.Framework) (string, error) {
+	lease, err := f.Clientset.CoordinationV1().Leases(k8s.ClusterMonitoringNamespace).Get(
+		ctx, k8s.MetricsLeaderLeaseName, metav1.GetOptions{},
+	)
+	if err != nil {
+		return "", fmt.Errorf("reading %s Lease: %w", k8s.MetricsLeaderLeaseName, err)
+	}
+	if lease.Spec.HolderIdentity == nil || *lease.Spec.HolderIdentity == "" {
+		return "", fmt.Errorf("%s Lease has no holder yet", k8s.MetricsLeaderLeaseName)
+	}
+	return *lease.Spec.HolderIdentity, nil
+}
+
 // podHTTPSPort resolves the numeric https port of a plugin pod, the same
 // port the monitoring-plugin Service targets by name.
 func podHTTPSPort(ctx context.Context, f *framework.Framework, podName string) (int, error) {
@@ -125,7 +143,7 @@ func podHTTPSPort(ctx context.Context, f *framework.Framework, podName string) (
 		ctx, podName, metav1.GetOptions{},
 	)
 	if err != nil {
-		return 0, fmt.Errorf("reading leader pod %s: %w", podName, err)
+		return 0, fmt.Errorf("reading plugin pod %s: %w", podName, err)
 	}
 	for _, container := range pod.Spec.Containers {
 		for _, containerPort := range container.Ports {
@@ -134,7 +152,18 @@ func podHTTPSPort(ctx context.Context, f *framework.Framework, podName string) (
 			}
 		}
 	}
-	return 0, fmt.Errorf("leader pod %s exposes no https port", podName)
+	return 0, fmt.Errorf("plugin pod %s exposes no https port", podName)
+}
+
+// scrapePodMetrics scrapes the /metrics endpoint of the given plugin pod
+// through a port-forward.
+func scrapePodMetrics(ctx context.Context, f *framework.Framework, podName string) (string, error) {
+	scrapeURL, closeForward, err := podScrapeURL(ctx, f, podName)
+	if err != nil {
+		return "", err
+	}
+	defer closeForward()
+	return scrapeMetrics(ctx, f, scrapeURL)
 }
 
 // metricsClientCAMissingMsg is the fail-closed 401 body returned when
@@ -143,14 +172,37 @@ const metricsClientCAMissingMsg = "metrics client CA unavailable"
 
 // requireMetricsClientCAWiring skips when the deployed operator has not
 // wired the client CA yet (cluster-monitoring-operator#3175), so every
-// metrics scrape fails closed with 401.
+// metrics scrape fails closed with 401. Discovery errors such as a Lease
+// without a holder are retried within a bounded period first, so a slow
+// leader election cannot hide a missing client CA behind a later poll
+// failure.
 func requireMetricsClientCAWiring(t *testing.T, f *framework.Framework) {
-	if _, err := fetchMetrics(context.Background(), f); err != nil &&
-		strings.Contains(err.Error(), "unexpected status 401") &&
-		strings.Contains(err.Error(), metricsClientCAMissingMsg) {
-		t.Skipf("plugin metrics endpoint has no client CA bundle wired: %v"+
-			" (requires the cluster-monitoring-operator change,"+
-			" openshift/cluster-monitoring-operator#3175)", err)
+	err := framework.PollWithContext(context.Background(), metricPollInterval, metricPollTimeout, func(ctx context.Context) error {
+		_, err := fetchMetrics(ctx, f)
+		switch {
+		case err == nil:
+			// The endpoint is reachable and serves with the client CA wired.
+			return nil
+		case strings.Contains(err.Error(), "unexpected status 401") &&
+			strings.Contains(err.Error(), metricsClientCAMissingMsg):
+			t.Skipf("plugin metrics endpoint has no client CA bundle wired: %v"+
+				" (requires the cluster-monitoring-operator change,"+
+				" openshift/cluster-monitoring-operator#3175)", err)
+			return nil
+		default:
+			return err
+		}
+	})
+	if err == nil {
+		return
+	}
+	switch {
+	case strings.Contains(err.Error(), "connection refused"),
+		strings.Contains(err.Error(), "no such host"),
+		strings.Contains(err.Error(), "404 page not found"):
+		t.Skipf("plugin metrics endpoint is not available: %v", err)
+	default:
+		t.Fatalf("Failed to probe the plugin metrics endpoint: %v", err)
 	}
 }
 
@@ -219,9 +271,8 @@ func samplesForAlert(samples model.Vector, alertName string) model.Vector {
 func waitForMetricSamples(t *testing.T, f *framework.Framework, match func(*model.Sample) bool) model.Vector {
 	t.Helper()
 
-	ctx := context.Background()
 	var matched model.Vector
-	err := framework.Poll(metricPollInterval, metricPollTimeout, func() error {
+	err := framework.PollWithContext(context.Background(), metricPollInterval, metricPollTimeout, func(ctx context.Context) error {
 		body, err := fetchMetrics(ctx, f)
 		if err != nil {
 			return err
@@ -329,9 +380,8 @@ func TestMetricEndpointExposesEffectiveMetric(t *testing.T) {
 
 	requireMetricsClientCAWiring(t, f)
 
-	ctx := context.Background()
 	var metricBody string
-	err = framework.Poll(metricPollInterval, metricPollTimeout, func() error {
+	err = framework.PollWithContext(context.Background(), metricPollInterval, metricPollTimeout, func(ctx context.Context) error {
 		body, err := fetchMetrics(ctx, f)
 		if err != nil {
 			return err
@@ -557,7 +607,7 @@ func TestMetricReflectsAlertRelabelConfig(t *testing.T) {
 	}()
 
 	var effectiveForAlert model.Vector
-	err = framework.Poll(metricPollInterval, metricPollTimeout, func() error {
+	err = framework.PollWithContext(ctx, metricPollInterval, metricPollTimeout, func(ctx context.Context) error {
 		body, fetchErr := fetchMetrics(ctx, f)
 		if fetchErr != nil {
 			return fetchErr

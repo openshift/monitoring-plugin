@@ -24,6 +24,9 @@ func (m *mockAlertsFetcher) EnrichAlerts(ctx context.Context, req k8s.GetAlertsR
 	if m.fetch != nil {
 		return m.fetch(ctx, req)
 	}
+	if req.Metrics.Source == k8s.AlertSourceUser {
+		return nil, nil, m.err
+	}
 	return m.alerts, nil, m.err
 }
 
@@ -61,7 +64,7 @@ func newCollector(t *testing.T, mock *mockAlertsFetcher) prometheus.Collector {
 	collector := NewAlertsCollector(mock, DefaultSyncInterval)
 	collector.leading = true
 	collector.term = 1
-	collector.sync(context.Background())
+	collector.sync(context.Background(), k8s.AlertSourcePlatform)
 	return collector
 }
 
@@ -442,19 +445,20 @@ func TestAlertsCollector_OverridesInputAlertStateLabel(t *testing.T) {
 func TestAlertsCollector_ExpiresFailedRefresh(t *testing.T) {
 	mock := &mockAlertsFetcher{alerts: []k8s.PrometheusAlert{{Labels: map[string]string{"alertname": "ResolvedDuringOutage"}, State: "firing", ActiveAt: time.Now()}}}
 	collector := newCollector(t, mock).(*AlertsCollector)
-	lastSync := collector.snapshots[""].fetchedAt
+	key := snapshotKey{source: k8s.AlertSourcePlatform}
+	lastSync := collector.snapshots[key].fetchedAt
 	mock.err = errors.New("upstream unavailable")
-	collector.sync(context.Background())
-	require.Equal(t, lastSync, collector.snapshots[""].fetchedAt, "failed fetch must not extend freshness")
+	collector.sync(context.Background(), k8s.AlertSourcePlatform)
+	require.Equal(t, lastSync, collector.snapshots[key].fetchedAt, "failed fetch must not extend freshness")
 	require.NotNil(t, findFamily(collectMetrics(t, collector), metricName), "fresh snapshots remain available")
 	// A snapshot survives one refresh interval so that a fetch slower than
 	// the sync interval cannot blank the metric family between syncs.
-	snapshot := collector.snapshots[""]
+	snapshot := collector.snapshots[key]
 	snapshot.fetchedAt = time.Now().Add(-collector.syncInterval - time.Second)
-	collector.snapshots[""] = snapshot
+	collector.snapshots[key] = snapshot
 	require.NotNil(t, findFamily(collectMetrics(t, collector), metricName), "snapshots stay valid for a second refresh interval")
 	snapshot.fetchedAt = time.Now().Add(-snapshotTTLIntervals*collector.syncInterval - time.Second)
-	collector.snapshots[""] = snapshot
+	collector.snapshots[key] = snapshot
 	require.Nil(t, findFamily(collectMetrics(t, collector), metricName), "expired snapshots must disappear")
 }
 
@@ -486,7 +490,7 @@ func TestAlertsCollector_DiscardsFetchFromPreviousTerm(t *testing.T) {
 	collector.leading, collector.term = true, 1
 	go func() {
 		defer close(done)
-		collector.sync(context.Background())
+		collector.sync(context.Background(), k8s.AlertSourcePlatform)
 	}()
 	select {
 	case <-started:
@@ -533,4 +537,161 @@ func TestAlertsCollector_DeduplicatesOverlappingBackends(t *testing.T) {
 		require.Equal(t, k8s.AlertBackendAM, labelValue(family.Metric[0], k8s.AlertBackendLabel))
 		require.Equal(t, float64(activeAt.Add(-2*time.Minute).Unix()), family.Metric[0].GetGauge().GetValue())
 	}
+}
+
+// newCollectorWithRetainedPlatformUserRule installs a retained platform
+// snapshot holding a user-rule alert delivered to the platform Alertmanager,
+// the state that a later user-workload fetch can duplicate.
+func newCollectorWithRetainedPlatformUserRule(mock *mockAlertsFetcher, now, fetchedAt time.Time) *AlertsCollector {
+	retained := *buildAlertMetric(&k8s.PrometheusAlert{
+		Labels: map[string]string{
+			"alertname":           "UserRule",
+			k8s.AlertSourceLabel:  k8s.AlertSourceUser,
+			k8s.AlertBackendLabel: k8s.AlertBackendAM,
+		},
+		State:    "firing",
+		ActiveAt: now.Add(-2 * time.Hour),
+	})
+	// The copy was fetched from the platform source even though the alert
+	// carries the user source label.
+	collector := NewAlertsCollector(mock, DefaultSyncInterval)
+	collector.now = func() time.Time { return now }
+	collector.leading, collector.term = true, 1
+	collector.snapshots = map[snapshotKey]alertSnapshot{
+		{source: k8s.AlertSourcePlatform}: {metrics: []alertMetric{retained}, fetchedAt: fetchedAt},
+	}
+	return collector
+}
+
+func TestAlertsCollector_DeliveredUserAlertExternalLabel(t *testing.T) {
+	const sender = "openshift-user-workload-monitoring/user-workload"
+	now := time.Now().Truncate(time.Second)
+	alert := func(backend, prometheus string, at time.Time) k8s.PrometheusAlert {
+		a := k8s.PrometheusAlert{
+			Labels: map[string]string{"alertname": "UserRule", k8s.AlertSourceLabel: k8s.AlertSourceUser, k8s.AlertBackendLabel: backend},
+			State:  "firing", ActiveAt: at,
+		}
+		if prometheus != "" {
+			a.Labels["prometheus"] = prometheus
+		} else {
+			a.DeliveryDefaults = map[string]string{"prometheus": sender}
+		}
+		return a
+	}
+	for _, tc := range []struct {
+		explicit string
+		want     int
+	}{
+		{"", 1}, {"custom", 2}, {sender, 2},
+	} {
+		t.Run("explicit="+tc.explicit, func(t *testing.T) {
+			raw := []k8s.PrometheusAlert{alert(k8s.AlertBackendThanos, "", now.Add(-time.Hour))}
+			if tc.explicit != "" {
+				raw = append(raw, alert(k8s.AlertBackendThanos, tc.explicit, now))
+			}
+			mock := &mockAlertsFetcher{fetch: func(context.Context, k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+				return raw, nil, nil
+			}}
+			collector := NewAlertsCollector(mock, DefaultSyncInterval)
+			collector.leading = true
+			collector.now = func() time.Time { return now }
+			am := alert(k8s.AlertBackendAM, sender, now)
+			collector.snapshots = map[snapshotKey]alertSnapshot{
+				{source: k8s.AlertSourcePlatform}: {metrics: []alertMetric{*buildAlertMetric(&am)}, fetchedAt: now.Add(-DefaultSyncInterval / 2)},
+			}
+			collector.sync(context.Background(), k8s.AlertSourceUser)
+			family := findFamily(collectMetrics(t, collector), metricName)
+			require.NotNil(t, family)
+			require.Len(t, family.Metric, tc.want)
+			if tc.explicit == "" {
+				require.Equal(t, sender, labelValue(family.Metric[0], "prometheus"))
+				require.Equal(t, k8s.AlertBackendAM, labelValue(family.Metric[0], k8s.AlertBackendLabel))
+				require.Equal(t, float64(now.Add(-time.Hour).Unix()), family.Metric[0].GetGauge().GetValue())
+				collector.now = func() time.Time { return now.Add(2*DefaultSyncInterval - time.Second) }
+				family = findFamily(collectMetrics(t, collector), metricName)
+				require.NotNil(t, family)
+				require.Len(t, family.Metric, 1)
+				require.Empty(t, labelValue(family.Metric[0], "prometheus"))
+				require.Equal(t, k8s.AlertBackendThanos, labelValue(family.Metric[0], k8s.AlertBackendLabel))
+			}
+		})
+	}
+}
+
+func TestAlertsCollector_DeduplicatesRetainedAgainstFreshSnapshot(t *testing.T) {
+	now := time.Now()
+	mock := &mockAlertsFetcher{fetch: func(_ context.Context, _ k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+		return []k8s.PrometheusAlert{{
+			Labels: map[string]string{
+				"alertname":           "UserRule",
+				k8s.AlertSourceLabel:  k8s.AlertSourceUser,
+				k8s.AlertBackendLabel: k8s.AlertBackendThanos,
+			},
+			State:    "firing",
+			ActiveAt: now.Add(-time.Hour),
+		}}, nil, nil
+	}}
+	collector := newCollectorWithRetainedPlatformUserRule(mock, now, now.Add(-DefaultSyncInterval/2))
+	collector.sync(context.Background(), k8s.AlertSourceUser)
+
+	family := findFamily(collectMetrics(t, collector), metricName)
+	require.NotNil(t, family, "expected metric family, got nil")
+	require.Len(t, family.Metric, 1, "expected 1 series for the retained and fresh copies of one alert, got %d", len(family.Metric))
+	require.Equal(t, k8s.AlertBackendAM, labelValue(family.Metric[0], k8s.AlertBackendLabel), "expected backend %q to win by priority, got %q", k8s.AlertBackendAM, labelValue(family.Metric[0], k8s.AlertBackendLabel))
+	require.Equal(t, float64(now.Add(-2*time.Hour).Unix()), family.Metric[0].GetGauge().GetValue(), "expected the earliest activeAt to survive, got %v", family.Metric[0].GetGauge().GetValue())
+	require.Equal(t, now.Add(-DefaultSyncInterval/2), collector.snapshots[snapshotKey{source: k8s.AlertSourcePlatform}].fetchedAt)
+
+	collector.now = func() time.Time { return now.Add(2*DefaultSyncInterval - time.Second) }
+	family = findFamily(collectMetrics(t, collector), metricName)
+	require.NotNil(t, family)
+	require.Len(t, family.Metric, 1)
+	require.Equal(t, k8s.AlertBackendThanos, labelValue(family.Metric[0], k8s.AlertBackendLabel))
+	require.Equal(t, float64(now.Add(-time.Hour).Unix()), family.Metric[0].GetGauge().GetValue())
+}
+
+func TestAlertsCollector_DeduplicatesIdenticalRetainedAndFreshCopies(t *testing.T) {
+	now := time.Now()
+	mock := &mockAlertsFetcher{fetch: func(_ context.Context, _ k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+		return []k8s.PrometheusAlert{{
+			Labels: map[string]string{
+				"alertname":           "UserRule",
+				k8s.AlertSourceLabel:  k8s.AlertSourceUser,
+				k8s.AlertBackendLabel: k8s.AlertBackendAM,
+			},
+			State:    "firing",
+			ActiveAt: now.Add(-time.Hour),
+		}}, nil, nil
+	}}
+	collector := newCollectorWithRetainedPlatformUserRule(mock, now, now.Add(-DefaultSyncInterval/2))
+	collector.sync(context.Background(), k8s.AlertSourceUser)
+
+	family := findFamily(collectMetrics(t, collector), metricName)
+	require.NotNil(t, family, "expected metric family, got nil")
+	require.Len(t, family.Metric, 1, "expected 1 series for the retained and fresh copies of one alert, got %d", len(family.Metric))
+	require.Equal(t, float64(now.Add(-2*time.Hour).Unix()), family.Metric[0].GetGauge().GetValue(), "expected the earliest activeAt to survive, got %v", family.Metric[0].GetGauge().GetValue())
+}
+
+func TestAlertsCollector_ExpiredRetainedSnapshotCannotSuppressFreshCopy(t *testing.T) {
+	now := time.Now()
+	mock := &mockAlertsFetcher{fetch: func(_ context.Context, _ k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+		return []k8s.PrometheusAlert{{
+			Labels: map[string]string{
+				"alertname":           "UserRule",
+				k8s.AlertSourceLabel:  k8s.AlertSourceUser,
+				k8s.AlertBackendLabel: k8s.AlertBackendThanos,
+			},
+			State:    "firing",
+			ActiveAt: now.Add(-time.Hour),
+		}}, nil, nil
+	}}
+	collector := newCollectorWithRetainedPlatformUserRule(mock, now, now.Add(-(snapshotTTLIntervals*DefaultSyncInterval + time.Second)))
+	collector.sync(context.Background(), k8s.AlertSourceUser)
+
+	family := findFamily(collectMetrics(t, collector), metricName)
+	require.NotNil(t, family, "expected metric family, got nil")
+	require.Len(t, family.Metric, 1, "expected the fresh copy to survive, got %d series", len(family.Metric))
+	require.Equal(t, k8s.AlertBackendThanos, labelValue(family.Metric[0], k8s.AlertBackendLabel), "expected backend %q, got %q", k8s.AlertBackendThanos, labelValue(family.Metric[0], k8s.AlertBackendLabel))
+	require.Equal(t, float64(now.Add(-time.Hour).Unix()), family.Metric[0].GetGauge().GetValue(), "expected the fresh activeAt, got %v", family.Metric[0].GetGauge().GetValue())
+	_, retained := collector.snapshots[snapshotKey{source: k8s.AlertSourcePlatform}]
+	require.False(t, retained, "expected the expired retained snapshot to be dropped")
 }

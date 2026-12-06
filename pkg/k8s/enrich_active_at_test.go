@@ -198,6 +198,52 @@ alerting:
 			promLabels: map[string]string{"alertname": "HighCPU", "instance": "node-a"},
 			amLabels:   map[string]string{"alertname": "HighCPU", "instance": "node-b", "cluster": "cluster-a"},
 		},
+		{
+			name: "earlier overwrite makes later external reads known",
+			config: `global:
+  external_labels: {cluster: cluster-a}
+alerting:
+  alert_relabel_configs:
+  - target_label: cluster
+    replacement: fixed
+  - source_labels: [cluster]
+    regex: (.+)
+    target_label: team
+    replacement: $1
+`,
+			promLabels: map[string]string{"alertname": "HighCPU"},
+			amLabels:   map[string]string{"alertname": "HighCPU", "cluster": "fixed", "team": "fixed"},
+			wantMatch:  true,
+		},
+		{
+			name: "external read before overwrite stays rejected",
+			config: `global:
+  external_labels: {cluster: cluster-a}
+alerting:
+  alert_relabel_configs:
+  - source_labels: [cluster]
+    regex: (.+)
+    target_label: team
+    replacement: $1
+  - target_label: cluster
+    replacement: fixed
+`,
+			promLabels: map[string]string{"alertname": "HighCPU"},
+			amLabels:   map[string]string{"alertname": "HighCPU", "cluster": "fixed", "team": "cluster-a"},
+		},
+		{
+			name: "external target of dropequal is delivery-read",
+			config: `global:
+  external_labels: {cluster: cluster-a}
+alerting:
+  alert_relabel_configs:
+  - source_labels: [team]
+    target_label: cluster
+    action: dropequal
+`,
+			promLabels: map[string]string{"alertname": "HighCPU", "team": "owned"},
+			amLabels:   map[string]string{"alertname": "HighCPU", "team": "owned", "cluster": "cluster-b"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw, err := json.Marshal(map[string]any{"status": "success", "data": map[string]string{"yaml": tc.config}})
@@ -219,6 +265,79 @@ alerting:
 			require.Equal(t, originalAMLabels, amAlerts[0].Labels)
 		})
 	}
+}
+
+func TestExternalLabelsReadWithoutValue_RespectsOrderedWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		config string
+		read   bool
+	}{
+		{
+			name: "write before read resolves the dependency",
+			config: `global:
+  external_labels: {cluster: cluster-a}
+alerting:
+  alert_relabel_configs:
+  - target_label: cluster
+    replacement: fixed
+  - source_labels: [cluster]
+    regex: (.+)
+    target_label: team
+    replacement: $1
+`,
+			read: false,
+		},
+		{
+			name: "read before write keeps the dependency",
+			config: `global:
+  external_labels: {cluster: cluster-a}
+alerting:
+  alert_relabel_configs:
+  - source_labels: [cluster]
+    regex: (.+)
+    target_label: team
+    replacement: $1
+  - target_label: cluster
+    replacement: fixed
+`,
+			read: true,
+		},
+		{
+			name: "write that does not fire keeps the dependency",
+			config: `global:
+  external_labels: {cluster: cluster-a}
+alerting:
+  alert_relabel_configs:
+  - source_labels: [alertname]
+    regex: NeverMatches
+    target_label: cluster
+    replacement: fixed
+  - source_labels: [cluster]
+    regex: (.+)
+    target_label: team
+    replacement: $1
+`,
+			read: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{"status": "success", "data": map[string]string{"yaml": tc.config}})
+			require.NoError(t, err)
+			config, err := parseAlertDeliveryConfig(raw)
+			require.NoError(t, err)
+			require.Equal(t, tc.read, externalLabelsReadWithoutValue(map[string]string{"alertname": "HighCPU"}, config))
+		})
+	}
+}
+
+func TestDeliveryReadsLabel_CountsEqualActionsTarget(t *testing.T) {
+	raw := []byte(`{"status":"success","data":{"yaml":"alerting:\n  alert_relabel_configs:\n  - source_labels: [team]\n    target_label: cluster\n    action: keepequal\n  - source_labels: [team]\n    target_label: region\n    action: dropequal\n"}}`)
+	config, err := parseAlertDeliveryConfig(raw)
+	require.NoError(t, err)
+	require.True(t, deliveryReadsLabel("cluster", config.Alerting.RelabelConfigs), "expected cluster to be read as the keepequal target, got unread")
+	require.True(t, deliveryReadsLabel("region", config.Alerting.RelabelConfigs), "expected region to be read as the dropequal target, got unread")
+	require.False(t, deliveryReadsLabel("severity", config.Alerting.RelabelConfigs), "expected severity, referenced by no rule, to be unread, got read")
 }
 
 func TestEnrichActiveAt_CollapsedInstancesRetainEarliestTimestamp(t *testing.T) {
@@ -254,6 +373,163 @@ func TestParseAlertDeliveryConfig_InvalidResponse(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			_, err := parseAlertDeliveryConfig([]byte(raw))
 			require.Error(t, err)
+		})
+	}
+}
+
+func TestFetchAlertsForMetrics_TracksBackendAvailability(t *testing.T) {
+	for _, amStatus := range []int{http.StatusOK, http.StatusForbidden} {
+		t.Run(http.StatusText(amStatus), func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == AlertmanagerAlertsPath && amStatus == http.StatusOK {
+					_ = json.NewEncoder(w).Encode([]alertmanagerAlert{{
+						Labels: map[string]string{"alertname": "Active"}, StartsAt: time.Now(),
+						Status: alertmanagerAlertStatus{State: "active"},
+					}})
+					return
+				}
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			defer server.Close()
+			host := strings.TrimPrefix(server.URL, "https://")
+			routes := routefake.NewSimpleClientset(
+				&routev1.Route{ObjectMeta: metav1.ObjectMeta{Name: PlatformRouteName, Namespace: ClusterMonitoringNamespace}, Spec: routev1.RouteSpec{Host: host}},
+				&routev1.Route{ObjectMeta: metav1.ObjectMeta{Name: PlatformAlertmanagerRouteName, Namespace: ClusterMonitoringNamespace}, Spec: routev1.RouteSpec{Host: host}},
+				&routev1.Route{ObjectMeta: metav1.ObjectMeta{Name: UserWorkloadRouteName, Namespace: UserWorkloadMonitoringNamespace}, Spec: routev1.RouteSpec{Host: host}},
+				&routev1.Route{ObjectMeta: metav1.ObjectMeta{Name: UserWorkloadAlertmanagerRouteName, Namespace: UserWorkloadMonitoringNamespace}, Spec: routev1.RouteSpec{Host: host}},
+			)
+			pa := &prometheusAlerts{routeClient: routes, config: &rest.Config{
+				BearerToken:     "test-token",
+				TLSClientConfig: rest.TLSClientConfig{CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})},
+			}}
+			status := AlertMetricsFetch{Source: AlertSourcePlatform}
+			alerts, warnings, err := pa.FetchAlerts(context.Background(), GetAlertsRequest{Metrics: &status})
+			require.NoError(t, err)
+			require.NotEmpty(t, warnings)
+			require.True(t, status.PendingUnavailable)
+			require.Equal(t, amStatus == http.StatusForbidden, status.ActiveUnavailable)
+			if amStatus == http.StatusOK {
+				require.Len(t, alerts, 1)
+				require.Equal(t, "firing", alerts[0].State)
+				userStatus := AlertMetricsFetch{Source: AlertSourceUser}
+				_, warnings, err = pa.FetchAlerts(context.Background(), GetAlertsRequest{Metrics: &userStatus})
+				require.NoError(t, err)
+				require.Contains(t, warnings[0], "incomplete Thanos tenancy alert fetch")
+				require.True(t, userStatus.ActiveUnavailable, "Alertmanager alone cannot replace an incomplete user snapshot")
+				require.True(t, userStatus.PendingUnavailable)
+			} else {
+				require.Empty(t, alerts)
+				alerts, err = pa.getAlertsForSource(context.Background(), ClusterMonitoringNamespace, PlatformRouteName, PlatformAlertmanagerRouteName, AlertSourcePlatform)
+				require.NoError(t, err)
+				require.Empty(t, alerts)
+			}
+		})
+	}
+}
+
+func TestFanOutTenancyAlerts_ReportsPartialResults(t *testing.T) {
+	for _, available := range [][]PrometheusAlert{nil, {{State: "firing"}}} {
+		alerts, warnings, err := fanOutTenancyAlerts(context.Background(), []string{"healthy", "unavailable"}, func(namespace string) ([]PrometheusAlert, []string, error) {
+			if namespace == "healthy" {
+				return available, nil, nil
+			}
+			return nil, nil, context.DeadlineExceeded
+		})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Empty(t, warnings)
+		require.Len(t, alerts, len(available))
+	}
+}
+
+func TestFanOutTenancyAlerts_AccumulatesWarnings(t *testing.T) {
+	alerts, warnings, err := fanOutTenancyAlerts(context.Background(), []string{"healthy", "warned"}, func(namespace string) ([]PrometheusAlert, []string, error) {
+		if namespace == "warned" {
+			return []PrometheusAlert{{State: "firing"}}, []string{"partial response: store unavailable"}, nil
+		}
+		return []PrometheusAlert{{State: "pending"}}, nil, nil
+	})
+	require.NoError(t, err)
+	require.Len(t, alerts, 2)
+	require.Equal(t, []string{`namespace "warned": partial response: store unavailable`}, warnings)
+}
+
+func TestPrometheusAlertsResponse_DecodesWarnings(t *testing.T) {
+	var resp prometheusAlertsResponse
+	err := json.Unmarshal([]byte(`{"status":"success","data":{"alerts":[]},"warnings":["query was partially skipped"]}`), &resp)
+	require.NoError(t, err)
+	require.Equal(t, "success", resp.Status)
+	require.Empty(t, resp.Data.Alerts)
+	require.Equal(t, []string{"query was partially skipped"}, resp.Warnings)
+}
+
+func TestMergeUserWorkloadDeliveryState(t *testing.T) {
+	amTime := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	promTime := amTime.Add(-time.Hour)
+
+	for _, tc := range []struct {
+		name         string
+		amStatus     int
+		wantWarnings bool
+	}{
+		{name: "alertmanager delivery state wins", amStatus: http.StatusOK},
+		{name: "alertmanager unreachable degrades to thanos", amStatus: http.StatusForbidden, wantWarnings: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case AlertmanagerAlertsPath:
+					if tc.amStatus != http.StatusOK {
+						w.WriteHeader(tc.amStatus)
+						return
+					}
+					_ = json.NewEncoder(w).Encode([]alertmanagerAlert{{
+						Labels:   map[string]string{"alertname": "HighCPU", "namespace": "ns1", "prometheus": "openshift-user-workload-monitoring/user-workload"},
+						StartsAt: amTime,
+						Status:   alertmanagerAlertStatus{State: "suppressed"},
+					}})
+				case PrometheusConfigPath:
+					_, _ = w.Write([]byte(`{"status":"success","data":{"yaml":"global:\n  external_labels:\n    prometheus: openshift-user-workload-monitoring/user-workload\n"}}`))
+				default:
+					t.Errorf("unexpected request path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			routes := routefake.NewSimpleClientset(
+				&routev1.Route{ObjectMeta: metav1.ObjectMeta{Name: UserWorkloadRouteName, Namespace: UserWorkloadMonitoringNamespace}, Spec: routev1.RouteSpec{Host: strings.TrimPrefix(server.URL, "https://")}},
+				&routev1.Route{ObjectMeta: metav1.ObjectMeta{Name: UserWorkloadAlertmanagerRouteName, Namespace: UserWorkloadMonitoringNamespace}, Spec: routev1.RouteSpec{Host: strings.TrimPrefix(server.URL, "https://")}},
+			)
+			pa := &prometheusAlerts{routeClient: routes, config: &rest.Config{
+				BearerToken:     "test-token",
+				TLSClientConfig: rest.TLSClientConfig{CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})},
+			}}
+			thanosAlerts := []PrometheusAlert{
+				{Labels: map[string]string{"alertname": "HighCPU", "namespace": "ns1"}, State: "firing", ActiveAt: promTime},
+				{Labels: map[string]string{"alertname": "Waiting", "namespace": "ns1"}, State: "pending", ActiveAt: promTime},
+			}
+			applyAlertMetadata(thanosAlerts, AlertSourceUser, AlertBackendThanos)
+
+			merged, warnings := pa.mergeUserWorkloadDeliveryState(context.Background(), thanosAlerts)
+			if tc.wantWarnings {
+				require.NotEmpty(t, warnings)
+				require.Equal(t, thanosAlerts, merged)
+				require.Equal(t, map[string]string{"prometheus": "openshift-user-workload-monitoring/user-workload"}, merged[0].DeliveryDefaults)
+				require.NotContains(t, merged[0].Labels, "prometheus")
+				require.Empty(t, merged[1].DeliveryDefaults)
+				return
+			}
+			require.Empty(t, warnings)
+			require.Len(t, merged, 2)
+			require.Equal(t, "silenced", merged[0].State)
+			require.Equal(t, promTime, merged[0].ActiveAt)
+			require.Equal(t, AlertBackendAM, merged[0].Labels[AlertBackendLabel])
+			require.Equal(t, "pending", merged[1].State)
+			require.Equal(t, AlertBackendThanos, merged[1].Labels[AlertBackendLabel])
+			for _, alert := range merged {
+				if alert.Labels["alertname"] == "HighCPU" && alert.State == "firing" {
+					t.Fatal("firing copy of a silenced alert survived the merge")
+				}
+			}
 		})
 	}
 }

@@ -2,7 +2,6 @@ package k8s
 
 import (
 	"context"
-	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -34,8 +33,8 @@ func newNamespaceManager(ctx context.Context, clientset *kubernetes.Clientset) (
 
 	go nm.informer.Run(ctx.Done())
 
-	if !cache.WaitForNamedCacheSync("Namespace informer", ctx.Done(), nm.informer.HasSynced) {
-		return nil, fmt.Errorf("failed to sync Namespace informer")
+	if err := waitForCacheSync(ctx, "Namespace informer", nm.informer.HasSynced); err != nil {
+		return nil, err
 	}
 
 	return nm, nil
