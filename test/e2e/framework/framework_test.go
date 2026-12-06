@@ -5,6 +5,9 @@ package framework
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,11 +15,92 @@ import (
 
 	authv1 "k8s.io/api/authentication/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/httpstream"
+	"k8s.io/apimachinery/pkg/util/httpstream/spdy"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 	clientcmd "k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
+
+func TestPortForwardUpgradeReadDeadline(t *testing.T) {
+	received := make(chan struct{})
+	disconnected := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(received)
+		select {
+		case <-r.Context().Done():
+			close(disconnected)
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	_, _, err := dialPortForward(ctx, server.Client().Transport, server.URL, []string{"portforward.k8s.io"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting for upgrade response: got %v, want deadline exceeded", err)
+	}
+	select {
+	case <-received:
+	default:
+		t.Fatal("setup deadline expired before the server received the upgrade request")
+	}
+	select {
+	case <-disconnected:
+	case <-time.After(time.Second):
+		t.Fatal("stalled upgrade connection was not closed")
+	}
+}
+
+func TestPortForwardUpgradeOutlivesSetup(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpstream.HeaderProtocolVersion, r.Header.Get(httpstream.HeaderProtocolVersion))
+		conn := spdy.NewResponseUpgrader().UpgradeResponse(w, r, func(s httpstream.Stream, replySent <-chan struct{}) error {
+			go func() {
+				<-replySent
+				if _, err := s.Write([]byte("ok")); err != nil {
+					t.Errorf("write response stream: %v", err)
+				}
+				if err := s.Close(); err != nil {
+					t.Errorf("close response stream: %v", err)
+				}
+			}()
+			return nil
+		})
+		if conn != nil {
+			<-conn.CloseChan()
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	conn, protocol, err := dialPortForward(ctx, server.Client().Transport, server.URL, []string{"portforward.k8s.io"})
+	cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("close SPDY connection: %v", err)
+		}
+	}()
+	if protocol != "portforward.k8s.io" {
+		t.Fatalf("negotiated protocol %q", protocol)
+	}
+	stream, err := conn.CreateStream(http.Header{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := stream.Close(); err != nil {
+			t.Errorf("close request stream: %v", err)
+		}
+	}()
+	data, err := io.ReadAll(stream)
+	if err != nil || string(data) != "ok" {
+		t.Fatalf("read after setup cancellation: got %q, %v", data, err)
+	}
+}
 
 func TestLoadE2EConfigMergesKubeconfigFiles(t *testing.T) {
 	dir := t.TempDir()

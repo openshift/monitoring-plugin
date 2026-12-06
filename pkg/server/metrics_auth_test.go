@@ -9,10 +9,11 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,12 +21,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/apiserver/pkg/server/dynamiccertificates"
 )
 
 // TestMetricsCertificateAuthorization verifies that /metrics scrapes are
 // authorized with a client certificate signed by the configured CA and
 // identifying the in-cluster Prometheus service account, and that CA rotation
-// takes effect without restarting the server.
+// takes effect without restarting the server, including on kept-alive
+// connections.
 func TestMetricsCertificateAuthorization(t *testing.T) {
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -59,8 +62,6 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 	}
 
-	// Untrusted, expired or wrongly-typed client certificates are rejected
-	// during the TLS handshake, before any route sees the request.
 	for _, tc := range []struct {
 		name          string
 		certificate   tls.Certificate
@@ -69,28 +70,27 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		{name: "no certificate", metricsStatus: http.StatusUnauthorized},
 		{name: "prometheus", certificate: issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageClientAuth, false, false), metricsStatus: http.StatusOK},
 		{name: "other authenticated identity", certificate: issueCertificate("system:serviceaccount:default:other", x509.ExtKeyUsageClientAuth, false, false), metricsStatus: http.StatusForbidden},
-		{name: "forged prometheus", certificate: issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageClientAuth, false, true)},
-		{name: "expired certificate", certificate: issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageClientAuth, true, false)},
-		{name: "server certificate", certificate: issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageServerAuth, false, false)},
+		{name: "forged prometheus", certificate: issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageClientAuth, false, true), metricsStatus: http.StatusUnauthorized},
+		{name: "expired certificate", certificate: issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageClientAuth, true, false), metricsStatus: http.StatusUnauthorized},
+		{name: "server certificate", certificate: issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageServerAuth, false, false), metricsStatus: http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			provider, err := dynamiccertificates.NewStaticCAContent("test-client-ca", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}))
+			require.NoError(t, err)
 			mux := http.NewServeMux()
-			mux.Handle("/metrics", authorizeMetrics(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })))
+			mux.Handle("/metrics", authorizeMetrics(provider)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })))
 			mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 			server := httptest.NewUnstartedServer(mux)
-			// Mirror the serving configuration built by createHTTPServer:
-			// certificates are verified against the CA bundle at handshake
-			// time, /metrics additionally checks the scraper identity.
 			clientCAs := x509.NewCertPool()
 			clientCAs.AddCert(caCert)
-			server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: clientCAs}
+			server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequestClientCert, ClientCAs: clientCAs}
 			server.StartTLS()
 			t.Cleanup(server.Close)
 			client := server.Client()
 			transport := client.Transport.(*http.Transport).Clone()
 			transport.TLSClientConfig = transport.TLSClientConfig.Clone()
 			// Present the certificate even when it is not issued by an
-			// acceptable CA: the server must reject it at the handshake.
+			// acceptable CA, as an mTLS proxy might.
 			if len(tc.certificate.Certificate) > 0 {
 				certificate := tc.certificate
 				transport.TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
@@ -110,13 +110,6 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 				}
 				defer resp.Body.Close()
 				return resp.StatusCode, nil
-			}
-			if tc.metricsStatus == 0 {
-				for _, path := range []string{"/metrics", "/health"} {
-					_, err := scrape(path)
-					require.Error(t, err, "untrusted client certificate must fail the TLS handshake")
-				}
-				return
 			}
 			status, err := scrape("/metrics")
 			require.NoError(t, err)
@@ -144,11 +137,9 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		certificate := issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageClientAuth, false, false)
 		leaf, err := x509.ParseCertificate(certificate.Certificate[0])
 		require.NoError(t, err)
-		// A scrape accepted at handshake time is identified by the verified
-		// chain the TLS layer attaches to the request.
+		require.Equal(t, tls.RequestClientCert, server.TLSConfig.ClientAuth)
 		request := httptest.NewRequest(http.MethodGet, "https://plugin/metrics", nil)
 		request.TLS.PeerCertificates = []*x509.Certificate{leaf}
-		request.TLS.VerifiedChains = [][]*x509.Certificate{{leaf, caCert}}
 		var recorder *httptest.ResponseRecorder
 		require.NoError(t, wait.PollUntilContextCancel(ctx, time.Millisecond, true, func(context.Context) (bool, error) {
 			recorder = httptest.NewRecorder()
@@ -179,60 +170,64 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		writeBundle(caDER)
 		provider, err := metricsClientCA(ctx, caFile)
 		require.NoError(t, err)
-		// Verify client certificates at handshake time against the bundle the
-		// provider currently caches, as the serving controller does.
-		server := httptest.NewUnstartedServer(authorizeMetrics(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })))
-		server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.VerifyClientCertIfGiven}
+		server := httptest.NewUnstartedServer(authorizeMetrics(provider)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })))
+		server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequestClientCert}
 		server.StartTLS()
 		t.Cleanup(server.Close)
-		baseConfig := server.TLS.Clone()
-		server.TLS.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
-			config := baseConfig.Clone()
-			clientCAs := x509.NewCertPool()
-			if !clientCAs.AppendCertsFromPEM(provider.CurrentCABundleContent()) {
-				return nil, fmt.Errorf("no certificates in metrics client CA bundle")
-			}
-			config.ClientCAs = clientCAs
-			return config, nil
-		}
 		client := server.Client()
 		transport := client.Transport.(*http.Transport).Clone()
 		transport.TLSClientConfig = transport.TLSClientConfig.Clone()
-		// Every scrape must perform a fresh handshake so that rotation is
-		// observed immediately, and the certificate must be presented even
-		// when the server no longer lists its issuer as acceptable.
-		transport.DisableKeepAlives = true
+		// Keep connections alive across the rotation below: the scrape that
+		// must be rejected reuses the connection that was authenticated
+		// against the old bundle, so only the per-request verification can
+		// reject it.
 		client.Transport = transport
 		t.Cleanup(transport.CloseIdleConnections)
-		scrape := func(certificate tls.Certificate) error {
+		scrape := func(certificate tls.Certificate, connRef *net.Conn) (int, error) {
 			transport.TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 				return &certificate, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/metrics", nil)
+			trace := &httptrace.ClientTrace{
+				GotConn: func(info httptrace.GotConnInfo) {
+					if connRef != nil {
+						*connRef = info.Conn
+					}
+				},
+			}
+			requestCtx := httptrace.WithClientTrace(ctx, trace)
+			request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, server.URL+"/metrics", nil)
 			require.NoError(t, err)
 			resp, err := client.Do(request)
 			if err != nil {
-				return err
+				return 0, err
 			}
 			defer resp.Body.Close()
-			require.Equal(t, http.StatusOK, resp.StatusCode)
-			return nil
+			return resp.StatusCode, nil
 		}
 		oldLeaf := issueCertificate(metricsScraperIdentity, x509.ExtKeyUsageClientAuth, false, false)
+		var preRotationConn net.Conn
 		require.NoError(t, wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-			return scrape(oldLeaf) == nil, nil
+			status, err := scrape(oldLeaf, &preRotationConn)
+			return err == nil && status == http.StatusOK, nil
 		}))
 		// Rotate to a different signing key. The previously accepted leaf
-		// must stop verifying at the TLS handshake.
+		// must be rejected even on the kept-alive connection that was
+		// authenticated against the old bundle: per-request verification uses
+		// the current bundle, so the removed CA no longer authorizes the
+		// scrape.
 		newKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		require.NoError(t, err)
 		newDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &newKey.PublicKey, newKey)
 		require.NoError(t, err)
 		writeBundle(newDER)
 		require.NoError(t, wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-			return scrape(oldLeaf) != nil, nil
+			var conn net.Conn
+			status, err := scrape(oldLeaf, &conn)
+			// The rejection must be a 401 on the kept-alive connection
+			// established before the rotation.
+			return err == nil && status == http.StatusUnauthorized && conn == preRotationConn, nil
 		}))
 		newCA, err := x509.ParseCertificate(newDER)
 		require.NoError(t, err)
@@ -242,7 +237,12 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		leafDER, err := x509.CreateCertificate(rand.Reader, leafTemplate, newCA, &newLeafKey.PublicKey, newKey)
 		require.NoError(t, err)
 		newLeaf := tls.Certificate{Certificate: [][]byte{leafDER}, PrivateKey: newLeafKey}
-		require.NoError(t, scrape(newLeaf))
+		// The new leaf needs a fresh handshake: the kept-alive connection
+		// still presents the old certificate.
+		transport.CloseIdleConnections()
+		status, err := scrape(newLeaf, nil)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, status)
 		// A failed reload keeps the last valid bundle. RunOnce performs the
 		// same load as the watcher, synchronously, so each failure is observed
 		// before the scrape.
@@ -250,11 +250,15 @@ func TestMetricsCertificateAuthorization(t *testing.T) {
 		require.True(t, ok)
 		require.NoError(t, os.WriteFile(caFile, []byte("not a CA bundle"), 0600))
 		require.Error(t, reloader.RunOnce(ctx))
-		require.NoError(t, scrape(newLeaf))
+		status, err = scrape(newLeaf, nil)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, status)
 		// Scrapes use the cached CA data even when the mounted file is unavailable.
 		require.NoError(t, os.Remove(caFile))
 		require.Error(t, reloader.RunOnce(ctx))
-		require.NoError(t, scrape(newLeaf))
+		status, err = scrape(newLeaf, nil)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, status)
 		cancel()
 	})
 }

@@ -12,6 +12,9 @@ const (
 	// Allow temporarily removed rules to return before deleting their configs.
 	// Cleanup schedules its own retry, independently of informer resyncs.
 	orphanGracePeriod = 15 * time.Minute
+	// Bound each cleanup pass: it runs in the synchronous path of client
+	// startup and rule events, so a stalled API call must not block them.
+	orphanCleanupTimeout = 30 * time.Second
 )
 
 // gcOrphanedARCs deletes AlertRelabelConfigs whose associated alert rule no

@@ -355,7 +355,6 @@ func (m *MockAlertRelabelConfigInterface) Delete(ctx context.Context, namespace 
 
 // MockAlertingRuleInterface is a mock implementation of k8s.AlertingRuleInterface
 type MockAlertingRuleInterface struct {
-	ListFunc   func(ctx context.Context) ([]osmv1.AlertingRule, error)
 	GetFunc    func(ctx context.Context, name string) (*osmv1.AlertingRule, bool, error)
 	CreateFunc func(ctx context.Context, ar osmv1.AlertingRule) (*osmv1.AlertingRule, error)
 	UpdateFunc func(ctx context.Context, ar osmv1.AlertingRule) error
@@ -367,23 +366,6 @@ type MockAlertingRuleInterface struct {
 
 func (m *MockAlertingRuleInterface) SetAlertingRules(rules map[string]*osmv1.AlertingRule) {
 	m.AlertingRules = rules
-}
-
-// List mocks the List method
-func (m *MockAlertingRuleInterface) List(ctx context.Context) ([]osmv1.AlertingRule, error) {
-	if m.ListFunc != nil {
-		return m.ListFunc(ctx)
-	}
-
-	var rules []osmv1.AlertingRule
-	if m.AlertingRules != nil {
-		for _, rule := range m.AlertingRules {
-			if rule.Namespace == k8s.ClusterMonitoringNamespace {
-				rules = append(rules, *rule)
-			}
-		}
-	}
-	return rules, nil
 }
 
 // Get mocks the Get method
@@ -464,11 +446,11 @@ func (m *MockRelabeledRulesInterface) Get(ctx context.Context, id string) (monit
 	return monitoringv1.Rule{}, false
 }
 
-func (m *MockRelabeledRulesInterface) Config() []*relabel.Config {
+func (m *MockRelabeledRulesInterface) Snapshot(ctx context.Context) ([]monitoringv1.Rule, []*relabel.Config, error) {
 	if m.ConfigFunc != nil {
-		return m.ConfigFunc()
+		return m.List(ctx), m.ConfigFunc(), nil
 	}
-	return []*relabel.Config{}
+	return m.List(ctx), nil, nil
 }
 
 // MockNamespaceInterface is a mock implementation of k8s.NamespaceInterface
