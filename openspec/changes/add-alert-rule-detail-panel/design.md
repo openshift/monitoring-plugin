@@ -67,9 +67,10 @@ Use `getAlertRuleDetailsSearch(location.search, rule)` from `utils/urls.ts` for 
 ```text
 pages/rule-details/
 ├── RuleDetailsPanel.tsx
-├── details-tab/RuleDetailsTab.tsx
-├── active-alerts-tab/RuleActiveAlertsTab.tsx
-└── yaml-tab/RuleYamlTab.tsx
+└── components/
+    ├── RuleDetailsTab.tsx
+    ├── RuleActiveAlertsTab.tsx
+    └── RuleYamlTab.tsx
 ```
 
 - PR 1 adds the panel shell, `RuleDetailsTab`, and renders the tab directly (no `Tabs` yet).
@@ -129,7 +130,7 @@ No existing higher-level alert-rule details component exists: the legacy full-pa
 ### Active alerts tab (PR 2)
 
 - Generalize `pages/alert-details/timeline-tab/TimelineTab.tsx` to accept `{ query, ruleDuration, filterLabels? }` instead of an `Alert`; `AlertDetailsPanel` passes `alert.rule.query`, `alert.rule.duration`, `alert.labels`. The rule tab passes the rule's query/duration with no label filter.
-- Active alerts list: new compact table in `active-alerts-tab/` with the legacy rule-page columns — Description, Active since, State, Value — sorted by description.
+- Active alerts list: new compact table in `components/` with the legacy rule-page columns — Description, Active since, State, Value — sorted by description.
   - Each row links to `/monitoring/v2/alerts` with `alertRuleID` and `alertID` built from `computeAlertFingerprint(alert.labels)`, matching `getAlertDetailsSearch`.
   - Empty state when `rule.alerts` is empty.
   - Alternatives rejected: importing legacy `ActiveAlerts` (cross-feature import is forbidden and it is wired to legacy routes); moving v2 `AlertsTable` to `components/` and adding a `detailsPath` prop (larger refactor, and its 7 default columns do not fit a ~550 px drawer). This design reuses the established table layout rather than the component; noted as a deviation from the ticket's "reuse" wording.

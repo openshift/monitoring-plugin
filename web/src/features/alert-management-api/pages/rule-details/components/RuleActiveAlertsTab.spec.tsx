@@ -3,7 +3,7 @@ import { Rule } from '@openshift-console/dynamic-plugin-sdk';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
-import { RuleActiveAlertsTab } from '@/features/alert-management-api/pages/rule-details/active-alerts-tab/RuleActiveAlertsTab';
+import { RuleActiveAlertsTab } from '@/features/alert-management-api/pages/rule-details/components/RuleActiveAlertsTab';
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 

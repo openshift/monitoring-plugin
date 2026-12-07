@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { render, screen } from '@testing-library/react';
 
-import { RuleDetailsTab } from '@/features/alert-management-api/pages/rule-details/details-tab/RuleDetailsTab';
+import { RuleDetailsTab } from '@/features/alert-management-api/pages/rule-details/components/RuleDetailsTab';
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
 
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
