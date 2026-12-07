@@ -2,8 +2,8 @@ import { CodeBlock, CodeBlockCode, Content, Title } from '@patternfly/react-core
 import { t_global_spacer_lg, t_global_spacer_md } from '@patternfly/react-tokens';
 import { useTranslation } from 'react-i18next';
 
+import { toRuleYaml } from '@/features/alert-management-api/pages/rule-details/utils/rule-yaml';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
-import { toRuleYaml } from '@/features/alert-management-api/utils/rule-yaml';
 
 export function RuleYamlTab({ rule }: { rule: ManagedRule }) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);

@@ -1,7 +1,10 @@
 import { load } from 'js-yaml';
 
+import {
+  canRenderRuleYaml,
+  toRuleYaml,
+} from '@/features/alert-management-api/pages/rule-details/utils/rule-yaml';
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
-import { canRenderRuleYaml, toRuleYaml } from '@/features/alert-management-api/utils/rule-yaml';
 
 type YamlDocument = {
   apiVersion: string;
