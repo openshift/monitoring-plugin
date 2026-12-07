@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { Rule } from '@openshift-console/dynamic-plugin-sdk';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import { RuleActiveAlertsTab } from '@/features/alert-management-api/pages/rule-details/components/RuleActiveAlertsTab';
@@ -29,14 +29,20 @@ const alert = (
 });
 
 const zulu = alert('Zulu alert', { pod: 'zulu' }, 'firing', '2');
-const alpha = alert('Alpha alert', { pod: 'alpha' }, 'pending', '1');
+const alpha = alert('Alpha alert', { pod: 'alpha', resource: 'node-alpha' }, 'pending', '1');
 
 const rule = makeManagedRule({
   id: 'rid_1',
+  name: 'Example',
   query: 'up == 0',
   duration: 600,
   alerts: [zulu, alpha],
 });
+
+const activeAlertDetailsLink = (href: string) => {
+  const url = new URL(href, 'http://localhost');
+  return { path: url.pathname, params: url.searchParams };
+};
 
 beforeEach(() => {
   graph.mockReset();
@@ -56,23 +62,80 @@ it('passes the rule expression and duration to the timeline', () => {
   );
 });
 
-it('lists active alerts sorted by description with links to their details', () => {
+it('lists alerts sorted by description with every alert collapsed', () => {
   render(
     <MemoryRouter>
       <RuleActiveAlertsTab rule={rule} />
     </MemoryRouter>,
   );
 
-  const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-  expect(rows[0]!.textContent).toContain('Alpha alert');
-  expect(rows[1]!.textContent).toContain('Zulu alert');
+  const items = within(screen.getByRole('list')).getAllByRole('listitem');
+  expect(items).toHaveLength(2);
+  expect(items[0]!.textContent).toContain('Alpha alert');
+  expect(items[1]!.textContent).toContain('Zulu alert');
+  expect(items[0]!.querySelector('button')!.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('link', { name: 'View alert details' })).toBeNull();
+});
 
-  const params = new URL(rows[0]!.querySelector('a')!.href, 'http://localhost').searchParams;
+it('expands an alert with its details and a link to the alerts page', () => {
+  render(
+    <MemoryRouter>
+      <RuleActiveAlertsTab rule={rule} />
+    </MemoryRouter>,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Alpha alert' }));
+
+  const item = within(screen.getByRole('list')).getAllByRole('listitem')[0]!;
+  expect(item.querySelector('button')!.getAttribute('aria-expanded')).toBe('true');
+  expect(within(item).getByText('Name')).toBeDefined();
+  expect(within(item).getByText('Example')).toBeDefined();
+  expect(within(item).getByText('Pending')).toBeDefined();
+  expect(within(item).getByText('1')).toBeDefined();
+  expect(within(item).getByText('Resource')).toBeDefined();
+  expect(within(item).getByText('node-alpha')).toBeDefined();
+
+  const link = within(item).getByRole('link', { name: 'View alert details' });
+  const { path, params } = activeAlertDetailsLink(link.getAttribute('href')!);
+  expect(path).toBe('/monitoring/v2/alerts');
   expect(params.get('alertRuleID')).toBe('rid_1');
   expect(params.get('alertID')).toBe(computeAlertFingerprint(alpha.labels));
 });
 
-it('shows an empty state instead of the table when the rule has no active alerts', () => {
+it('keeps expanded alerts independent and collapses them again', () => {
+  render(
+    <MemoryRouter>
+      <RuleActiveAlertsTab rule={rule} />
+    </MemoryRouter>,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Alpha alert' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Zulu alert' }));
+  expect(screen.getAllByRole('link', { name: 'View alert details' })).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Alpha alert' }));
+  const items = within(screen.getByRole('list')).getAllByRole('listitem');
+  expect(items[0]!.querySelector('button')!.getAttribute('aria-expanded')).toBe('false');
+  expect(items[1]!.querySelector('button')!.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getAllByRole('link', { name: 'View alert details' })).toHaveLength(1);
+});
+
+it('hides the Resource field when the alert does not report one', () => {
+  render(
+    <MemoryRouter>
+      <RuleActiveAlertsTab rule={rule} />
+    </MemoryRouter>,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Zulu alert' }));
+
+  const item = within(screen.getByRole('list')).getAllByRole('listitem')[1]!;
+  expect(within(item).queryByText('Resource')).toBeNull();
+  expect(within(item).getByText('Firing')).toBeDefined();
+  expect(within(item).getByText('2')).toBeDefined();
+});
+
+it('shows an empty state instead of the list when the rule has no active alerts', () => {
   render(
     <MemoryRouter>
       <RuleActiveAlertsTab rule={makeManagedRule({ alerts: [] })} />
@@ -80,5 +143,5 @@ it('shows an empty state instead of the table when the rule has no active alerts
   );
 
   expect(screen.getByText('No active alerts')).toBeDefined();
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('list')).toBeNull();
 });

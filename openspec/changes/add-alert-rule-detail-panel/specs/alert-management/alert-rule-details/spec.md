@@ -48,11 +48,15 @@ The Details tab SHALL present name, description, source, alert scope, component,
 
 ### Requirement: Active alerts tab
 
-The details panel SHALL provide an Active alerts tab, with the Details tab selected by default. The Active alerts tab SHALL show the rule's active alerts as a list where each alert opens that alert's details in the alerts page.
+The details panel SHALL provide an Active alerts tab, with the Details tab selected by default. The Active alerts tab SHALL show the rule's active alerts as an expandable list of alert rows, all collapsed on first render. Expanding a row SHALL reveal the alert's name, active since, state, value, resource when reported, and a link to that alert's details in the alerts page.
 
 #### Scenario: Rule has active alerts
 - **WHEN** the selected rule has active alerts
-- **THEN** the Active alerts tab lists them with description, active since, state, and value, and selecting one navigates to its alert details
+- **THEN** the Active alerts tab lists them by description, each collapsed, and expanding one shows its name, active since, state, value, and resource, plus a "View alert details" link to that alert
+
+#### Scenario: Multiple expanded alerts
+- **WHEN** the user expands more than one alert
+- **THEN** each expanded alert keeps its own content visible independently
 
 #### Scenario: Rule has no active alerts
 - **WHEN** the selected rule has no active alerts

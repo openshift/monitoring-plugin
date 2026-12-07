@@ -120,7 +120,6 @@ No existing higher-level alert-rule details component exists: the legacy full-pa
 | `StateTimestamp` | "Active since" cell (subtle label + `Timestamp`) | Reuse as-is |
 | `alertDescription` (shared utils) | Active alert description and sort key | Reuse as-is |
 | `EmptyBox` | Empty active alerts state | Reuse as-is |
-| `InnerScrollContainer` | Drawer table overflow | Reuse as-is |
 | `computeAlertFingerprint`, `getAlertDetailsSearch` | Active alert detail links | Reuse as-is |
 | `ResourceLink` (SDK) | Namespace / PrometheusRule links | Optional; keep PrometheusRule as plain text per Figma |
 | `AlertRuleState` | Rule enablement/state badge | Not required by the spec; do not add |
@@ -132,10 +131,11 @@ No existing higher-level alert-rule details component exists: the legacy full-pa
 ### Active alerts tab (PR 2)
 
 - Generalize `pages/alert-details/timeline-tab/TimelineTab.tsx` to accept `{ query, ruleDuration, filterLabels? }` instead of an `Alert`; `AlertDetailsPanel` passes `alert.rule.query`, `alert.rule.duration`, `alert.labels`. The rule tab passes the rule's query/duration with no label filter.
-- Active alerts list: new compact table in `components/` with the legacy rule-page columns — Description, Active since, State, Value — sorted by description.
-  - Each row links to `/monitoring/v2/alerts` with `alertRuleID` and `alertID` built from `computeAlertFingerprint(alert.labels)`, matching `getAlertDetailsSearch`.
+- Active alerts list: expandable PatternFly `DataList` in `components/` — the alert description is the row content, all rows start collapsed, and expanding a row reveals a definition list with Name, Active since, State, Value, and Resource when the alert reports it, followed by a "View alert details" link.
+  - Multiple rows can be expanded independently; expansion state is local to the tab.
+  - The "View alert details" link goes to `/monitoring/v2/alerts` with `alertRuleID` and `alertID` built from `computeAlertFingerprint(alert.labels)`, matching `getAlertDetailsSearch`.
   - Empty state when `rule.alerts` is empty.
-  - Alternatives rejected: importing legacy `ActiveAlerts` (cross-feature import is forbidden and it is wired to legacy routes); moving v2 `AlertsTable` to `components/` and adding a `detailsPath` prop (larger refactor, and its 7 default columns do not fit a ~550 px drawer). This design reuses the established table layout rather than the component; noted as a deviation from the ticket's "reuse" wording.
+  - Alternatives rejected: importing legacy `ActiveAlerts` (cross-feature import is forbidden and it is wired to legacy routes); moving v2 `AlertsTable` to `components/` and adding a `detailsPath` prop (larger refactor, and its 7 default columns do not fit a ~550 px drawer). The accordion matches the Figma drawer, which the legacy table layout did not.
 - `rule.alerts` are already merged/deduplicated by `combineAlertsAndRules` and emptied for disabled rules.
 
 ### YAML tab (PR 3)
