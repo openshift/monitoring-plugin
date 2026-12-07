@@ -74,21 +74,29 @@ The Active alerts tab SHALL render a metric timeline for the rule expression usi
 - **WHEN** the Active alerts tab is shown for a rule with an expression and duration
 - **THEN** the timeline queries that expression and spans at least the rule's configured duration
 
+### Requirement: YAML tab availability
+
+The details panel SHALL always provide a read-only YAML tab. When the rule's owning resource cannot be determined, the tab MUST show an explicit warning alongside the YAML.
+
+#### Scenario: Unknown owning resource
+- **WHEN** a non-platform rule reports no owning PrometheusRule name
+- **THEN** the YAML tab shows a warning that the owning PrometheusRule could not be determined, and the document omits `metadata.name`
+
+#### Scenario: Known owning resource
+- **WHEN** the rule's owning resource is known (always true for platform rules)
+- **THEN** the YAML tab shows no warning
+
 ### Requirement: YAML tab resource identity
 
-The details panel SHALL provide a read-only YAML tab when the rule's owning resource is known. Platform rules MUST render as a `monitoring.openshift.io/v1` AlertingRule owned by the rule's owning AlertingRule resource (default `platform-alert-rules` in `openshift-monitoring`). User rules MUST render as a `monitoring.coreos.com/v1` PrometheusRule using the rule's PrometheusRule name and namespace. When a non-platform rule reports no owning PrometheusRule name, the panel MUST NOT offer the YAML tab.
+Platform rules MUST render as a `monitoring.openshift.io/v1` AlertingRule in `openshift-monitoring`, named after the owning AlertingRule or `platform-alert-rules` when none is reported. User rules MUST render as a `monitoring.coreos.com/v1` PrometheusRule using the rule's reported PrometheusRule name and namespace; when it is not reported the document omits `metadata.name` and carries a warning.
 
 #### Scenario: Platform rule YAML
 - **WHEN** the YAML tab is shown for a platform rule
-- **THEN** the document is an AlertingRule in `openshift-monitoring` and metadata uses the owning AlertingRule name, or `platform-alert-rules` when no owner is reported
+- **THEN** the document is an AlertingRule whose metadata uses the owning AlertingRule name
 
 #### Scenario: User rule YAML
 - **WHEN** the YAML tab is shown for a user rule
 - **THEN** the document is a PrometheusRule whose metadata name and namespace come from the rule's PrometheusRule metadata
-
-#### Scenario: Unknown owning resource
-- **WHEN** a non-platform rule reports no owning PrometheusRule name
-- **THEN** the panel offers only the Details and Active alerts tabs and a `tab=2` URL falls back to the Details tab
 
 ### Requirement: YAML rule content
 
@@ -97,6 +105,14 @@ The YAML document MUST contain the rule in a group whose name is the group repor
 #### Scenario: Rule fields in YAML
 - **WHEN** the YAML tab is shown for a rule with labels and annotations
 - **THEN** the rule entry contains `alert`, `expr`, `for`, the non-metadata labels, and the annotations
+
+#### Scenario: Keep firing duration
+- **WHEN** the YAML tab is shown for a non-platform rule that reports a keep-firing duration
+- **THEN** the rule entry contains `keep_firing_for`, and platform rules never include it
+
+#### Scenario: Sub-second duration
+- **WHEN** the rule's `for` or keep-firing duration is below one second
+- **THEN** the rule entry renders it in milliseconds (for example `500ms`)
 
 #### Scenario: Group fallback
 - **WHEN** the rule source does not report a group name

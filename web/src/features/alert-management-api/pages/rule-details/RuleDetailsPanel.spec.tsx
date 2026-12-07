@@ -106,18 +106,22 @@ it('shows the generated YAML and restores the YAML tab from the URL', () => {
   ).toBe(true);
 });
 
-it('hides the YAML tab when a user rule has no owning PrometheusRule name', () => {
+it('shows the YAML tab with an explicit warning when the owning PrometheusRule is unknown', () => {
   renderPanel(
     '?alertRuleID=rid_1&tab=2',
     makeManagedRule({ source: 'user', labels: { severity: 'critical' } }),
   );
 
-  expect(screen.queryByRole('tab', { name: 'YAML' })).toBeNull();
-  expect(screen.getByRole('tab', { name: 'Details' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('tab', { name: 'YAML' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByText('Owning PrometheusRule unknown')).toBeDefined();
 });
 
-it('keeps the YAML tab for platform rules without an owning AlertingRule name', () => {
-  renderPanel('', makeManagedRule({ source: 'platform', labels: { severity: 'critical' } }));
+it('shows no warning for platform rules without an owning AlertingRule name', () => {
+  renderPanel(
+    '?alertRuleID=rid_1&tab=2',
+    makeManagedRule({ source: 'platform', labels: { severity: 'critical' } }),
+  );
 
-  expect(screen.getByRole('tab', { name: 'YAML' })).toBeDefined();
+  expect(screen.getByRole('tab', { name: 'YAML' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.queryByText('Owning PrometheusRule unknown')).toBeNull();
 });

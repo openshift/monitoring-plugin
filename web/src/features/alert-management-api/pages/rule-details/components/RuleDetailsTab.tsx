@@ -4,11 +4,11 @@ import { t_global_spacer_lg } from '@patternfly/react-tokens';
 import { useTranslation } from 'react-i18next';
 
 import { DetailsField } from '@/features/alert-management-api/components/details/DetailsField';
+import { formatRuleDuration } from '@/features/alert-management-api/pages/rule-details/utils/rule-duration';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
 import { getRuleDisplayLabels } from '@/features/alert-management-api/utils/rule-labels';
 import { Labels } from '@/shared/components/Labels';
 import { SeverityBadge } from '@/shared/components/SeverityBadge';
-import { formatPrometheusDuration } from '@/shared/console/console-shared/src/datetime/prometheus';
 import { ExternalLink, LinkifyExternal } from '@/shared/console/utils/Link';
 import { getSourceKey } from '@/shared/utils/alerts/alert-source';
 import { startCase } from '@/shared/utils/strings';
@@ -69,9 +69,7 @@ export function RuleDetailsTab({ rule }: { rule: ManagedRule }) {
       <DetailsField
         name={t('For')}
         helpText={t('Duration the alert must be firing before it is considered active')}
-        description={
-          <>{rule.duration === 0 ? '-' : formatPrometheusDuration(rule.duration * 1000)}</>
-        }
+        description={<>{rule.duration === 0 ? '-' : formatRuleDuration(rule.duration)}</>}
       />
       {rule.prometheusRuleName && (
         <DetailsField

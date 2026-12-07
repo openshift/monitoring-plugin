@@ -90,3 +90,10 @@ it('hides absent annotations and PrometheusRule while rendering the remaining fi
   expect(screen.getByText('team')).toBeDefined();
   expect(screen.getByText('-')).toBeDefined();
 });
+
+it('renders sub-second durations in milliseconds', () => {
+  render(<RuleDetailsTab rule={makeManagedRule({ duration: 0.5, labels: {}, annotations: {} })} />);
+
+  expect(screen.getByText('500ms')).toBeDefined();
+  expect(screen.queryByText('-')).toBeNull();
+});

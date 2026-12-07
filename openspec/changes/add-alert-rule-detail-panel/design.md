@@ -20,7 +20,6 @@ Constraints that shape the design:
 - Active alerts tab with the rule timeline and the rule's current alerts.
 - Read-only YAML tab for platform and user rules.
 - URL state that survives reload and preserves list state.
-- Three reviewable PRs: shell + wiring + Details, Active alerts, YAML.
 
 **Non-Goals:**
 
@@ -75,11 +74,9 @@ pages/rule-details/
     └── rule-yaml.ts
 ```
 
-- PR 1 adds the panel shell, `RuleDetailsTab`, and renders the tab directly (no `Tabs` yet).
-- PR 2 introduces `Tabs` with `useDetailsTabState(2)`: Details (default), Active alerts.
-- PR 3 adds the YAML tab and switches to `useDetailsTabState(3)`. Tab order: Details, Active alerts, YAML.
+- The panel renders `Tabs` with `useDetailsTabState(3)`. Tab order: Details (default), Active alerts, YAML; the selected tab is persisted in the URL.
 - Panel title: "Alert rule details".
-- `DetailsField` is shared with the alert panel and moves to `components/details/DetailsField.tsx` in PR 1.
+- `DetailsField` is shared with the alert panel and lives in `components/details/DetailsField.tsx`.
 - Field order (Figma, with ticket fields slotted next to related content):
 
 | Field | Source | Notes |
@@ -110,14 +107,14 @@ No existing higher-level alert-rule details component exists: the legacy full-pa
 | `DetailsField` (currently under `pages/alert-details/details-tab/`) | Label/value rows | Move to `components/details/DetailsField.tsx`; update the alert panel import |
 | `AlertDetailsPanel` | Tabbed panel structure | Mirror its structure; do not generalize (different content and tab counts) |
 | `AlertGraph` (wraps `QueryBrowser`) | Rule timeline | Reuse as-is; it already owns timespan/poll controls, so do not add `TimeRangeSelect` or `DropdownPollInterval` |
-| `TimelineTab` (currently under `pages/alert-details/timeline-tab/`) | Timeline layout shared by both panels | Generalize and move to `components/timeline/TimelineTab.tsx` in PR 2 |
+| `TimelineTab` (currently under `pages/alert-details/timeline-tab/`) | Timeline layout shared by both panels | Generalize and move to `components/timeline/TimelineTab.tsx` |
 | `Labels` | Labels field | Reuse as-is |
 | `SeverityBadge` | Severity field | Reuse as-is |
 | `ExternalLink` / `LinkifyExternal` | Runbook link and linkified description/summary | Reuse; do not use legacy `PrometheusTemplate` (cross-feature import and legacy template semantics) |
 | `ResourceIcon` | Rule kind badge next to the name | Reuse as-is |
 | `CodeBlock` / `CodeBlockCode` | Expression and YAML | Reuse as-is |
-| `AlertState` | State column in the active alerts table | Reuse as-is |
-| `StateTimestamp` | "Active since" cell (subtle label + `Timestamp`) | Reuse as-is |
+| `AlertState` | State field in the expanded alert row | Reuse as-is |
+| `StateTimestamp` | "Active since" field (subtle label + `Timestamp`) | Reuse as-is |
 | `alertDescription` (shared utils) | Active alert description and sort key | Reuse as-is |
 | `EmptyBox` | Empty active alerts state | Reuse as-is |
 | `computeAlertFingerprint`, `getAlertDetailsSearch` | Active alert detail links | Reuse as-is |
@@ -125,10 +122,10 @@ No existing higher-level alert-rule details component exists: the legacy full-pa
 | `AlertRuleState` | Rule enablement/state badge | Not required by the spec; do not add |
 | Legacy `ActiveAlerts`, `PrometheusTemplate` | — | Not reusable: cross-feature import boundary and legacy route/template coupling |
 
-- Shared presentational pieces move out of the alert page when they gain a second consumer: `DetailsField` in PR 1, generalized `TimelineTab` in PR 2. Importing across pages is technically allowed today (neither directory is a `*-page` zone), but coupling two page directories is avoidable.
+- Shared presentational pieces move out of the alert page when they gain a second consumer: `DetailsField` and the generalized `TimelineTab`. Importing across pages is technically allowed today (neither directory is a `*-page` zone), but coupling two page directories is avoidable.
 - The alert `DetailsTab` is not a field-set template for rules: alert values come from instance labels, rule values from rule metadata. Reuse its primitives, not its composition.
 
-### Active alerts tab (PR 2)
+### Active alerts tab
 
 - Generalize `pages/alert-details/timeline-tab/TimelineTab.tsx` to accept `{ query, ruleDuration, filterLabels? }` instead of an `Alert`; `AlertDetailsPanel` passes `alert.rule.query`, `alert.rule.duration`, `alert.labels`. The rule tab passes the rule's query/duration with no label filter.
 - Active alerts list: expandable PatternFly `DataList` in `components/` — the alert description is the row content, all rows start collapsed, and expanding a row reveals a definition list with Name, Active since, State, Value, and Resource when the alert reports it, followed by a "View alert details" link.
@@ -138,7 +135,7 @@ No existing higher-level alert-rule details component exists: the legacy full-pa
   - Alternatives rejected: importing legacy `ActiveAlerts` (cross-feature import is forbidden and it is wired to legacy routes); moving v2 `AlertsTable` to `components/` and adding a `detailsPath` prop (larger refactor, and its 7 default columns do not fit a ~550 px drawer). The accordion matches the Figma drawer, which the legacy table layout did not.
 - `rule.alerts` are already merged/deduplicated by `combineAlertsAndRules` and emptied for disabled rules.
 
-### YAML tab (PR 3)
+### YAML tab
 
 Data to preserve:
 
@@ -152,7 +149,7 @@ Generation:
 
 - New `pages/rule-details/utils/rule-yaml.ts` exporting `toRuleYaml(rule: ManagedRule)` returning `{ apiVersion, kind, ... }` serialized with `js-yaml` `dump({ noRefs: true, lineWidth: -1, sortKeys: false })`.
 - Resource per source: platform → `monitoring.openshift.io/v1` `AlertingRule`; user → `monitoring.coreos.com/v1` `PrometheusRule`.
-- Rule entry: `alert: rule.name`, `expr: rule.query`, `for` formatted from `duration` when > 0 (omitted at 0), `keep_firing_for` when the API reports a non-zero value, `labels` from `getRuleDisplayLabels`, `annotations` as returned. The SDK `Rule` type omits `keepFiringFor`, so `RuleWithEnablement` declares `keepFiringFor?: number`; the API response already carries it and `getAlertsAndRules` spreads it through.
+- Rule entry: `alert: rule.name`, `expr: rule.query`, `for` formatted from `duration` when > 0 (omitted at 0), `keep_firing_for` for non-platform rules when the API reports a non-zero value (the AlertingRule rule type has no such field), `labels` from `getRuleDisplayLabels`, `annotations` as returned. Durations below one second are rendered in milliseconds. The SDK `Rule` type omits `keepFiringFor`, so `RuleWithEnablement` declares `keepFiringFor?: number`; the API response already carries it and `getAlertsAndRules` spreads it through.
 - Any source other than `platform` uses the PrometheusRule shape and the `user-defined-rules` group fallback; there is no third resource shape for extension sources.
 - Render read-only in `CodeBlock` (`CodeBlockCode`), consistent with the drawer prototype. No `CodeEditor` (Monaco) inside the drawer.
 - Alternatives considered:
@@ -160,18 +157,14 @@ Generation:
   - Import `toAlertRuleYaml` from the unmerged create wizard. Rejected: it takes a draft and assumes a fixed platform resource; the read path needs the source-reported group and owning resource. Its serialization shape is the reference.
 - The generated YAML is a reconstruction of the rule resource, not the literal CR text: normalized labels/annotations and formatting may differ from the source file. Acceptable for a read-only preview; stated in the tab only if the team wants a disclaimer (no spec requirement).
 
-### PR split
+### Delivery
 
-1. **PR 1 — shell, wiring, and Details tab**: selection hook, `PageWithSidepanel` in `RulesPage`, Name link, `prometheusRuleName`, display-label helper, `RuleDetailsPanel`/`RuleDetailsTab` and fields.
-2. **PR 2 — Active alerts tab**: `Tabs` (Details/Active alerts), generalized timeline, alerts table and links.
-3. **PR 3 — YAML tab**: group preservation, `rule-yaml` generator, YAML tab and third tab.
-
-The shell is bundled with Details so every PR lands user-visible behavior and no empty-drawer UI is merged.
+Delivered as a single PR: the panel ships with all three tabs and the shared helpers already extracted, so no empty-drawer state is merged.
 
 ## Risks / Trade-offs
 
 - [Alert link may not resolve on the alerts page] → Reuse the same `combineAlertsAndRules` identity and `computeAlertFingerprint`; the alerts page already handles unmatched IDs by warning and clearing selection.
-- [`openshift_io_prometheus_rule_name` / `openshift_io_alerting_rule_name` absent] → Platform rules fall back to the default AlertingRule name; a non-platform rule without an owning PrometheusRule name hides the PrometheusRule field and the YAML tab.
+- [`openshift_io_prometheus_rule_name` / `openshift_io_alerting_rule_name` absent] → Platform rules fall back to the default AlertingRule name; a non-platform rule without an owning PrometheusRule name hides the PrometheusRule field and shows a warning above YAML that omits `metadata.name`.
 - [YAML diverges from the actual CR] → Document that it is a reconstruction; cover platform and user shapes plus labels/annotations in unit tests.
 - [Import boundary violations] → Keep the panel under `pages/rule-details/` and import helpers from feature `utils/`, own panel files, `shared/`, and `alert-details` (not a zone target).
 - [Tab parameter collision with the alerts page] → Both panels use the numeric `tab` parameter but live on different routes; each validates its own tab count.
@@ -179,7 +172,7 @@ The shell is bundled with Details so every PR lands user-visible behavior and no
 
 ## Migration Plan
 
-Additive UI change behind the existing v2 rules route; no backend, schema, or data migration. Rollback is reverting PR 3, then 2, then 1; each earlier state leaves the page functional.
+Additive UI change behind the existing v2 rules route; no backend, schema, or data migration. Rollback is reverting the change; the rules page remains functional.
 
 ## Open Questions
 
