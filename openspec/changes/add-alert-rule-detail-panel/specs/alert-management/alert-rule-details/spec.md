@@ -72,7 +72,7 @@ The Active alerts tab SHALL render a metric timeline for the rule expression usi
 
 ### Requirement: YAML tab resource identity
 
-The details panel SHALL provide a read-only YAML tab. Platform rules MUST render as a `monitoring.openshift.io/v1` AlertingRule owned by the rule's owning AlertingRule resource (default `platform-alert-rules` in `openshift-monitoring`). User rules MUST render as a `monitoring.coreos.com/v1` PrometheusRule using the rule's PrometheusRule name and namespace.
+The details panel SHALL provide a read-only YAML tab when the rule's owning resource is known. Platform rules MUST render as a `monitoring.openshift.io/v1` AlertingRule owned by the rule's owning AlertingRule resource (default `platform-alert-rules` in `openshift-monitoring`). User rules MUST render as a `monitoring.coreos.com/v1` PrometheusRule using the rule's PrometheusRule name and namespace. When a non-platform rule reports no owning PrometheusRule name, the panel MUST NOT offer the YAML tab.
 
 #### Scenario: Platform rule YAML
 - **WHEN** the YAML tab is shown for a platform rule
@@ -81,6 +81,10 @@ The details panel SHALL provide a read-only YAML tab. Platform rules MUST render
 #### Scenario: User rule YAML
 - **WHEN** the YAML tab is shown for a user rule
 - **THEN** the document is a PrometheusRule whose metadata name and namespace come from the rule's PrometheusRule metadata
+
+#### Scenario: Unknown owning resource
+- **WHEN** a non-platform rule reports no owning PrometheusRule name
+- **THEN** the panel offers only the Details and Active alerts tabs and a `tab=2` URL falls back to the Details tab
 
 ### Requirement: YAML rule content
 

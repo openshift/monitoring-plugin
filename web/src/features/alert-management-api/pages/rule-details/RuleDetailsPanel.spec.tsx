@@ -6,6 +6,7 @@ import { QueryParamProvider } from 'use-query-params';
 
 import { RuleDetailsPanel } from '@/features/alert-management-api/pages/rule-details/RuleDetailsPanel';
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import type { ManagedRule } from '@/features/alert-management-api/types/types';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
 vi.mock('@/shared/components/AlertGraph', () => ({
@@ -48,11 +49,11 @@ function Location() {
   return <output data-testid="query">{useLocation().search}</output>;
 }
 
-function renderPanel(search = '') {
+function renderPanel(search = '', panelRule: ManagedRule = rule) {
   return render(
     <MemoryRouter initialEntries={[`/monitoring/v2/management/alertrules${search}`]}>
       <QueryParamProvider adapter={ReactRouter7Adapter}>
-        <RuleDetailsPanel rule={rule} />
+        <RuleDetailsPanel rule={panelRule} />
         <Location />
       </QueryParamProvider>
     </MemoryRouter>,
@@ -103,4 +104,20 @@ it('shows the generated YAML and restores the YAML tab from the URL', () => {
       code.textContent?.includes('alert: HighCPU'),
     ),
   ).toBe(true);
+});
+
+it('hides the YAML tab when a user rule has no owning PrometheusRule name', () => {
+  renderPanel(
+    '?alertRuleID=rid_1&tab=2',
+    makeManagedRule({ source: 'user', labels: { severity: 'critical' } }),
+  );
+
+  expect(screen.queryByRole('tab', { name: 'YAML' })).toBeNull();
+  expect(screen.getByRole('tab', { name: 'Details' }).getAttribute('aria-selected')).toBe('true');
+});
+
+it('keeps the YAML tab for platform rules without an owning AlertingRule name', () => {
+  renderPanel('', makeManagedRule({ source: 'platform', labels: { severity: 'critical' } }));
+
+  expect(screen.getByRole('tab', { name: 'YAML' })).toBeDefined();
 });

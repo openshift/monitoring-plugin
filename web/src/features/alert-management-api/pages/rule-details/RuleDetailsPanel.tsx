@@ -7,10 +7,12 @@ import { RuleActiveAlertsTab } from '@/features/alert-management-api/pages/rule-
 import { RuleDetailsTab } from '@/features/alert-management-api/pages/rule-details/details-tab/RuleDetailsTab';
 import { RuleYamlTab } from '@/features/alert-management-api/pages/rule-details/yaml-tab/RuleYamlTab';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
+import { canRenderRuleYaml } from '@/features/alert-management-api/utils/rule-yaml';
 
 export function RuleDetailsPanel({ rule }: { rule: ManagedRule }) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
-  const { activeTab, setActiveTab } = useDetailsTabState(3);
+  const showYamlTab = canRenderRuleYaml(rule);
+  const { activeTab, setActiveTab } = useDetailsTabState(showYamlTab ? 3 : 2);
 
   return (
     <Stack hasGutter style={{ paddingBottom: t_global_spacer_lg.var }}>
@@ -26,9 +28,11 @@ export function RuleDetailsPanel({ rule }: { rule: ManagedRule }) {
           <Tab eventKey={1} title={<TabTitleText>{t('Active alerts')}</TabTitleText>}>
             {activeTab === 1 && <RuleActiveAlertsTab rule={rule} />}
           </Tab>
-          <Tab eventKey={2} title={<TabTitleText>{t('YAML')}</TabTitleText>}>
-            {activeTab === 2 && <RuleYamlTab rule={rule} />}
-          </Tab>
+          {showYamlTab && (
+            <Tab eventKey={2} title={<TabTitleText>{t('YAML')}</TabTitleText>}>
+              {activeTab === 2 && <RuleYamlTab rule={rule} />}
+            </Tab>
+          )}
         </Tabs>
       </StackItem>
     </Stack>

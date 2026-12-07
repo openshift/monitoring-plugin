@@ -168,7 +168,7 @@ The shell is bundled with Details so every PR lands user-visible behavior and no
 ## Risks / Trade-offs
 
 - [Alert link may not resolve on the alerts page] → Reuse the same `combineAlertsAndRules` identity and `computeAlertFingerprint`; the alerts page already handles unmatched IDs by warning and clearing selection.
-- [`openshift_io_prometheus_rule_name` / `openshift_io_alerting_rule_name` absent] → Fall back to the default resource names for the source; PrometheusRule field remains hidden when empty.
+- [`openshift_io_prometheus_rule_name` / `openshift_io_alerting_rule_name` absent] → Platform rules fall back to the default AlertingRule name; a non-platform rule without an owning PrometheusRule name hides the PrometheusRule field and the YAML tab.
 - [YAML diverges from the actual CR] → Document that it is a reconstruction; cover platform and user shapes plus labels/annotations in unit tests.
 - [Import boundary violations] → Keep the panel under `pages/rule-details/` and import helpers from feature `utils/`, own panel files, `shared/`, and `alert-details` (not a zone target).
 - [Tab parameter collision with the alerts page] → Both panels use the numeric `tab` parameter but live on different routes; each validates its own tab count.
