@@ -3,9 +3,9 @@ import { t_global_spacer_lg } from '@patternfly/react-tokens';
 import { useTranslation } from 'react-i18next';
 
 import { useDetailsTabState } from '@/features/alert-management-api/hooks/useDetailsTabState';
-import { RuleActiveAlertsTab } from '@/features/alert-management-api/pages/rule-details/active-alerts-tab/RuleActiveAlertsTab';
-import { RuleDetailsTab } from '@/features/alert-management-api/pages/rule-details/details-tab/RuleDetailsTab';
-import { RuleYamlTab } from '@/features/alert-management-api/pages/rule-details/yaml-tab/RuleYamlTab';
+import { RuleActiveAlertsTab } from '@/features/alert-management-api/pages/rule-details/components/RuleActiveAlertsTab';
+import { RuleDetailsTab } from '@/features/alert-management-api/pages/rule-details/components/RuleDetailsTab';
+import { RuleYamlTab } from '@/features/alert-management-api/pages/rule-details/components/RuleYamlTab';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
 import { canRenderRuleYaml } from '@/features/alert-management-api/utils/rule-yaml';
 
