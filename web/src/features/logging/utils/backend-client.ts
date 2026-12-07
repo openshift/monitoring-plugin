@@ -1,5 +1,6 @@
 import { cancellableFetch } from '@/features/logging/utils/cancellable-fetch';
 import { Config, SchemaConfig } from '@/features/logging/utils/logs-types';
+import { DEFAULT_TIME_RANGE_DURATION } from '@/features/logging/utils/time-range';
 
 const BACKEND_ENDPOINT = '/api/plugins/monitoring-console-plugin';
 
@@ -9,6 +10,7 @@ let throttleTimeout: NodeJS.Timeout | null = null;
 export const defaultConfig: Config = {
   isStreamingEnabledInDefaultPage: false,
   logsLimit: 100,
+  defaultTimeRange: DEFAULT_TIME_RANGE_DURATION,
   schema: SchemaConfig.viaq,
 };
 

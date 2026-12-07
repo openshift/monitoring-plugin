@@ -9,6 +9,7 @@ import {
   ResourceToStreamLabels,
 } from '@/features/logging/components/ParseResources';
 import { useLogsConfig } from '@/features/logging/hooks/LogsConfigProvider';
+import { useLocalStorage } from '@/features/logging/hooks/useLocalStorage';
 import { getBrowserTimezone } from '@/features/logging/utils/date-utils';
 import {
   Config,
@@ -17,7 +18,11 @@ import {
   SchemaConfig,
   TimeRange,
 } from '@/features/logging/utils/logs-types';
-import { intervalFromTimeRange } from '@/features/logging/utils/time-range';
+import {
+  getEffectiveTimeRange,
+  intervalFromTimeRange,
+  STORED_TIME_RANGE_KEY,
+} from '@/features/logging/utils/time-range';
 import { getSchema } from '@/features/logging/utils/value-utils';
 
 interface UseURLStateHook {
@@ -77,6 +82,7 @@ export const useURLState = ({
   const navigate = useNavigate();
   const location = useLocation();
   const { config, configLoaded } = useLogsConfig();
+  const [storedTimeRange] = useLocalStorage<TimeRange>(STORED_TIME_RANGE_KEY);
 
   const initialTenant = queryParams.get(TENANT_PARAM_KEY) ?? defaultTenant;
   const initialSchema: Schema = getSchema(queryParams.get(SCHEMA_PARAM_KEY) ?? config?.schema);
@@ -122,13 +128,18 @@ export const useURLState = ({
   const [areStatsShown, setAreStatsShown] = useState<boolean>(intitalStatsShown);
   const [direction, setDirection] = useState<Direction>(getDirectionValue(initialDirection));
   const [timezone, setTimezone] = useState<string>(initialTimezone);
-  const [timeRange, setTimeRange] = useState<TimeRange | undefined>(
+  const [urlTimeRange, setUrlTimeRange] = useState<TimeRange | undefined>(
     initialTimeRangeStart && initialTimeRangeEnd
       ? {
           start: initialTimeRangeStart,
           end: initialTimeRangeEnd,
         }
       : undefined,
+  );
+  // Explicit URL and saved user selections take precedence over the administrator default.
+  const timeRange = useMemo(
+    () => getEffectiveTimeRange(urlTimeRange, storedTimeRange, config.defaultTimeRange),
+    [urlTimeRange, storedTimeRange, config.defaultTimeRange],
   );
 
   const setQueryInURL = (newQuery: string, replace?: boolean) => {
@@ -261,7 +272,7 @@ export const useURLState = ({
     setFilters(
       filtersFromQuery({ query: queryValue, attributes: attributes, schema: schemaValue }),
     );
-    setTimeRange((prevTimeRange) => {
+    setUrlTimeRange((prevTimeRange) => {
       if (!timeRangeStartValue || !timeRangeEndValue) {
         return undefined;
       }
@@ -301,6 +312,6 @@ export const useURLState = ({
     setTimezoneInURL,
     attributes,
     direction,
-    interval: timeRange ? intervalFromTimeRange(timeRange) : undefined,
+    interval: intervalFromTimeRange(timeRange),
   };
 };

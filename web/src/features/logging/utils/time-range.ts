@@ -12,6 +12,8 @@ import {
 import { millisecondsFromDuration, units } from '@/features/logging/utils/value-utils';
 
 export const CUSTOM_TIME_RANGE_KEY = 'CUSTOM';
+export const DEFAULT_TIME_RANGE_DURATION = '1h';
+export const STORED_TIME_RANGE_KEY = 'logging-view-plugin.time-range';
 
 export const timeRangeOptions = [
   { key: CUSTOM_TIME_RANGE_KEY, name: 'Custom time range' },
@@ -29,7 +31,7 @@ export const timeRangeOptions = [
 ];
 
 export const defaultTimeRange = (now = Date.now()): TimeRangeNumber => ({
-  start: now - 60 * 60 * 1000,
+  start: now - millisecondsFromDuration(DEFAULT_TIME_RANGE_DURATION),
   end: now,
 });
 
@@ -37,6 +39,25 @@ export const timeRangeFromDuration = (duration: string): TimeRange => ({
   start: `now-${duration}`,
   end: 'now',
 });
+
+export const getEffectiveTimeRange = (
+  urlTimeRange: TimeRange | undefined,
+  storedTimeRange: TimeRange | null | undefined,
+  configuredDefaultTimeRange: string | undefined,
+): TimeRange => {
+  if (urlTimeRange) {
+    return urlTimeRange;
+  }
+
+  if (storedTimeRange) {
+    return storedTimeRange;
+  }
+
+  const supportedDuration = timeRangeOptions.find(
+    ({ key }) => key === configuredDefaultTimeRange && key !== CUSTOM_TIME_RANGE_KEY,
+  )?.key;
+  return timeRangeFromDuration(supportedDuration ?? DEFAULT_TIME_RANGE_DURATION);
+};
 
 export const numericTimeRange = (
   timeRange: TimeRange | undefined,

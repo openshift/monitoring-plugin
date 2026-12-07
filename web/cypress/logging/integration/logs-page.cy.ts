@@ -558,6 +558,7 @@ describe('Logs Page', () => {
 
     cy.visit(LOGS_PAGE_URL);
 
+    cy.byTestID(TestIds.TimeRangeDropdown).find('button').should('contain', 'Last 15 minutes');
     cy.byTestID(TestIds.ToggleHistogramButton).click();
 
     cy.byTestID(TestIds.LogsHistogram)
@@ -574,6 +575,12 @@ describe('Logs Page', () => {
       );
       const limit = url.searchParams.get('limit');
       expect(limit).to.equal(String(configResponse.logsLimit));
+      const start = url.searchParams.get('start');
+      const end = url.searchParams.get('end');
+      if (!start || !end) {
+        throw new Error('Expected the log query to include start and end times');
+      }
+      expect(BigInt(end) - BigInt(start)).to.equal(900_000_000_000n);
     });
 
     cy.get('@queryRangeMatrix.all').should('have.length.at.least', 1);

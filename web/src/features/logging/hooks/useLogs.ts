@@ -25,13 +25,13 @@ import {
   validateQueryRangeResponse,
 } from '@/features/logging/utils/loki-client';
 import {
+  DEFAULT_TIME_RANGE_DURATION,
   intervalFromTimeRange,
   numericTimeRange,
   timeRangeFromDuration,
 } from '@/features/logging/utils/time-range';
 import { getPaginationRange, msToNs } from '@/features/logging/utils/value-utils';
 
-const DEFAULT_TIME_SPAN = '1h';
 const STREAMING_MAX_LOGS_LIMIT = 1e3;
 
 const isAbortError = (error: unknown): boolean =>
@@ -270,7 +270,7 @@ const reducer = (state: State, action: Action): State => {
   }
 };
 
-const defaultTimeRange = (): TimeRange => timeRangeFromDuration(DEFAULT_TIME_SPAN);
+const defaultTimeRange = (): TimeRange => timeRangeFromDuration(DEFAULT_TIME_RANGE_DURATION);
 
 type UseLogOptions = { initialTimeRange?: TimeRange; initialTenant?: string } | undefined;
 

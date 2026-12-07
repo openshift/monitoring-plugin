@@ -16,6 +16,7 @@ describe('merged logging config', () => {
       logging: {
         timeout: 0,
         logsLimit: 0,
+        defaultTimeRange: '15m',
         schema: SchemaConfig.select,
         showTimezoneSelector: false,
       },
@@ -24,6 +25,7 @@ describe('merged logging config', () => {
     expect(await getConfig()).toEqual({
       isStreamingEnabledInDefaultPage: false,
       logsLimit: 0,
+      defaultTimeRange: '15m',
       timeout: 0,
       schema: SchemaConfig.select,
       showTimezoneSelector: false,

@@ -1,5 +1,6 @@
 import {
   defaultTimeRange,
+  getEffectiveTimeRange,
   intervalFromTimeRange,
   numericTimeRange,
   spanFromTimeRange,
@@ -8,6 +9,20 @@ import {
 const mockNow = new Date('2022-10-17T10:37:40+0000').getTime();
 
 describe('Time Range', () => {
+  it('uses the configured default only when URL and saved ranges are absent', () => {
+    const configuredRange = { start: 'now-15m', end: 'now' };
+    const savedRange = { start: 'now-5m', end: 'now' };
+    const urlRange = { start: 'now-30m', end: 'now' };
+
+    expect(getEffectiveTimeRange(undefined, undefined, '15m')).toEqual(configuredRange);
+    expect(getEffectiveTimeRange(undefined, savedRange, '15m')).toEqual(savedRange);
+    expect(getEffectiveTimeRange(urlRange, savedRange, '15m')).toEqual(urlRange);
+    expect(getEffectiveTimeRange(undefined, undefined, 'unsupported')).toEqual({
+      start: 'now-1h',
+      end: 'now',
+    });
+  });
+
   it('should create a valid numeric time range from a time range', () => {
     [
       {
