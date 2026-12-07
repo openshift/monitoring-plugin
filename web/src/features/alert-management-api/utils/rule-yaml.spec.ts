@@ -1,7 +1,7 @@
 import { load } from 'js-yaml';
 
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
-import { toRuleYaml } from '@/features/alert-management-api/utils/rule-yaml';
+import { canRenderRuleYaml, toRuleYaml } from '@/features/alert-management-api/utils/rule-yaml';
 
 type YamlDocument = {
   apiVersion: string;
@@ -87,4 +87,17 @@ it('renders a user rule as a PrometheusRule from its metadata labels and default
     expr: 'latency > 1',
     labels: { severity: 'warning' },
   });
+});
+
+it('offers YAML only when the owning resource is known', () => {
+  expect(canRenderRuleYaml(makeManagedRule({ source: 'platform', labels: {} }))).toBe(true);
+  expect(canRenderRuleYaml(makeManagedRule({ source: 'user', labels: {} }))).toBe(false);
+  expect(
+    canRenderRuleYaml(
+      makeManagedRule({
+        source: 'user',
+        labels: { openshift_io_prometheus_rule_name: 'user-rules' },
+      }),
+    ),
+  ).toBe(true);
 });

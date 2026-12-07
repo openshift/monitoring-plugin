@@ -28,6 +28,14 @@ const toRuleEntry = (rule: ManagedRule) => {
 };
 
 /**
+ * Whether the rule's owning resource is known well enough to render YAML.
+ * Platform rules always fall back to the default AlertingRule; other sources
+ * need the reported PrometheusRule name or the document has no metadata.name.
+ */
+export const canRenderRuleYaml = (rule: Pick<ManagedRule, 'source' | 'prometheusRuleName'>) =>
+  rule.source === PLATFORM_SOURCE || !!rule.prometheusRuleName;
+
+/**
  * Reconstructs the rule's owning resource as YAML. The API returns normalized
  * rules and group metadata rather than the resource text, so labels and
  * formatting may differ from the source file.
