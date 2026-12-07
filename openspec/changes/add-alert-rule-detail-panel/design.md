@@ -67,10 +67,12 @@ Use `getAlertRuleDetailsSearch(location.search, rule)` from `utils/urls.ts` for 
 ```text
 pages/rule-details/
 ├── RuleDetailsPanel.tsx
-└── components/
-    ├── RuleDetailsTab.tsx
-    ├── RuleActiveAlertsTab.tsx
-    └── RuleYamlTab.tsx
+├── components/
+│   ├── RuleDetailsTab.tsx
+│   ├── RuleActiveAlertsTab.tsx
+│   └── RuleYamlTab.tsx
+└── utils/
+    └── rule-yaml.ts
 ```
 
 - PR 1 adds the panel shell, `RuleDetailsTab`, and renders the tab directly (no `Tabs` yet).
@@ -148,7 +150,7 @@ Data to preserve:
 
 Generation:
 
-- New `utils/rule-yaml.ts` exporting `toRuleYaml(rule: ManagedRule)` returning `{ apiVersion, kind, ... }` serialized with `js-yaml` `dump({ noRefs: true, lineWidth: -1, sortKeys: false })`.
+- New `pages/rule-details/utils/rule-yaml.ts` exporting `toRuleYaml(rule: ManagedRule)` returning `{ apiVersion, kind, ... }` serialized with `js-yaml` `dump({ noRefs: true, lineWidth: -1, sortKeys: false })`.
 - Resource per source: platform → `monitoring.openshift.io/v1` `AlertingRule`; user → `monitoring.coreos.com/v1` `PrometheusRule`.
 - Rule entry: `alert: rule.name`, `expr: rule.query`, `for` formatted from `duration` when > 0 (omitted at 0), `keep_firing_for` when the API reports a non-zero value, `labels` from `getRuleDisplayLabels`, `annotations` as returned. The SDK `Rule` type omits `keepFiringFor`, so `RuleWithEnablement` declares `keepFiringFor?: number`; the API response already carries it and `getAlertsAndRules` spreads it through.
 - Any source other than `platform` uses the PrometheusRule shape and the `user-defined-rules` group fallback; there is no third resource shape for extension sources.

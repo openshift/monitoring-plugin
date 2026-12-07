@@ -6,8 +6,8 @@ import { useDetailsTabState } from '@/features/alert-management-api/hooks/useDet
 import { RuleActiveAlertsTab } from '@/features/alert-management-api/pages/rule-details/components/RuleActiveAlertsTab';
 import { RuleDetailsTab } from '@/features/alert-management-api/pages/rule-details/components/RuleDetailsTab';
 import { RuleYamlTab } from '@/features/alert-management-api/pages/rule-details/components/RuleYamlTab';
+import { canRenderRuleYaml } from '@/features/alert-management-api/pages/rule-details/utils/rule-yaml';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
-import { canRenderRuleYaml } from '@/features/alert-management-api/utils/rule-yaml';
 
 export function RuleDetailsPanel({ rule }: { rule: ManagedRule }) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
