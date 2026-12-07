@@ -2,9 +2,6 @@ FROM registry.redhat.io/ubi9/nodejs-22 AS web-builder
 
 WORKDIR /opt/app-root
 
-ARG CONSOLE_PLUGIN_NAME=monitoring-plugin
-ENV CONSOLE_PLUGIN_NAME=${CONSOLE_PLUGIN_NAME}
-
 USER 0
 
 ENV HUSKY=0
