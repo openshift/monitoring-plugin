@@ -12,7 +12,6 @@ The Alert Management API (v2) rules page has no alert rule detail surface. Exist
 - **Active alerts tab**: alerts timeline for the rule expression and a list of the rule's active alerts that links to v2 alert details.
 - **YAML tab**: read-only YAML for the rule as an `AlertingRule` (platform rules) or `PrometheusRule` (user rules), including owning resource metadata, rule group, and the alert expression, duration, labels, and annotations.
 - Expose the PrometheusRule name, owning AlertingRule name, rule group name, and display-safe (non-metadata) rule labels from the rule mapping instead of reading internal metadata labels in the UI.
-- Deliver in three PRs: (1) panel shell, URL/selection wiring, and Details tab; (2) Active alerts tab; (3) YAML tab.
 - Note: OU-1672 marks YAML as not needed for MVP; the YAML tab is included here by explicit product decision.
 - Out of scope: edit/duplicate/delete actions, YAML download, changes to the legacy rule details page, and prototype-only multi-cluster fields (target clusters, notifications, receivers, creation history).
 

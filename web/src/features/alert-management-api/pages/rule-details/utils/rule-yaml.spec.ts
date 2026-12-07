@@ -1,7 +1,7 @@
 import { load } from 'js-yaml';
 
 import {
-  canRenderRuleYaml,
+  isRuleResourceKnown,
   toRuleYaml,
 } from '@/features/alert-management-api/pages/rule-details/utils/rule-yaml';
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
@@ -47,7 +47,6 @@ it('renders a platform rule as an AlertingRule with its owning resource and grou
     alert: 'ClusterDown',
     expr: 'up == 0',
     for: '5m',
-    keep_firing_for: '1m',
     labels: { severity: 'critical', team: 'platform' },
     annotations: { summary: 'A cluster is down.' },
   });
@@ -92,11 +91,34 @@ it('renders a user rule as a PrometheusRule from its metadata labels and default
   });
 });
 
-it('offers YAML only when the owning resource is known', () => {
-  expect(canRenderRuleYaml(makeManagedRule({ source: 'platform', labels: {} }))).toBe(true);
-  expect(canRenderRuleYaml(makeManagedRule({ source: 'user', labels: {} }))).toBe(false);
+it('formats sub-second rule durations in milliseconds', () => {
+  const document = loadYaml(
+    toRuleYaml(
+      makeManagedRule({
+        name: 'FastRule',
+        query: 'up == 0',
+        duration: 0.5,
+        keepFiringFor: 0.25,
+        source: 'user',
+        labels: { openshift_io_prometheus_rule_name: 'user-rules' },
+        annotations: {},
+      }),
+    ),
+  );
+
+  expect(document.spec.groups[0]!.rules[0]).toEqual({
+    alert: 'FastRule',
+    expr: 'up == 0',
+    for: '500ms',
+    keep_firing_for: '250ms',
+  });
+});
+
+it('reports whether the owning resource is known', () => {
+  expect(isRuleResourceKnown(makeManagedRule({ source: 'platform', labels: {} }))).toBe(true);
+  expect(isRuleResourceKnown(makeManagedRule({ source: 'user', labels: {} }))).toBe(false);
   expect(
-    canRenderRuleYaml(
+    isRuleResourceKnown(
       makeManagedRule({
         source: 'user',
         labels: { openshift_io_prometheus_rule_name: 'user-rules' },

@@ -1,8 +1,8 @@
 import { dump } from 'js-yaml';
 
+import { formatRuleDuration } from '@/features/alert-management-api/pages/rule-details/utils/rule-duration';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
 import { getRuleDisplayLabels } from '@/features/alert-management-api/utils/rule-labels';
-import { formatPrometheusDuration } from '@/shared/console/console-shared/src/datetime/prometheus';
 
 const PLATFORM_SOURCE = 'platform';
 const PLATFORM_ALERTING_RULE = { name: 'platform-alert-rules', namespace: 'openshift-monitoring' };
@@ -11,16 +11,17 @@ const GROUP_NAME_BY_SOURCE = {
   user: 'user-defined-rules',
 } as const;
 
-const toRuleEntry = (rule: ManagedRule) => {
+const toRuleEntry = (rule: ManagedRule, isPlatform: boolean) => {
   const labels = getRuleDisplayLabels(rule.labels);
   const annotations = rule.annotations ?? {};
 
   return {
     alert: rule.name,
     expr: rule.query,
-    ...(rule.duration > 0 ? { for: formatPrometheusDuration(rule.duration * 1000) } : {}),
-    ...(rule.keepFiringFor
-      ? { keep_firing_for: formatPrometheusDuration(rule.keepFiringFor * 1000) }
+    ...(rule.duration > 0 ? { for: formatRuleDuration(rule.duration) } : {}),
+    // The AlertingRule CRD rule type has no keep_firing_for field.
+    ...(!isPlatform && rule.keepFiringFor
+      ? { keep_firing_for: formatRuleDuration(rule.keepFiringFor) }
       : {}),
     ...(Object.keys(labels).length > 0 ? { labels } : {}),
     ...(Object.keys(annotations).length > 0 ? { annotations } : {}),
@@ -28,11 +29,11 @@ const toRuleEntry = (rule: ManagedRule) => {
 };
 
 /**
- * Whether the rule's owning resource is known well enough to render YAML.
- * Platform rules always fall back to the default AlertingRule; other sources
- * need the reported PrometheusRule name or the document has no metadata.name.
+ * Whether the rule's owning resource is known. Platform rules always fall back
+ * to the default AlertingRule; other sources need the reported PrometheusRule
+ * name, otherwise the generated YAML has no metadata.name.
  */
-export const canRenderRuleYaml = (rule: Pick<ManagedRule, 'source' | 'prometheusRuleName'>) =>
+export const isRuleResourceKnown = (rule: Pick<ManagedRule, 'source' | 'prometheusRuleName'>) =>
   rule.source === PLATFORM_SOURCE || !!rule.prometheusRuleName;
 
 /**
@@ -62,7 +63,7 @@ export const toRuleYaml = (rule: ManagedRule): string => {
         groups: [
           {
             name: rule.groupName || GROUP_NAME_BY_SOURCE[isPlatform ? 'platform' : 'user'],
-            rules: [toRuleEntry(rule)],
+            rules: [toRuleEntry(rule, isPlatform)],
           },
         ],
       },

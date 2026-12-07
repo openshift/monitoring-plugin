@@ -1,6 +1,6 @@
 # Tasks
 
-## 1. PR 1 — Panel shell, wiring, and Details tab
+## 1. Panel shell, wiring, and Details tab
 
 - [x] 1.1 Add `pages/rules-page/hooks/useRuleDetailsSidebar.ts` modeled on `useAlertDetailsSidebar`: read `QueryParams.AlertRuleID`, accept `rules: ManagedRule[] | undefined` (undefined while loading suppresses the warning), look up the rule in the unfiltered list, warn and strip `alertRuleID`/`alertID`/`tab` only when unmatched after load, and expose `selectedRule` and `closeRuleDetails`. Verify with a hook spec covering match, loading, no-match, and close.
 - [x] 1.2 Wrap the rule name cell in `RulesTable` with `Link` using `getAlertRuleDetailsSearch(location.search, rule)`; keep sorting/filtering unchanged. Verify with `RulesPage.spec.tsx`: the name is a link containing `alertRuleID` plus the current filter/sort params.
@@ -10,7 +10,7 @@
 - [x] 1.6 Add `RuleDetailsPanel.tsx` rendering the panel title and `RuleDetailsTab`, and restructure `RulesPage` to `PageWithSidepanel > PageSection > PageWithFilters` using the existing `DataTestIDs.PageWithSidepanel` hooks, rendering the panel for `selectedRule`. Verify with `RulesPage.spec.tsx`: a matching `alertRuleID` opens the panel with Details content and close clears the parameter.
 - [x] 1.7 Add panel and Details field i18n keys, regenerate the catalog (`cd web && npm run i18n`), and verify `make test-translations` and `cd web && npm run test:unit -- src/features/alert-management-api` pass.
 
-## 2. PR 2 — Active alerts tab
+## 2. Active alerts tab
 
 - [x] 2.1 Move `TimelineTab` to `components/timeline/TimelineTab.tsx` and generalize it to accept `{ query, ruleDuration, filterLabels? }`; update `AlertDetailsPanel` to import it and pass the alert's rule query/duration/labels. Verify the existing alert detail panel spec still passes.
 - [x] 2.2 Add `components/RuleActiveAlertsTab.tsx` with the "Alerts timeline" `AlertGraph` using the rule query and duration (no label filter). Verify with a spec that the graph receives the rule expression and duration.
@@ -18,11 +18,11 @@
 - [x] 2.4 Add `Tabs` to `RuleDetailsPanel` using `useDetailsTabState(2)` (Details default, `tab` persisted in the URL) and render `RuleActiveAlertsTab` for tab 1. Verify with a panel spec that the tab switch updates the URL and the Active alerts content renders.
 - [x] 2.5 Add timeline/active-alerts/empty-state i18n keys, regenerate the catalog, and verify `make test-translations` and `cd web && npm run test:unit -- src/features/alert-management-api` pass.
 
-## 3. PR 3 — YAML tab
+## 3. YAML tab
 
 - [x] 3.1 Preserve the rule group: extend `combine-management-data.getRules` to attach `PrometheusRuleGroup.name` as `groupName`, add `groupName?: string` to `RuleWithEnablement`, and include group names in `tests/fixtures/mock-responses.ts`. Verify with a combine/`toManagedRule` unit test that `groupName` survives the mapping.
-- [x] 3.2 Add `pages/rule-details/utils/rule-yaml.ts` with `toRuleYaml(rule)` using `js-yaml`: platform → `monitoring.openshift.io/v1` AlertingRule (owning name from `openshift_io_alerting_rule_name`, default `platform-alert-rules`, namespace `openshift-monitoring`); any other source → `monitoring.coreos.com/v1` PrometheusRule from the PrometheusRule labels; group from `groupName` with source defaults; rule entry with `alert`, `expr`, `for` (omitted at 0), `keep_firing_for` when non-zero, non-metadata labels, and annotations (declare `keepFiringFor?: number` on `RuleWithEnablement`). Verify with a unit test covering platform and non-platform sources, the group fallbacks, zero duration, and label filtering.
-- [x] 3.3 Add `components/RuleYamlTab.tsx` rendering `toRuleYaml` in a read-only `CodeBlock`, add the third tab to `RuleDetailsPanel` using `useDetailsTabState(3)`, and verify with a panel spec that the YAML tab shows the generated document and persists in the URL.
+- [x] 3.2 Add `pages/rule-details/utils/rule-yaml.ts` with `toRuleYaml(rule)` using `js-yaml`: platform → `monitoring.openshift.io/v1` AlertingRule (owning name from `openshift_io_alerting_rule_name`, default `platform-alert-rules`, namespace `openshift-monitoring`); any other source → `monitoring.coreos.com/v1` PrometheusRule from the PrometheusRule labels; group from `groupName` with source defaults; rule entry with `alert`, `expr`, `for` (omitted at 0), `keep_firing_for` for non-platform rules when non-zero (the AlertingRule rule type has no such field), non-metadata labels, and annotations (declare `keepFiringFor?: number` on `RuleWithEnablement`). Durations below one second render in milliseconds. Verify with a unit test covering platform and non-platform sources, the group fallbacks, zero and sub-second durations, and label filtering.
+- [x] 3.3 Add `components/RuleYamlTab.tsx` rendering `toRuleYaml` in a read-only `CodeBlock`, add the third tab to `RuleDetailsPanel` using `useDetailsTabState(3)`, and show an inline warning above the YAML when the owning resource is unknown; verify with panel/YAML-tab specs that the generated document persists in the URL and both warning states render.
 - [x] 3.4 Add YAML tab i18n keys, regenerate the catalog, and verify `make test-translations` and `cd web && npm run test:unit -- src/features/alert-management-api` pass.
 
 ## 4. Integration verification
@@ -33,4 +33,4 @@
 
 ## Workflow follow-up
 
-- Archive the change after all three PRs merge and the integration checks pass.
+- Archive the change after the PR merges and the integration checks pass.
