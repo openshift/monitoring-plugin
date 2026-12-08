@@ -43,10 +43,10 @@ export type ValidationMessage =
   | 'Summary is required'
   | 'Runbook URL is required'
   | 'Runbook URL must be a valid http(s) URL'
-  | 'A namespace is required'
   | 'A project is required'
   | 'A PrometheusRule name is required'
-  | 'PrometheusRule name must be a valid DNS subdomain name';
+  | 'PrometheusRule name must be a valid DNS subdomain name'
+  | 'PrometheusRule selection is required';
 
 // Mirrors pkg/classification/validation.go: labelValueRegexp.
 const LABEL_VALUE_PATTERN = /^[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?$/;
@@ -159,8 +159,7 @@ export const validateRunbookUrl = (value: string | null): ValidationMessage | nu
   }
 };
 
-export const validatePrometheusRuleName = (value: string): ValidationMessage | null => {
-  const name = value.trim();
+export const validatePrometheusRuleName = (name: string): ValidationMessage | null => {
   if (name === '') {
     return 'A PrometheusRule name is required';
   }
@@ -178,10 +177,11 @@ export const validatePlacement = (placement: Placement): ValidationMessage | nul
   if (placement.kind === 'platform') {
     return null;
   }
-  if (placement.namespace.trim() === '') {
-    return 'A namespace is required';
-  }
-  return validatePrometheusRuleName(placement.prometheusRuleName);
+  // The dialog scopes the project and name requirements to its own fields;
+  // here the target is either a complete selection or missing.
+  return placement.namespace !== '' && placement.prometheusRuleName !== ''
+    ? null
+    : 'PrometheusRule selection is required';
 };
 
 export const isStepValid = (draft: RuleDraft, step: StepId): boolean => {

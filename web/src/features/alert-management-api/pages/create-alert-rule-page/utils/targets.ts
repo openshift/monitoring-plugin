@@ -1,4 +1,7 @@
+import { k8sListItems } from '@openshift-console/dynamic-plugin-sdk';
 import type { K8sModel, K8sResourceKind } from '@openshift-console/dynamic-plugin-sdk';
+
+import { fanOutRequests } from '@/features/alert-management-api/utils/fan-out-requests';
 
 export const PrometheusRuleModel: K8sModel = {
   apiVersion: 'v1',
@@ -67,46 +70,48 @@ export const toPrometheusRuleOptions = (rules: K8sResourceKind[]): PrometheusRul
     .filter((option): option is PrometheusRuleOption => option !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
 
-// Listing one project at a time is required (a cluster-scoped list is denied to
-// project-scoped users), but issuing every request at once storms the API server
-// on clusters with many projects.
-const MAX_CONCURRENT_PROJECT_LISTINGS = 8;
-
+// Listing one project at a time is required for project-scoped users, but the
+// cluster-wide list is tried first so fully privileged users need one request.
 export type PrometheusRuleListing = {
   options: PrometheusRuleOption[];
   failedNamespaces: string[];
 };
 
+const listRules = (signal: AbortSignal, namespace?: string): Promise<K8sResourceKind[]> =>
+  k8sListItems({
+    model: PrometheusRuleModel,
+    queryParams: namespace === undefined ? {} : { ns: namespace },
+    requestInit: { signal },
+  });
+
 /**
- * Lists PrometheusRules with bounded concurrency. A failed project is reported
- * instead of thrown: one forbidden project must not hide the rules in the rest.
+ * Lists PrometheusRules with one cluster-wide request when permitted, falling
+ * back to bounded per-project listings. A failed project is reported instead of
+ * thrown: one forbidden project must not hide the rules in the rest.
  */
 export const listPrometheusRules = async (
   namespaces: string[],
-  list: (namespace: string) => Promise<K8sResourceKind[]>,
-  concurrency = MAX_CONCURRENT_PROJECT_LISTINGS,
+  signal: AbortSignal,
 ): Promise<PrometheusRuleListing> => {
-  const options: PrometheusRuleOption[] = [];
-  const failedNamespaces: string[] = [];
-  let next = 0;
+  if (namespaces.length === 0) {
+    return { options: [], failedNamespaces: [] };
+  }
 
-  const worker = async () => {
-    while (next < namespaces.length) {
-      const namespace = namespaces[next];
-      next += 1;
-      try {
-        options.push(...toPrometheusRuleOptions(await list(namespace)));
-      } catch {
-        failedNamespaces.push(namespace);
-      }
-    }
+  const targets = new Set(namespaces);
+  const { values, failedKeys } = await fanOutRequests<K8sResourceKind, string>({
+    admin: async (signal) =>
+      (await listRules(signal)).filter((rule) => targets.has(rule.metadata?.namespace ?? '')),
+    keys: async () => namespaces,
+    request: (namespace, signal) => listRules(signal, namespace),
+    // The picker turns an all-project failure into an error itself.
+    failIfAllFail: false,
+    signal,
+  });
+
+  return {
+    options: toPrometheusRuleOptions(values),
+    failedNamespaces: failedKeys,
   };
-
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, namespaces.length) }, () => worker()),
-  );
-
-  return { options, failedNamespaces };
 };
 
 export type PrometheusRuleGroup = {

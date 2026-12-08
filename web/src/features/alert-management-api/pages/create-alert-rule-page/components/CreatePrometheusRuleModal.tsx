@@ -3,18 +3,24 @@ import {
   Button,
   Form,
   FormGroup,
-  FormSelect,
-  FormSelectOption,
+  MenuSearch,
+  MenuSearchInput,
+  MenuToggle,
   Modal,
   ModalBody,
   ModalFooter,
   ModalHeader,
   ModalVariant,
   Popover,
+  SearchInput,
+  Select,
+  SelectList,
+  SelectOption,
   TextInput,
 } from '@patternfly/react-core';
+import type { MenuToggleElement } from '@patternfly/react-core';
 import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -29,6 +35,8 @@ import { DataTestIDs } from '@/shared/constants/data-test';
 
 const NAME_ERROR_ID = 'create-prometheus-rule-name-error';
 const PROJECT_ERROR_ID = 'create-prometheus-rule-project-error';
+const FOCUS_TRAP_ID = 'create-prometheus-rule-focus-trap';
+const PROJECT_TOGGLE_ID = 'create-prometheus-rule-project';
 
 type CreatePrometheusRuleModalProps = {
   defaultNamespace: string;
@@ -48,6 +56,9 @@ export const CreatePrometheusRuleModal = ({
   // '' means no explicit choice yet; the staged or active project shows until
   // the user picks one, and the projects list may still be loading.
   const [namespace, setNamespace] = useState('');
+  const [isProjectOpen, setIsProjectOpen] = useState(false);
+  const [projectSearch, setProjectSearch] = useState('');
+  const projectSearchRef = useRef<HTMLInputElement>(null);
   // Per field: blurring one field must not mark the other invalid.
   const [nameTouched, setNameTouched] = useState(false);
   const [projectTouched, setProjectTouched] = useState(false);
@@ -62,7 +73,21 @@ export const CreatePrometheusRuleModal = ({
       : '';
   const selectedNamespace = namespaces.includes(namespace) ? namespace : fallbackNamespace;
 
-  const nameError: RuleMessage | null = validatePrometheusRuleName(name);
+  const projectQuery = projectSearch.trim().toLowerCase();
+  const visibleProjects =
+    projectQuery === ''
+      ? namespaces
+      : namespaces.filter((project) => project.toLowerCase().includes(projectQuery));
+
+  const setProjectOpen = (open: boolean) => {
+    setIsProjectOpen(open);
+    if (!open) {
+      setProjectSearch('');
+    }
+  };
+
+  const ruleName = name.trim();
+  const nameError: RuleMessage | null = validatePrometheusRuleName(ruleName);
   const visibleNameError = nameTouched || name !== '' ? nameError : null;
   const projectError: RuleMessage | null =
     selectedNamespace === '' ? 'A project is required' : null;
@@ -74,7 +99,7 @@ export const CreatePrometheusRuleModal = ({
       setProjectTouched(true);
       return;
     }
-    onAdd(selectedNamespace, name.trim());
+    onAdd(selectedNamespace, ruleName);
   };
 
   return (
@@ -83,6 +108,15 @@ export const CreatePrometheusRuleModal = ({
       variant={ModalVariant.small}
       onClose={onClose}
       aria-labelledby="create-prometheus-rule-title"
+      focusTrapId={FOCUS_TRAP_ID}
+      onEscapePress={() => {
+        if (isProjectOpen) {
+          setProjectOpen(false);
+          document.getElementById(PROJECT_TOGGLE_ID)?.focus();
+          return;
+        }
+        onClose();
+      }}
     >
       <ModalHeader
         title={t('Create a new PrometheusRule')}
@@ -149,29 +183,91 @@ export const CreatePrometheusRuleModal = ({
             isRequired
             fieldId="create-prometheus-rule-project"
           >
-            {/* A native select keeps the popup out of the modal body: the
-                popper-rendered Select menu extended the scroll area and drew
-                its scrollbar across the dialog's rounded corner. */}
-            <FormSelect
-              id="create-prometheus-rule-project"
-              data-test={DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect}
-              value={selectedNamespace}
-              onChange={(_event, value) => setNamespace(value)}
-              onBlur={() => setProjectTouched(true)}
-              validated={visibleProjectError !== null ? 'error' : 'default'}
-              aria-describedby={visibleProjectError !== null ? PROJECT_ERROR_ID : undefined}
+            <Select
+              aria-label={t('Project')}
+              isOpen={isProjectOpen}
+              onOpenChange={setProjectOpen}
+              onOpenChangeKeys={['Escape']}
+              // The modal aria-hides every body child without a popper
+              // placement, so the menu must stay inside the dialog's focus
+              // trap. Appending it there instead of the modal body also keeps
+              // it out of the body's scroll area.
+              popperProps={{
+                appendTo: () => document.getElementById(FOCUS_TRAP_ID) ?? document.body,
+                preventOverflow: true,
+              }}
+              maxMenuHeight="min(40vh, 32rem)"
+              selected={selectedNamespace}
+              onSelect={(_event, value) => {
+                if (typeof value === 'string') {
+                  setNamespace(value);
+                }
+                setProjectOpen(false);
+              }}
+              shouldFocusToggleOnSelect
+              toggle={(toggleRef: React.Ref<MenuToggleElement>) => (
+                <MenuToggle
+                  ref={toggleRef}
+                  id={PROJECT_TOGGLE_ID}
+                  data-test={DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect}
+                  isExpanded={isProjectOpen}
+                  isFullWidth
+                  isInForm
+                  status={visibleProjectError !== null ? 'danger' : undefined}
+                  aria-invalid={visibleProjectError !== null}
+                  aria-required={true}
+                  aria-describedby={visibleProjectError !== null ? PROJECT_ERROR_ID : undefined}
+                  onClick={() => setProjectOpen(!isProjectOpen)}
+                  onBlur={() => setProjectTouched(true)}
+                  onKeyDown={(event) => {
+                    // The menu is appended after the dialog box, so Tab cannot
+                    // reach the search field by DOM order; focus it explicitly.
+                    if (isProjectOpen && event.key === 'Tab' && !event.shiftKey) {
+                      event.preventDefault();
+                      projectSearchRef.current?.focus();
+                    }
+                  }}
+                >
+                  {selectedNamespace === '' ? t('Select a project') : selectedNamespace}
+                </MenuToggle>
+              )}
             >
-              {selectedNamespace === '' && (
-                <FormSelectOption value="" label={t('Select a project')} isDisabled />
-              )}
-              {isLoading && <FormSelectOption value="" label={t('Loading projects')} isDisabled />}
-              {!isLoading && !isError && namespaces.length === 0 && (
-                <FormSelectOption value="" label={t('No projects found')} isDisabled />
-              )}
-              {namespaces.map((project) => (
-                <FormSelectOption key={project} value={project} label={project} />
-              ))}
-            </FormSelect>
+              <MenuSearch>
+                <MenuSearchInput>
+                  <SearchInput
+                    ref={projectSearchRef}
+                    id="create-prometheus-rule-project-search"
+                    aria-label={t('Find a project')}
+                    placeholder={t('Find a project')}
+                    value={projectSearch}
+                    onChange={(_event, value) => setProjectSearch(value)}
+                    onClear={() => setProjectSearch('')}
+                    resetButtonLabel={t('Reset')}
+                  />
+                </MenuSearchInput>
+              </MenuSearch>
+              <SelectList>
+                {isLoading && <SelectOption isDisabled>{t('Loading projects')}</SelectOption>}
+                {!isLoading && !isError && namespaces.length === 0 && (
+                  <SelectOption isDisabled>{t('No projects found')}</SelectOption>
+                )}
+                {!isLoading &&
+                  !isError &&
+                  namespaces.length > 0 &&
+                  visibleProjects.length === 0 && (
+                    <SelectOption isDisabled>{t('No results found')}</SelectOption>
+                  )}
+                {visibleProjects.map((project) => (
+                  <SelectOption
+                    key={project}
+                    value={project}
+                    isSelected={project === selectedNamespace}
+                  >
+                    {project}
+                  </SelectOption>
+                ))}
+              </SelectList>
+            </Select>
             <FieldNote>
               {t('The Kubernetes namespace where this new PrometheusRule will be deployed.')}
             </FieldNote>

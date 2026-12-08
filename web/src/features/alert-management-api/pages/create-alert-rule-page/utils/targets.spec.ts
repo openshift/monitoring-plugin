@@ -4,9 +4,13 @@ import {
   filterPrometheusRuleGroups,
   groupPrometheusRuleOptions,
   listPrometheusRules,
+  PrometheusRuleModel,
   toPrometheusRuleOptions,
   toTargetNamespaces,
 } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/targets';
+
+const mocks = vi.hoisted(() => ({ k8sListItems: vi.fn() }));
+vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({ k8sListItems: mocks.k8sListItems }));
 
 const rule = (
   name: string,
@@ -148,43 +152,89 @@ describe('filterPrometheusRuleGroups', () => {
 });
 
 describe('listPrometheusRules', () => {
-  it('collects the rules of every project and reports the ones that failed', async () => {
-    const result = await listPrometheusRules(['team-a', 'team-b'], async (namespace) => {
-      if (namespace === 'team-b') {
-        throw new Error('forbidden');
-      }
-      return [rule('team-a-rules', 'team-a')];
+  const signal = new AbortController().signal;
+  const forbidden = Object.assign(new Error('forbidden'), { response: { status: 403 } });
+
+  beforeEach(() => {
+    mocks.k8sListItems.mockReset();
+  });
+
+  it('filters the cluster-wide listing to the target projects', async () => {
+    mocks.k8sListItems.mockResolvedValue([
+      rule('team-a-rules', 'team-a'),
+      rule('team-b-rules', 'team-b'),
+      { metadata: { name: 'no-namespace' } },
+    ]);
+
+    const result = await listPrometheusRules(['team-a'], signal);
+
+    expect(result).toEqual({
+      options: [{ name: 'team-a-rules', namespace: 'team-a' }],
+      failedNamespaces: [],
     });
+    expect(mocks.k8sListItems).toHaveBeenCalledExactlyOnceWith({
+      model: PrometheusRuleModel,
+      queryParams: {},
+      requestInit: { signal },
+    });
+  });
+
+  it('collects the rules of every project and reports the ones that failed', async () => {
+    mocks.k8sListItems.mockImplementation(({ queryParams }: { queryParams: { ns?: string } }) => {
+      if (queryParams.ns === undefined) {
+        return Promise.reject(forbidden);
+      }
+      if (queryParams.ns === 'team-b') {
+        return Promise.reject(new Error('forbidden'));
+      }
+      return Promise.resolve([rule('team-a-rules', 'team-a')]);
+    });
+
+    const result = await listPrometheusRules(['team-a', 'team-b'], signal);
 
     expect(result.options).toEqual([{ name: 'team-a-rules', namespace: 'team-a' }]);
     expect(result.failedNamespaces).toEqual(['team-b']);
   });
 
-  it('keeps at most `concurrency` listings in flight', async () => {
+  it('does not fan out for a cluster-wide error that is not a permission error', async () => {
+    const error = Object.assign(new Error('boom'), { response: { status: 500 } });
+    mocks.k8sListItems.mockRejectedValue(error);
+
+    await expect(listPrometheusRules(['team-a'], signal)).rejects.toBe(error);
+    expect(mocks.k8sListItems).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps at most 25 listings in flight', async () => {
+    const namespaces = Array.from({ length: 30 }, (_, index) => `namespace-${index}`);
     let inFlight = 0;
     let peak = 0;
-    const list = async (namespace: string) => {
+
+    mocks.k8sListItems.mockImplementation(({ queryParams }: { queryParams: { ns?: string } }) => {
+      if (queryParams.ns === undefined) {
+        return Promise.reject(forbidden);
+      }
       inFlight += 1;
       peak = Math.max(peak, inFlight);
-      // Yield so an unbounded implementation would have every listing in
-      // flight before any of them settles.
-      await Promise.resolve();
-      inFlight -= 1;
-      return [rule(`${namespace}-rules`, namespace)];
-    };
+      // Yield so every listing in the batch is in flight before any settles.
+      return Promise.resolve().then(() => {
+        inFlight -= 1;
+        return [rule(`${queryParams.ns}-rules`, queryParams.ns ?? '')];
+      });
+    });
 
-    const result = await listPrometheusRules(['a', 'b', 'c', 'd', 'e'], list, 2);
+    const result = await listPrometheusRules(namespaces, signal);
 
-    expect(peak).toBe(2);
-    expect(result.options).toHaveLength(5);
+    expect(peak).toBe(25);
+    expect(result.options).toHaveLength(30);
     expect(result.failedNamespaces).toEqual([]);
   });
 
   it('returns nothing for no projects', async () => {
-    expect(await listPrometheusRules([], async () => [])).toEqual({
+    expect(await listPrometheusRules([], signal)).toEqual({
       options: [],
       failedNamespaces: [],
     });
+    expect(mocks.k8sListItems).not.toHaveBeenCalled();
   });
 });
 
