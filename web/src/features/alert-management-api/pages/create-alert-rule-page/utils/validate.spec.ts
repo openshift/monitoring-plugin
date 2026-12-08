@@ -10,6 +10,7 @@ import {
   validateFiring,
   validateLayer,
   validatePlacement,
+  validatePrometheusRuleName,
   validateRunbookUrl,
   validateSeverity,
   validateSummary,
@@ -185,6 +186,45 @@ describe('validateComponent', () => {
   });
 });
 
+describe('validatePrometheusRuleName', () => {
+  it('needs a name', () => {
+    expect(validatePrometheusRuleName('')).toBe('A PrometheusRule name is required');
+  });
+
+  it.each([
+    'TeamARules',
+    '-team-a-rules',
+    'team-a-rules-',
+    'team_a_rules',
+    'team a rules',
+    'team..a.rules',
+    'a'.repeat(64),
+    'a'.repeat(253),
+  ])('rejects the PrometheusRule name %s', (name) => {
+    expect(validatePrometheusRuleName(name)).toBe(
+      'PrometheusRule name must be a valid DNS subdomain name',
+    );
+  });
+
+  it('rejects a PrometheusRule name longer than 253 characters', () => {
+    expect(validatePrometheusRuleName('a'.repeat(254))).toBe(
+      'PrometheusRule name must be a valid DNS subdomain name',
+    );
+  });
+
+  it.each(['rules', 'team-a-rules', 'team.a.rules', '0-rules', 'a'.repeat(63)])(
+    'accepts the PrometheusRule name %s',
+    (name) => {
+      expect(validatePrometheusRuleName(name)).toBeNull();
+    },
+  );
+
+  it('accepts labels of 63 characters separated by dots', () => {
+    const name = ['a'.repeat(63), 'b'.repeat(63), 'c'.repeat(63), 'd'.repeat(61)].join('.');
+    expect(validatePrometheusRuleName(name)).toBeNull();
+  });
+});
+
 describe('validatePlacement', () => {
   const userDefined = (overrides: { namespace?: string; prometheusRuleName?: string }) => ({
     kind: 'prometheus-rule' as const,
@@ -197,41 +237,13 @@ describe('validatePlacement', () => {
     expect(validatePlacement({ kind: 'platform' })).toBeNull();
   });
 
-  it('needs a namespace for user-defined placement', () => {
-    expect(validatePlacement(userDefined({ namespace: '  ' }))).toBe('A namespace is required');
-  });
-
-  it('needs a PrometheusRule name for user-defined placement', () => {
-    expect(validatePlacement(userDefined({ prometheusRuleName: '' }))).toBe(
-      'A PrometheusRule name is required',
-    );
-  });
-
   it.each([
-    'TeamARules',
-    '-team-a-rules',
-    'team-a-rules-',
-    'team_a_rules',
-    'team a rules',
-    'team..a.rules',
-  ])('rejects the PrometheusRule name %s', (prometheusRuleName) => {
-    expect(validatePlacement(userDefined({ prometheusRuleName }))).toBe(
-      'PrometheusRule name must be a valid DNS subdomain name',
-    );
+    { namespace: '', prometheusRuleName: '' },
+    { namespace: 'team-a', prometheusRuleName: '' },
+    { namespace: '', prometheusRuleName: 'team-a-rules' },
+  ])('needs a selected rule when the target is incomplete: %o', (overrides) => {
+    expect(validatePlacement(userDefined(overrides))).toBe('PrometheusRule selection is required');
   });
-
-  it('rejects a PrometheusRule name longer than 253 characters', () => {
-    expect(validatePlacement(userDefined({ prometheusRuleName: 'a'.repeat(254) }))).toBe(
-      'PrometheusRule name must be a valid DNS subdomain name',
-    );
-  });
-
-  it.each(['rules', 'team-a-rules', 'team.a.rules', '0-rules', 'a'.repeat(253)])(
-    'accepts the PrometheusRule name %s',
-    (prometheusRuleName) => {
-      expect(validatePlacement(userDefined({ prometheusRuleName }))).toBeNull();
-    },
-  );
 
   it('accepts a complete target', () => {
     expect(validatePlacement(userDefined({}))).toBeNull();

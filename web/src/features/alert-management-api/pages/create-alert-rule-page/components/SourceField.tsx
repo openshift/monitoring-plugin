@@ -30,7 +30,6 @@ export const SourceField = ({ draft, onChange }: { draft: RuleDraft; onChange: D
         value={sourceOf(draft.placement)}
         onChange={(_event, source) => {
           onChange('placement', placementForSource(source as RuleSource));
-          onChange('targetMode', 'existing');
         }}
       >
         {RULE_SOURCES.map((source) => (

@@ -109,10 +109,18 @@ Frontend for `POST /api/v1/alerting/rules`, at
 | Metadata and notifications | Summary (required), description, labels (`key=value` chips; spaces or commas separate them; `severity` and `openshift_io_alert_rule_*` are set by their own fields), optional runbook URL |
 | Review and create | Read-only summary with per-section "Edit step" links, then Create |
 
-**Source** decides where the rule lands. `Platform` writes into the shared
-`platform-alert-rules` `AlertingRule` CR in `openshift-monitoring` (the backend
-creates it if missing); `User` targets a `PrometheusRule` the user picks or names,
-whose namespace and name the backend requires.
+**Source** decides where the rule lands.
+
+`Platform` writes into the shared `platform-alert-rules` `AlertingRule` CR in
+`openshift-monitoring` (the backend creates it if missing).
+
+`User` opens a grouped `PrometheusRule` picker: rules from every project the
+user can see are listed under their namespace, searchable by name or project,
+with a "Create a new PrometheusRule" row that opens a dialog for a name and
+project. Adding in the dialog only stages the target — the backend creates the
+`PrometheusRule` (or appends to it) when the alert is submitted. Projects
+labelled `openshift.io/cluster-monitoring=true` are not offered, because the
+backend refuses user rules in platform-managed `PrometheusRule`s.
 
 **Alert scope** and **affected component** accept `Automatic`, a static value, or
 `From label`, which writes `openshift_io_alert_rule_layer_from` /
@@ -129,6 +137,17 @@ say nothing:
   The field is optional, although both mockups mark it required.
 - **Stricter than the server**: severity is required, firing "after" needs a positive
   whole number of a unit, and a ticked runbook URL is required and must be http(s).
+- **PrometheusRule target**: the picker lists rules per project instead of asking
+  for a namespace first. The dialog accepts a DNS-subdomain name (each dot-separated
+  label of at most 63 characters) and defaults the project to the wizard's current
+  or the console's active namespace when the loaded project list offers it; it does
+  not create the resource, so an alert pointing at a name that already exists
+  appends to it when submitted. Externally managed (GitOps/operator) rules are not
+  listed. The cluster-wide listing is tried first and falls back to per-project
+  listings (25 at a time) when it is denied; a failed project is reported (a
+  warning when others succeeded, an error when none did), never silently dropped.
+  A failed *project* listing is reported as such, separately from a failed rule
+  listing.
 - **Create** is enabled only while every step is valid: earlier steps stay editable
   from the step nav after the review step is reached.
 - **Feature placement**: the wizard lives in `features/alert-management-api/`
@@ -140,9 +159,13 @@ Code layout (`web/src/features/alert-management-api/pages/create-alert-rule-page
 
 - `utils/` — pure model: `draft.ts` (shape + steps), `validate.ts`, `labels.ts`,
   `payload.ts` (draft → `CreateAlertRuleRequest`), `targets.ts`, `errors.ts`.
-  Validators and error mapping take `t` and return translated messages, so every
-  message is a literal `t()` call the i18n extractor can find
+  Validators return message *keys* that the UI translates at display, so every
+  key stays a literal the i18n extractor can resolve
 - `components/` — one component per step
+- `components/PrometheusRulePicker.tsx` and `CreatePrometheusRuleModal.tsx` — the
+  user-target picker and its create dialog; `hooks/usePrometheusRuleTargets.ts`
+  lists rules with one cluster-wide request when permitted, falling back to a
+  bounded per-project fan-out
 - `hooks/useRuleDraft.ts` — draft state. Steps, navigation and the footer are
   PatternFly's `Wizard`; the page uses PatternFly components only, no custom CSS
 
