@@ -24,7 +24,7 @@ The v2 Alert rules table SHALL offer a **Silence alert rule** row action that op
 
 ### Requirement: Prefill rule-level matchers
 
-The form SHALL prefill literal equality matchers for the selected rule's effective alert name and alert labels. The defaults MUST exclude OpenShift rule-management metadata and MUST NOT use labels from an individual alert instance or the table's filters.
+The form SHALL prefill literal equality matchers for the selected rule's name (as `alertname`, regardless of any configured `alertname` label) and static alert labels. The defaults MUST exclude template-valued labels and OpenShift rule-management metadata and MUST NOT use labels from an individual alert instance or the table's filters.
 
 #### Scenario: Rule has labels with special characters
 
@@ -40,7 +40,7 @@ The form SHALL prefill literal equality matchers for the selected rule's effecti
 
 ### Requirement: Respect silence creation access and namespace scope
 
-The row action SHALL require the existing silence creation permissions for the target scope. For namespace-only access, it SHALL require an explicit alert `namespace` label rather than assume that alerts use the namespace containing the rule resource or the currently selected project.
+The row action SHALL require the existing silence creation permissions for the target scope. For namespace-only access, it SHALL require a nonempty, static alert `namespace` label rather than assume that alerts use the namespace containing the rule resource or the currently selected project.
 
 #### Scenario: Namespace-scoped silence
 
@@ -50,5 +50,5 @@ The row action SHALL require the existing silence creation permissions for the t
 
 #### Scenario: Permission or target scope is unavailable
 
-- **WHEN** access checks are pending or denied, or namespace-only access is in effect and the rule lacks an explicit alert namespace
+- **WHEN** access checks are pending or denied, or namespace-only access is in effect and the alert `namespace` label is missing, empty, or templated
 - **THEN** the action does not open the create-silence form

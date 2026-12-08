@@ -144,7 +144,8 @@ function RuleActions({ rule }: { rule: ManagedRule }) {
 
   const labels = Object.fromEntries(
     nonMetadataLabelEntries(rule.labels ?? {}).filter(
-      ([name]) => !name.startsWith('openshift_io_'),
+      // exclude metadata and templates
+      ([name, value]) => !name.startsWith('openshift_io_') && !value.includes('{{'),
     ),
   );
 
@@ -156,7 +157,7 @@ function RuleActions({ rule }: { rule: ManagedRule }) {
           return (
             <SilenceActionItem
               key={key}
-              labels={{ ...labels, alertname: labels.alertname || rule.name }}
+              labels={{ ...labels, alertname: rule.name }}
               requireNamespace
             >
               {label}

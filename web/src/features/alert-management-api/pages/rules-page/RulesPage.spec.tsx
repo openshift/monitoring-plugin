@@ -578,7 +578,7 @@ it('navigates from the invoked inactive rule rather than the selected row', () =
   );
   expect(
     Object.fromEntries(new URLSearchParams(location.textContent)),
-    'Only the invoked rule name should be used as a fallback',
+    'The only matcher should be the invoked rule name',
   ).toEqual({
     alertname: rule.name,
   });
@@ -595,19 +595,29 @@ it('navigates from the invoked inactive rule rather than the selected row', () =
   });
 });
 
-it('uses only the effective rule labels and reviews access in the explicit alert namespace', () => {
+it('uses the rule name and static labels and reviews access in the explicit alert namespace', () => {
   const literalValue = 'api & worker+=?';
+  const ruleName = 'Example';
   const rule = makeRule({
+    name: ruleName,
     labels: {
-      alertname: 'EffectiveName',
+      alertname: 'ConfiguredName',
       namespace: 'team-b',
       service: literalValue,
+      severity: '{{ $labels.priority }}',
+      team: 'oncall-{{ $labels.team }}',
       openshift_io_prometheus_rule_namespace: 'owner-project',
       openshift_io_other_metadata: 'not a matcher',
     },
     alerts: [
       makeAlert({
-        labels: { alertname: 'EffectiveName', pod: 'api-1', namespace: 'instance-project' },
+        labels: {
+          alertname: ruleName,
+          pod: 'api-1',
+          namespace: 'instance-project',
+          severity: 'critical',
+          team: 'oncall-api',
+        },
       }),
     ],
   });
@@ -618,9 +628,9 @@ it('uses only the effective rule labels and reviews access in the explicit alert
   const url = new URL(action.getAttribute('href')!, window.location.href);
   expect(
     Object.fromEntries(url.searchParams),
-    'The link should preserve only rule-level alert labels',
+    'The link should use the rule name and omit templates, metadata, and instance labels',
   ).toEqual({
-    alertname: 'EffectiveName',
+    alertname: ruleName,
     namespace: 'team-b',
     service: literalValue,
   });
@@ -663,8 +673,8 @@ it.each([
   );
 });
 
-it.each([undefined, ''])(
-  'disables the silence action for namespace-only access when the alert namespace is missing or empty: %s',
+it.each([undefined, '', '{{ $labels.namespace }}'])(
+  'disables the silence action for namespace-only access when the alert namespace is not concrete: %s',
   (namespace) => {
     const rule = makeRule({
       labels: {
