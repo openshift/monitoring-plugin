@@ -1,0 +1,169 @@
+/** @vitest-environment jsdom */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ComponentProps, ReactNode } from 'react';
+
+import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { AlertSource } from '@/shared/types/types';
+
+const alertManagementFetch = vi.hoisted(() => vi.fn());
+vi.mock('@/shared/clients/alert-management-api/transport', () => ({ alertManagementFetch }));
+vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
+  ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),
+  useToast: () => ({ addToast: vi.fn() }),
+}));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, string | number>) =>
+      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => String(values?.[name] ?? name)),
+  }),
+}));
+
+const cpuId = `rid_${'a'.repeat(43)}`;
+const memoryId = `rid_${'b'.repeat(43)}`;
+const cpu = makeManagedRule({
+  id: cpuId,
+  name: 'High CPU',
+  source: AlertSource.Platform,
+  labels: { openshift_io_alert_rule_id: cpuId },
+});
+const memory = makeManagedRule({
+  id: memoryId,
+  name: 'High Memory',
+  source: AlertSource.Platform,
+  labels: { openshift_io_alert_rule_id: memoryId },
+});
+const dialogName = 'Disable alert rules?';
+
+function renderActions(props: ComponentProps<typeof RuleActionsDropdown>) {
+  const queryClient = new QueryClient();
+  const Wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+  return { ...render(<RuleActionsDropdown {...props} />, { wrapper: Wrapper }), queryClient };
+}
+
+async function openActions() {
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Actions/ })));
+  return screen.getByRole('menuitem', { name: /^Disable/ });
+}
+
+beforeAll(() => {
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+});
+
+beforeEach(() => {
+  alertManagementFetch.mockReset();
+});
+
+it('closes Actions when selection is cleared and re-enables it without reopening', async () => {
+  const props = {
+    selectedRuleIds: new Set([cpuId]),
+    filteredRules: [cpu],
+    onRulesDisabled: vi.fn(),
+  };
+  const { rerender } = renderActions(props);
+  await openActions();
+  const actions = screen.getByRole<HTMLButtonElement>('button', { name: /^Actions\s*1$/ });
+
+  rerender(<RuleActionsDropdown {...props} selectedRuleIds={new Set([cpuId, memoryId])} />);
+  expect(screen.getByRole('button', { name: /^Actions\s*2$/ }), 'The count follows selection').toBe(
+    actions,
+  );
+
+  rerender(<RuleActionsDropdown {...props} selectedRuleIds={new Set()} />);
+  expect(screen.getByRole('button', { name: 'Actions' }), 'No count is shown at zero').toBe(
+    actions,
+  );
+  expect(actions.disabled, 'Clearing selection disables the toggle').toBe(true);
+  await waitFor(() =>
+    expect(screen.queryByRole('menu'), 'Clearing selection dismisses the open menu').toBeNull(),
+  );
+
+  rerender(<RuleActionsDropdown {...props} />);
+  expect(actions.disabled, 'Selecting a rule enables the toggle again').toBe(false);
+  expect(screen.queryByRole('menu'), 'Selecting a rule does not reopen the menu').toBeNull();
+});
+
+it('includes the selection limit in the Disable tooltip', async () => {
+  renderActions({
+    selectedRuleIds: new Set(Array.from({ length: 101 }, (_, i) => `rule-${i}`)),
+    filteredRules: [],
+    onRulesDisabled: vi.fn(),
+  });
+  await openActions();
+  expect(
+    (await screen.findByRole('tooltip')).textContent,
+    'The tooltip gives the numeric limit',
+  ).toBe('Select no more than 100 alert rules.');
+});
+
+it('reviews only selected rules and does not change selection on cancel', async () => {
+  const onRulesDisabled = vi.fn();
+  renderActions({
+    selectedRuleIds: new Set([cpuId]),
+    filteredRules: [cpu, memory],
+    onRulesDisabled,
+  });
+  const disable = await openActions();
+  expect(screen.queryByRole('dialog'), 'Opening Actions alone does not open the review').toBeNull();
+  fireEvent.click(disable);
+
+  const dialog = within(screen.getByRole('dialog', { name: dialogName }));
+  const items = within(dialog.getByRole('region', { name: 'Alert rules to disable' }));
+  expect(items.getAllByRole('listitem'), 'Only the selected rule is reviewed').toHaveLength(1);
+  expect(items.getByText(cpu.name), 'The selected rule is present').toBeDefined();
+  expect(items.queryByText(memory.name), 'An unchecked rule is not reviewed').toBeNull();
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog'), 'Cancel closes the review').toBeNull();
+  expect(
+    onRulesDisabled,
+    'Cancel does not tell the parent to change selection',
+  ).not.toHaveBeenCalled();
+});
+
+it('blocks confirmation rather than silently narrowing the review when a rule disappears', async () => {
+  const props = {
+    selectedRuleIds: new Set([cpuId, memoryId]),
+    filteredRules: [cpu, memory],
+    onRulesDisabled: vi.fn(),
+  };
+  const { rerender } = renderActions(props);
+  fireEvent.click(await openActions());
+  rerender(<RuleActionsDropdown {...props} filteredRules={[memory]} />);
+
+  const dialog = within(screen.getByRole('dialog', { name: dialogName }));
+  expect(
+    dialog.getByText(/The selection changed/),
+    'The dialog explains the stale review',
+  ).toBeDefined();
+  expect(dialog.getByText(cpu.name), 'The missing rule is still shown in the review').toBeDefined();
+  const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: /Disable 2 alert rule/ });
+  expect(confirm.disabled, 'The stale review cannot be submitted').toBe(true);
+  fireEvent.click(confirm);
+  expect(alertManagementFetch, 'A stale review cannot send a PATCH').not.toHaveBeenCalled();
+});
+
+it('leaves Disable unavailable after closing an unconfirmed result if refresh fails', async () => {
+  alertManagementFetch.mockResolvedValue({ rules: [] });
+  const { queryClient } = renderActions({
+    selectedRuleIds: new Set([cpuId]),
+    filteredRules: [cpu],
+    onRulesDisabled: vi.fn(),
+  });
+  vi.spyOn(queryClient, 'invalidateQueries').mockRejectedValue(new Error('Refresh failed'));
+  fireEvent.click(await openActions());
+  fireEvent.click(screen.getByRole('button', { name: 'Disable 1 alert rule' }));
+  fireEvent.click(await screen.findByText('Close'));
+  expect(screen.queryByRole('dialog'), 'The result dialog is dismissed').toBeNull();
+
+  const disable = await openActions();
+  expect(
+    disable.getAttribute('aria-disabled'),
+    'The refresh requirement survives closing the dialog',
+  ).toBe('true');
+  expect((await screen.findByRole('tooltip')).textContent, 'The menu explains how to proceed').toBe(
+    'Refresh this page before trying to disable alert rules again.',
+  );
+});

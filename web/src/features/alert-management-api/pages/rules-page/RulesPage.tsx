@@ -11,7 +11,6 @@ import {
   PanelMainBody,
   SearchInput,
   Title,
-  Tooltip,
 } from '@patternfly/react-core';
 import { RhUiFilterFillIcon } from '@patternfly/react-icons';
 import { InnerScrollContainer } from '@patternfly/react-table';
@@ -26,6 +25,7 @@ import { ManageColumnsButton } from '@/features/alert-management-api/components/
 import { TableColumnsModal } from '@/features/alert-management-api/components/table/TableColumnsModal';
 import { useAlertManagementData } from '@/features/alert-management-api/hooks/useAlertManagementData';
 import { useAlertManagementSort } from '@/features/alert-management-api/hooks/useAlertManagementSort';
+import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
 import { RulesFilterPanel } from '@/features/alert-management-api/pages/rules-page/components/RulesFilterPanel';
 import { RulesTable } from '@/features/alert-management-api/pages/rules-page/components/RulesTable';
 import {
@@ -39,7 +39,7 @@ import {
   ruleLabel,
   toManagedRule,
 } from '@/features/alert-management-api/pages/rules-page/utils/rules';
-import { RuleFilterKey, RuleFilters } from '@/features/alert-management-api/types/types';
+import type { RuleFilterKey, RuleFilters } from '@/features/alert-management-api/types/types';
 import {
   parseFilterParams,
   serializeFilterParams,
@@ -182,12 +182,13 @@ export function AlertRulesManagementPage() {
                   />
                 </FlexItem>
                 <FlexItem>
-                  {/* TODO, keeping t & tooltip for later use */}
-                  <Tooltip content={t('Rule editing is not available yet')}>
-                    <Button variant="secondary" isAriaDisabled>
-                      {t('Actions')}
-                    </Button>
-                  </Tooltip>
+                  <RuleActionsDropdown
+                    selectedRuleIds={selected}
+                    filteredRules={filteredRules}
+                    onRulesDisabled={(ids) =>
+                      setSelected((current) => new Set([...current].filter((id) => !ids.has(id))))
+                    }
+                  />
                 </FlexItem>
                 <FlexItem>
                   <Button

@@ -1,0 +1,182 @@
+import { Button, Flex } from '@patternfly/react-core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-react';
+
+import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { AlertSource } from '@/shared/types/types';
+
+vi.mock('@/shared/clients/alert-management-api/transport', () => ({
+  alertManagementFetch: vi.fn().mockRejectedValue(new Error('Unexpected request in browser test')),
+}));
+
+function renderActions(source: AlertSource, isSelected = true) {
+  const id = `rid_${'a'.repeat(43)}`;
+  const rule = makeManagedRule({
+    id,
+    name: 'High CPU',
+    source,
+    labels: { openshift_io_alert_rule_id: id },
+  });
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Flex>
+        <RuleActionsDropdown
+          selectedRuleIds={new Set(isSelected ? [id] : [])}
+          filteredRules={[rule]}
+          onRulesDisabled={vi.fn()}
+        />
+        <Button>Create a new alert rule</Button>
+      </Flex>
+    </QueryClientProvider>,
+  );
+}
+
+it('opens the menu and confirmation by keyboard, then returns focus after cancel', async () => {
+  await renderActions(AlertSource.Platform);
+  const actions = page.getByRole('button', { name: 'Actions 1' });
+  actions.element().focus();
+  await userEvent.keyboard('{Enter}');
+
+  const disable = page.getByRole('menuitem', { name: /^Disable/ });
+  await expect.element(disable, { message: 'Opening Actions focuses its only item' }).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+
+  const dialog = page.getByRole('dialog', { name: 'Disable alert rules?' });
+  await expect.element(dialog, { message: 'Selecting Disable opens confirmation' }).toBeVisible();
+  await expect
+    .element(dialog, { message: 'The dialog uses the mockup subtitle' })
+    .toHaveAccessibleDescription('Stop the rule from running altogether.');
+  await expect
+    .element(dialog.getByText('Are you sure you want to disable 1 selected alert rule?'), {
+      message: 'A one-rule selection uses singular confirmation copy',
+    })
+    .toBeVisible();
+  await expect
+    .element(
+      dialog.getByText(
+        "Disabling an alert rule means you will no longer receive notifications when the conditions it monitors are met. This could lead to undetected issues that might impact your system's performance or availability.",
+      ),
+      { message: 'The dialog includes the mockup warning' },
+    )
+    .toBeVisible();
+  await expect
+    .element(disable, { message: 'The menu closes when the item is activated' })
+    .not.toBeInTheDocument();
+  await expect
+    .poll(() => dialog.element().contains(document.activeElement), {
+      message: 'Focus moves inside the dialog',
+    })
+    .toBe(true);
+  await expect
+    .element(dialog.getByRole('button', { name: 'Disable 1 alert rule' }), {
+      message: 'The count is included in the confirm label',
+    })
+    .toBeVisible();
+
+  await expect
+    .element(dialog.getByRole('button', { name: 'Silence instead' }), {
+      message: 'There is no silence action even for a single rule',
+    })
+    .not.toBeInTheDocument();
+
+  await userEvent.keyboard('{Escape}');
+  await expect
+    .element(dialog, { message: 'Escape dismisses the confirmation' })
+    .not.toBeInTheDocument();
+  await expect
+    .element(actions, { message: 'Dismissal restores focus to the Actions toggle' })
+    .toHaveFocus();
+});
+
+it('disables the Actions toggle when nothing is selected', async () => {
+  await renderActions(AlertSource.Platform, false);
+  const actions = page.getByRole('button', { name: 'Actions' });
+  await expect.element(actions, { message: 'An empty selection disables Actions' }).toBeDisabled();
+  await expect
+    .element(actions, { message: 'The toggle explains how to enable Actions' })
+    .toHaveAccessibleDescription('Select at least one alert rule.');
+  await expect
+    .element(page.getByRole('menu'), { message: 'The disabled toggle has no open menu' })
+    .not.toBeInTheDocument();
+});
+
+it('aligns the single described item with the toggle and dismisses the menu without opening the dialog', async () => {
+  await renderActions(AlertSource.Platform);
+  const actions = page.getByRole('button', { name: 'Actions 1' });
+  await actions.click();
+
+  const menu = page.getByRole('menu');
+  await expect.element(menu, { message: 'The menu opens on click' }).toBeVisible();
+  expect(menu.getByRole('menuitem').all(), 'Only Disable is offered').toHaveLength(1);
+  const disable = menu.getByRole('menuitem', { name: /^Disable/ });
+  const label = disable.getByText('Disable', { exact: true });
+  const description = disable.getByText('Stop the rule from running and sending alerts.');
+  await expect
+    .element(description, { message: 'Disable has the mockup description' })
+    .toBeVisible();
+  expect(
+    Number(getComputedStyle(label.element()).fontWeight),
+    'Disable has a bold label',
+  ).toBeGreaterThanOrEqual(600);
+  expect(
+    parseFloat(getComputedStyle(description.element()).fontSize),
+    'The description is smaller than the label',
+  ).toBeLessThan(parseFloat(getComputedStyle(label.element()).fontSize));
+  expect(
+    description.element().getBoundingClientRect().top,
+    'The description is below the label',
+  ).toBeGreaterThan(label.element().getBoundingClientRect().top);
+  await expect
+    .poll(
+      () =>
+        Math.abs(
+          menu.element().closest('.pf-v6-c-menu')!.getBoundingClientRect().left -
+            actions.element().getBoundingClientRect().left,
+        ),
+      { message: 'The menu and toggle have the same leading edge' },
+    )
+    .toBeLessThan(1);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(menu, { message: 'Escape dismisses the menu' }).not.toBeInTheDocument();
+  await actions.click();
+  await page.getByRole('button', { name: 'Create a new alert rule' }).click();
+  await expect
+    .element(menu, { message: 'Clicking outside dismisses the menu' })
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole('dialog'), { message: 'Dismissal does not open confirmation' })
+    .not.toBeInTheDocument();
+});
+
+it.each(['pointer', 'keyboard'] as const)(
+  'explains why Disable is unavailable to %s users',
+  async (input) => {
+    await renderActions(AlertSource.User);
+    const actions = page.getByRole('button', { name: 'Actions 1' });
+    const disable = page.getByRole('menuitem', { name: /^Disable/ });
+    if (input === 'pointer') {
+      await actions.click();
+      await disable.hover();
+    } else {
+      actions.element().focus();
+      await userEvent.keyboard('{Enter}');
+      await expect
+        .element(disable, { message: 'The unavailable action can receive focus' })
+        .toHaveFocus();
+    }
+    await expect
+      .element(page.getByRole('tooltip'), {
+        message: 'The selection restriction is discoverable',
+      })
+      .toHaveTextContent('Only platform alert rules can be disabled.');
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .element(page.getByRole('dialog', { name: 'Disable alert rules?' }), {
+        message: 'Keyboard activation cannot bypass ineligibility',
+      })
+      .not.toBeInTheDocument();
+  },
+);

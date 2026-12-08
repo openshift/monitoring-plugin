@@ -16,6 +16,7 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@openshift-console/dynamic-plugin-sdk/lib/api/common-types')),
   ...(await vi.importActual('./src/shared/test-utils/sdk-const-enums')),
   RedExclamationCircleIcon: (await import('@patternfly/react-icons')).RhUiErrorFillIcon,
+  useToast: () => ({ addToast: vi.fn() }),
 }));
 
 vi.mock('react-i18next', () => ({

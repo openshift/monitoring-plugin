@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from 'react-router';
 
 import { processAlertManagementData } from '@/features/alert-management-api/hooks/useAlertManagementData';
+import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
 import { AlertRulesManagementPage } from '@/features/alert-management-api/pages/rules-page/RulesPage';
 import {
   getMockAlertsResponse,
@@ -20,6 +21,10 @@ const state = vi.hoisted(() => ({
   silencesError: false,
   hasCachedData: false,
 }));
+vi.mock('@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown', () => ({
+  RuleActionsDropdown: vi.fn(() => <button type="button">Actions</button>),
+}));
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: Record<string, string | number>) =>
@@ -111,6 +116,7 @@ function renderPageWithHistory(search: string) {
 const tableRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
 
 beforeEach(() => {
+  vi.mocked(RuleActionsDropdown).mockClear();
   state.rules = structuredClone(rules);
   state.loading = false;
   state.error = false;
@@ -298,6 +304,45 @@ it('selects only the current page and indicates partial selection', () => {
   ).toHaveLength(21);
   expect(screen.getByRole('button', { name: 'Actions' })).toBeDefined();
   expect(screen.queryByText(/\d+ selected/)).toBeNull();
+});
+
+it('passes the filtered rules and cross-page selection to Actions and deselects confirmed rules', () => {
+  const firstRule = fixtureRule('AlertmanagerReceiversNotConfigured');
+  const laterRule = fixtureRule('WorkloadVolumeFull');
+  const actions = vi.mocked(RuleActionsDropdown);
+  renderPage();
+
+  fireEvent.click(screen.getByRole('checkbox', { name: `Select ${firstRule.name}` }));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Go to next page' })[0]);
+  fireEvent.click(screen.getByRole('checkbox', { name: `Select ${laterRule.name}` }));
+
+  const { filteredRules, selectedRuleIds, onRulesDisabled } = actions.mock.lastCall![0];
+  expect(filteredRules, 'Actions receives the full result, not just the visible page').toHaveLength(
+    state.rules.length,
+  );
+  expect(selectedRuleIds, 'Actions receives selected IDs across pages').toEqual(
+    new Set([firstRule.id, laterRule.id]),
+  );
+
+  act(() => onRulesDisabled(new Set([laterRule.id])));
+  expect(
+    actions.mock.lastCall![0].selectedRuleIds,
+    'The page removes only the IDs reported as disabled',
+  ).toEqual(new Set([firstRule.id]));
+  expect(
+    screen.getByRole<HTMLInputElement>('checkbox', { name: `Select ${laterRule.name}` }).checked,
+    'The confirmed row is unchecked in the table',
+  ).toBe(false);
+
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search by rule name' }), {
+    target: { value: laterRule.name },
+  });
+  const filteredActions = actions.mock.lastCall![0];
+  expect(filteredActions.selectedRuleIds.size, 'Changing the filter clears selection').toBe(0);
+  expect(
+    filteredActions.filteredRules.map(({ id }) => id),
+    'Actions receives only the rows matching the filter',
+  ).toEqual([laterRule.id]);
 });
 
 it('opens and closes the reusable filter panel', () => {
