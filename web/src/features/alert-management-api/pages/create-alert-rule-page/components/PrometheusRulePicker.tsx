@@ -28,6 +28,7 @@ import { filterPrometheusRuleGroups } from '@/features/alert-management-api/page
 import { validatePlacement } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/validate';
 import type { RuleMessage } from '@/features/alert-management-api/pages/create-alert-rule-page/utils/validate';
 import { DataTestIDs } from '@/shared/constants/data-test';
+import { useBoolean } from '@/shared/hooks/useBoolean';
 
 const CREATE_NEW_RULE = 'create-new-rule';
 const ERROR_ID = 'create-alert-rule-prometheus-rule-error';
@@ -43,11 +44,22 @@ export const PrometheusRulePicker = ({
   onChange: DraftUpdate;
 }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
-  const [isOpen, setIsOpen] = useState(false);
+  const { value: isOpen, setValue: setIsOpen } = useBoolean();
   const [search, setSearch] = useState('');
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const { value: isCreateOpen, setValue: setIsCreateOpen } = useBoolean();
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const { groups, isLoading, error, failedProjects, refetch } = usePrometheusRuleTargets(isOpen);
+  const {
+    groups,
+    isLoading,
+    error: loadError,
+    failedProjects,
+    projectCount,
+    refetch,
+  } = usePrometheusRuleTargets();
+  const projectsFailed = loadError === 'namespaces';
+  const allProjectsFailed = projectCount > 0 && failedProjects.length === projectCount;
+  const rulesFailed = loadError === 'rules' || allProjectsFailed;
+  const someProjectsFailed = !rulesFailed && failedProjects.length > 0;
 
   const placementError: RuleMessage | null = validatePlacement(placement);
   const selectedValue =
@@ -62,7 +74,7 @@ export const PrometheusRulePicker = ({
           namespace: placement.namespace,
         });
   const visibleGroups = filterPrometheusRuleGroups(groups, search);
-  const showEmpty = !isLoading && error === null && visibleGroups.length === 0;
+  const showEmpty = !isLoading && !projectsFailed && !rulesFailed && visibleGroups.length === 0;
 
   const setOpenState = (open: boolean) => {
     setIsOpen(open);
@@ -117,7 +129,7 @@ export const PrometheusRulePicker = ({
             onKeyDown={(event) => {
               // The menu is portalled to the body, so Tab cannot reach the
               // search field by DOM order; move focus there explicitly.
-              if (isOpen && event.key === 'Tab') {
+              if (isOpen && event.key === 'Tab' && !event.shiftKey) {
                 event.preventDefault();
                 searchInputRef.current?.focus();
               }
@@ -173,21 +185,21 @@ export const PrometheusRulePicker = ({
           </SelectGroup>
         ))}
       </Select>
-      {error === 'namespaces' && (
+      {projectsFailed && (
         <Alert isInline variant="danger" title={t('Projects could not be loaded.')}>
           <Button variant="link" isInline onClick={refetch}>
             {t('Retry')}
           </Button>
         </Alert>
       )}
-      {error === 'rules' && (
+      {rulesFailed && (
         <Alert isInline variant="danger" title={t('PrometheusRules could not be loaded.')}>
           <Button variant="link" isInline onClick={refetch}>
             {t('Retry')}
           </Button>
         </Alert>
       )}
-      {failedProjects > 0 && (
+      {someProjectsFailed && (
         <Alert isInline variant="warning" title={t('Some PrometheusRules could not be listed.')} />
       )}
       <FieldNote>

@@ -155,17 +155,23 @@ const openCreateRuleDialog = async () => {
   );
 };
 
+const selectProject = async (project: string) => {
+  fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect));
+  await act(async () => {
+    fireEvent.click(await screen.findByRole('option', { name: project }));
+  });
+};
+
 const addNewRule = async (name: string, project = 'team-a') => {
   await openCreateRuleDialog();
   fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleNameInput), {
     target: { value: name },
   });
-  await screen.findByRole('option', { name: project });
-  fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect), {
-    target: { value: project },
-  });
+  await selectProject(project);
   fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleAddButton));
 };
+
+const forbidden = Object.assign(new Error('forbidden'), { response: { status: 403 } });
 
 describe('CreateAlertRulePage', () => {
   it('opens on the first of the three MVP steps, with Next enabled', () => {
@@ -563,14 +569,68 @@ describe('CreateAlertRulePage', () => {
     fireEvent.change(input, { target: { value: 'team-a-extra-rules' } });
     expect(input.getAttribute('aria-invalid')).not.toBe('true');
 
-    await screen.findByRole('option', { name: 'team-a' });
-    fireEvent.change(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect), {
-      target: { value: 'team-a' },
-    });
+    await selectProject('team-a');
 
     expect(add().disabled).toBe(false);
     fireEvent.click(add());
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('filters the projects in the create dialog', async () => {
+    renderPage();
+    fillRequiredFields();
+    selectUserSource();
+    await openCreateRuleDialog();
+
+    await act(async () =>
+      fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect)),
+    );
+
+    const search = await screen.findByRole('textbox', { name: 'Find a project' });
+    const toggle = byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect);
+    fireEvent.keyDown(toggle, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).not.toBe(search);
+    fireEvent.keyDown(toggle, { key: 'Tab' });
+    expect(document.activeElement).toBe(search);
+
+    const menu = screen.getByRole('listbox');
+    expect(document.getElementById('create-prometheus-rule-focus-trap')?.contains(menu)).toBe(true);
+    expect(menu.closest('.pf-v6-c-modal-box__body')).toBeNull();
+    expect(screen.getByRole('option', { name: 'team-a' })).toBeDefined();
+    expect(screen.getByRole('option', { name: 'team-b' })).toBeDefined();
+
+    fireEvent.change(search, { target: { value: 'TEAM-B' } });
+    expect(screen.queryByRole('option', { name: 'team-a' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'team-b' })).toBeDefined();
+  });
+
+  it('closes the project menu on Escape without closing the dialog', async () => {
+    renderPage();
+    fillRequiredFields();
+    selectUserSource();
+    await openCreateRuleDialog();
+
+    fireEvent.click(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect));
+    const search = await screen.findByRole('textbox', { name: 'Find a project' });
+    await act(async () => fireEvent.keyDown(search, { key: 'Escape' }));
+
+    expect(
+      byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect).getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('false');
+    expect(screen.getByRole('dialog')).toBeDefined();
+  });
+
+  it('trims surrounding whitespace from a new PrometheusRule name', async () => {
+    renderPage();
+    fillRequiredFields();
+    selectUserSource();
+    await addNewRule('  team-a-extra-rules  ');
+
+    expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PrometheusRuleSelect).textContent).toContain(
+      'team-a-extra-rules (namespace: team-a)',
+    );
   });
 
   it('marks only the field that lost focus as invalid', async () => {
@@ -584,10 +644,11 @@ describe('CreateAlertRulePage', () => {
     ) as HTMLInputElement;
     const project = byTestId(
       DataTestIDs.CreateAlertRuleWizard.PrometheusRuleProjectSelect,
-    ) as HTMLSelectElement;
+    ) as HTMLButtonElement;
 
     fireEvent.blur(name);
     expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(project.getAttribute('aria-required')).toBe('true');
     expect(project.getAttribute('aria-invalid')).not.toBe('true');
     expect(screen.queryByText('A project is required')).toBeNull();
 
@@ -665,6 +726,17 @@ describe('CreateAlertRulePage', () => {
     expect(byTestId(DataTestIDs.CreateAlertRuleWizard.PlatformTargetInput)).toBeNull();
   });
 
+  it('asks for a rule selection rather than a namespace when nothing is selected', async () => {
+    renderPage();
+    fillRequiredFields();
+    selectUserSource();
+    const toggle = await openRulePicker();
+    await act(async () => fireEvent.keyDown(toggle, { key: 'Escape' }));
+
+    expect(screen.getByText('PrometheusRule selection is required')).toBeDefined();
+    expect(screen.queryByText('A namespace is required')).toBeNull();
+  });
+
   it('filters PrometheusRules by name or project', async () => {
     renderPage();
     selectUserSource();
@@ -686,8 +758,11 @@ describe('CreateAlertRulePage', () => {
     selectUserSource();
     const toggle = await openRulePicker();
 
-    fireEvent.keyDown(toggle, { key: 'Tab' });
     const search = screen.getByRole('textbox', { name: 'Find by name or project' });
+    fireEvent.keyDown(toggle, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).not.toBe(search);
+
+    fireEvent.keyDown(toggle, { key: 'Tab' });
     expect(document.activeElement).toBe(search);
 
     // Tab inside the menu must not close it.
@@ -714,7 +789,8 @@ describe('CreateAlertRulePage', () => {
   it('warns when only some projects could be listed', async () => {
     vi.mocked(k8sListItems)
       .mockResolvedValueOnce([{ metadata: { name: 'team-a' } }, { metadata: { name: 'team-b' } }])
-      .mockRejectedValueOnce(new Error('forbidden'))
+      .mockRejectedValueOnce(forbidden)
+      .mockRejectedValueOnce(forbidden)
       .mockResolvedValueOnce([{ metadata: { name: 'create-new', namespace: 'team-b' } }]);
     renderPage();
     selectUserSource();
@@ -740,7 +816,8 @@ describe('CreateAlertRulePage', () => {
   it('shows a load error but still allows creating a PrometheusRule', async () => {
     vi.mocked(k8sListItems)
       .mockResolvedValueOnce([{ metadata: { name: 'team-a' } }])
-      .mockRejectedValueOnce(new Error('forbidden'));
+      .mockRejectedValueOnce(forbidden)
+      .mockRejectedValueOnce(forbidden);
     renderPage();
     selectUserSource();
     await openRulePicker();
