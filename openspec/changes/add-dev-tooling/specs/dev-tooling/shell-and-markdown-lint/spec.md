@@ -7,7 +7,7 @@ Catches defects and formatting drift in the repository's bash scripts and Markdo
 ## ADDED Requirements
 
 ### Requirement: Shell scripts are statically analyzed and format-checked
-Every bash script in the repository that is not listed in the shell lint exclusion baseline SHALL pass a static shell analyzer and a shell formatting check, run through one Make target.
+Every bash script (`*.sh` file) in the repository that is not listed in the shell lint exclusion baseline SHALL pass a static shell analyzer and a shell formatting check, run through one Make target.
 
 #### Scenario: Shell defect
 - **WHEN** a checked script expands a variable without quotes where the analyzer flags it
@@ -33,7 +33,7 @@ Every Markdown document in the repository that is not in a dependency, build, or
 - **THEN** it installs the pinned standalone linter through the shared tool declarations and runs, without any npm script or package
 
 ### Requirement: Shell lint covers the repository with a shrinking baseline
-The shell linter SHALL check every bash script in the repository except those matched by a version-controlled exclusion file with gitignore-style patterns. The file SHALL hold all exclusions, including generated and dependency directories, which SHALL NOT be scanned.
+The shell linter SHALL check every bash script (`*.sh` file) in the repository except those matched by a version-controlled exclusion file with gitignore-style patterns. The file SHALL hold all exclusions, including generated and dependency directories, which SHALL NOT be scanned.
 
 #### Scenario: New script anywhere
 - **WHEN** a pull request adds a script in a directory that had no scripts before (for example `tools/x.sh`)
@@ -83,7 +83,7 @@ Lint targets SHALL only check and SHALL NOT modify files. Separate format target
 
 #### Scenario: Format fixes files
 - **WHEN** a contributor runs a format target
-- **THEN** fixable formatting issues in checked files are rewritten in place, and baselined scripts are not touched
+- **THEN** fixable formatting issues in checked files are rewritten in place, and baselined scripts are not touched unless named explicitly in the restricted file list
 
 #### Scenario: Lint failure points to format
 - **WHEN** a shell or Markdown lint target fails

@@ -62,6 +62,7 @@ lint: lint-frontend lint-backend lint-shell lint-markdown
 .PHONY: lint-frontend
 lint-frontend:
 	cd web && npm run lint
+	cd web && npm run lint:tsc
 	cd web && npm run lint:tsc:cypress
 
 .PHONY: lint-shell

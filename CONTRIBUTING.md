@@ -506,6 +506,11 @@ make lint
 make format
 ```
 
+`make format` stops at the first target that fails, such as an ESLint error that
+`--fix` cannot resolve. Run `make -k format` to apply the remaining fixes anyway, or run
+the individual targets (`format-frontend`, `format-backend`, `format-shell`,
+`format-markdown`).
+
 #### Pushes fail with `cannot open web/.husky/_/husky.sh`
 
 In a checkout where husky (git hook definitions) was never generated (a fresh clone or
