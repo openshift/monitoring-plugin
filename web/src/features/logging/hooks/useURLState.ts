@@ -53,7 +53,7 @@ const SHOW_STATS_PARAM_KEY = 'showStats';
 const TIMEZONE_PARAM_KEY = 'tz';
 const STORED_TIMEZONE_KEY = 'logging-view-plugin/timezone';
 
-// Read storage when navigation removes URL range parameters, rather than using a mount-time snapshot.
+// Read storage after navigation removes URL range parameters, not from a mount-time snapshot.
 const getStoredTimeRange = (): TimeRange | null => {
   try {
     const stored = window.localStorage.getItem(STORED_TIME_RANGE_KEY);

@@ -12,7 +12,7 @@ import { getSchema } from '@/features/logging/utils/value-utils';
 
 interface LogsAlertMetricsProps {
   rule?: Rule;
-} 
+}
 
 const LOKI_TENANT_LABEL_KEY = 'tenantId';
 
