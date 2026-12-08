@@ -49,7 +49,11 @@ const getSelectedOptionIndex = ({
     durationKey = DEFAULT_TIME_RANGE_DURATION;
   }
 
-  return timeRangeOptions.findIndex((option) => option.key === durationKey) ?? 1;
+  // Explicit ranges outside the preset list must use the custom-range option.
+  const optionIndex = timeRangeOptions.findIndex((option) => option.key === durationKey);
+  return optionIndex >= 0
+    ? optionIndex
+    : timeRangeOptions.findIndex((option) => option.key === CUSTOM_TIME_RANGE_KEY);
 };
 
 export const TimeRangeDropdown: FC<TimeRangeDropdownProps> = ({

@@ -556,7 +556,12 @@ describe('Logs Page', () => {
     );
     cy.intercept(CONFIG_URL_MATCH, { logging: configResponse }).as('config');
 
-    cy.visit(LOGS_PAGE_URL);
+    // Test the administrator default without persistence from earlier tests.
+    cy.visit(LOGS_PAGE_URL, {
+      onBeforeLoad: (win) => {
+        win.localStorage.removeItem('logging-view-plugin.time-range');
+      },
+    });
 
     cy.byTestID(TestIds.TimeRangeDropdown).find('button').should('contain', 'Last 15 minutes');
     cy.byTestID(TestIds.ToggleHistogramButton).click();

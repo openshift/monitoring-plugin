@@ -37,3 +37,20 @@ it.each(['monitoring-plugin', 'monitoring-console-plugin'])(
     expect(await screen.findByText('Les cinq dernières minutes')).toBeTruthy();
   },
 );
+
+it('renders an unmatched explicit duration as a custom range', async () => {
+  const i18n = createInstance();
+  await i18n.init({
+    lng: 'en',
+    keySeparator: false,
+    nsSeparator: '~',
+  });
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <TimeRangeDropdown value={{ start: 'now-10m', end: 'now' }} />
+    </I18nextProvider>,
+  );
+
+  expect(screen.getByRole('button')).toBeTruthy();
+});

@@ -53,6 +53,16 @@ const SHOW_STATS_PARAM_KEY = 'showStats';
 const TIMEZONE_PARAM_KEY = 'tz';
 const STORED_TIMEZONE_KEY = 'logging-view-plugin/timezone';
 
+// Read storage when navigation removes URL range parameters, rather than using a mount-time snapshot.
+const getStoredTimeRange = (): TimeRange | null => {
+  try {
+    const stored = window.localStorage.getItem(STORED_TIME_RANGE_KEY);
+    return stored ? JSON.parse(stored) : null;
+  } catch {
+    return null;
+  }
+};
+
 export const DEFAULT_TENANT = 'application';
 const DEFAULT_SHOW_RESOURCES = '0';
 const DEFAULT_SHOW_STATS = '0';
@@ -138,7 +148,12 @@ export const useURLState = ({
   );
   // Explicit URL and saved user selections take precedence over the administrator default.
   const timeRange = useMemo(
-    () => getEffectiveTimeRange(urlTimeRange, storedTimeRange, config.defaultTimeRange),
+    () =>
+      getEffectiveTimeRange(
+        urlTimeRange,
+        urlTimeRange ? storedTimeRange : getStoredTimeRange(),
+        config.defaultTimeRange,
+      ),
     [urlTimeRange, storedTimeRange, config.defaultTimeRange],
   );
 
