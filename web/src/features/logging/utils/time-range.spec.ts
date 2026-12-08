@@ -14,10 +14,21 @@ describe('Time Range', () => {
     const savedRange = { start: 'now-5m', end: 'now' };
     const urlRange = { start: 'now-30m', end: 'now' };
 
-    expect(getEffectiveTimeRange(undefined, undefined, '15m')).toEqual(configuredRange);
-    expect(getEffectiveTimeRange(undefined, savedRange, '15m')).toEqual(savedRange);
-    expect(getEffectiveTimeRange(urlRange, savedRange, '15m')).toEqual(urlRange);
-    expect(getEffectiveTimeRange(undefined, undefined, 'unsupported')).toEqual({
+    expect(getEffectiveTimeRange({ configuredDefaultTimeRange: '15m' })).toEqual(configuredRange);
+    expect(
+      getEffectiveTimeRange({
+        storedTimeRange: savedRange,
+        configuredDefaultTimeRange: '15m',
+      }),
+    ).toEqual(savedRange);
+    expect(
+      getEffectiveTimeRange({
+        urlTimeRange: urlRange,
+        storedTimeRange: savedRange,
+        configuredDefaultTimeRange: '15m',
+      }),
+    ).toEqual(urlRange);
+    expect(getEffectiveTimeRange({ configuredDefaultTimeRange: 'unsupported' })).toEqual({
       start: 'now-1h',
       end: 'now',
     });

@@ -40,11 +40,15 @@ export const timeRangeFromDuration = (duration: string): TimeRange => ({
   end: 'now',
 });
 
-export const getEffectiveTimeRange = (
-  urlTimeRange: TimeRange | undefined,
-  storedTimeRange: TimeRange | null | undefined,
-  configuredDefaultTimeRange: string | undefined,
-): TimeRange => {
+export const getEffectiveTimeRange = ({
+  urlTimeRange,
+  storedTimeRange,
+  configuredDefaultTimeRange,
+}: {
+  urlTimeRange?: TimeRange;
+  storedTimeRange?: TimeRange | null;
+  configuredDefaultTimeRange?: string;
+}): TimeRange => {
   if (urlTimeRange) {
     return urlTimeRange;
   }

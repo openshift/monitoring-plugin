@@ -149,11 +149,11 @@ export const useURLState = ({
   // Explicit URL and saved user selections take precedence over the administrator default.
   const timeRange = useMemo(
     () =>
-      getEffectiveTimeRange(
+      getEffectiveTimeRange({
         urlTimeRange,
-        urlTimeRange ? storedTimeRange : getStoredTimeRange(),
-        config.defaultTimeRange,
-      ),
+        storedTimeRange: urlTimeRange ? storedTimeRange : getStoredTimeRange(),
+        configuredDefaultTimeRange: config.defaultTimeRange,
+      }),
     [urlTimeRange, storedTimeRange, config.defaultTimeRange],
   );
 

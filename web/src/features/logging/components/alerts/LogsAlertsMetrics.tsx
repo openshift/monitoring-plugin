@@ -26,7 +26,12 @@ const LogsAlertMetrics: FC<LogsAlertMetricsProps> = ({ rule }) => {
   const [timeRange, setTimeRange] = useState<TimeRange | undefined>();
   // Keep the dropdown and Loki query on the same effective range.
   const effectiveTimeRange = useMemo(
-    () => timeRange ?? getEffectiveTimeRange(undefined, storedTimeRange, config.defaultTimeRange),
+    () =>
+      timeRange ??
+      getEffectiveTimeRange({
+        storedTimeRange,
+        configuredDefaultTimeRange: config.defaultTimeRange,
+      }),
     [timeRange, storedTimeRange, config.defaultTimeRange],
   );
 
