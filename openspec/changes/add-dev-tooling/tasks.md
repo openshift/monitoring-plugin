@@ -51,6 +51,16 @@
 - [x] 3.1 Update `Dockerfile.test` (D4) to run `make tools`. Verify: `podman build -f Dockerfile.test .` succeeds, and running it fails when a broken script is added anywhere outside the baseline. Check how the Prow lint job invokes the image, and apply the `lint-frontend` fallback if it overrides the entrypoint.
 - [x] 3.2 Update `AGENTS.md`: add `make tools` to the setup steps, and add `make lint-shell` and `make lint-markdown` to the pre-PR checks, and document `make format-shell` and `make format-markdown`. Verify: `make lint-frontend` and `make test-translations` still pass.
 
+## 4. Review feedback
+
+- [x] 4.1 Replace `scripts/shell-files.sh` with ripgrep (D2): add `rg` to `Makefile.tools`, and move the `lint-shell`/`format-shell` logic into `scripts/shell-lint.sh`. Verify: `make lint-shell` lists the same scripts as before, a broken script outside the baseline fails it, and `make tools` installs `rg`.
+- [x] 4.2 Move the hook to pre-push (D5): delete `web/.husky/pre-commit`, and run `make lint-shell lint-markdown` from `web/.husky/pre-push` without modifying files.
+- [x] 4.3 Add `make format`, `format-frontend` and `format-backend` (D5), and have `lint-backend`, `lint-shell` and `lint-markdown` point to `make format` on failure. Verify: a fixable violation fails lint with the hint, and `make format` fixes it.
+- [x] 4.4 `make install` installs the tools; update `AGENTS.md` and `CONTRIBUTING.md` (setup, `make lint`, `make format`, pre-push troubleshooting) and remove the duplicated husky paragraph.
+- [x] 4.5 Use one path style across `.shellignore`, `.gitignore` and `.dockerignore` (D2).
+
 ## Workflow follow-up
 
 - Shrink the `.shellignore` baseline (`.agents/`, `web/i18n-scripts/`) to empty by fixing those scripts.
+- Enable `MD060` in `.rumdl.toml` and reformat existing tables.
+- Pin the Go toolchain for local development (a `toolchain` line in `go.mod`).

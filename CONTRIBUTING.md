@@ -49,11 +49,6 @@ Before you start contributing, ensure you have the following tools installed:
    make install
    ```
 
-   `make install` runs `npm install` in `web/`, whose `prepare` script installs the
-   Git hooks (`web/.husky/pre-commit` and `pre-push`). Run it in every fresh clone or
-   new `git worktree` before committing; see
-   [Commits fail with `husky.sh` not found](#commits-fail-with-huskysh-not-found).
-
 3. **Verify setup**:
 
    ```bash
@@ -502,19 +497,19 @@ return <Title>Alerting rules</Title>;
 
 #### Lint failures on push
 
-The frontend linter runs automatically from a `pre-push` hook (`web/.husky/pre-push`).
-To check manually before pushing, run:
+The shell, Markdown and frontend linters run automatically from a `pre-push` hook
+(`web/.husky/pre-push`). To check manually before pushing, and to apply the automatic
+fixes, run:
 
 ```bash
-make lint-frontend
+make lint
+make format
 ```
 
-#### Commits fail with `husky.sh` not found
+#### Pushes fail with `cannot open web/.husky/_/husky.sh`
 
-The hooks source `web/.husky/_/husky.sh`, which `husky install` generates and Git
-ignores. In a checkout where it was never generated (a fresh clone or new worktree, or
-after `npm ci --ignore-scripts`), `git commit` fails with
-`cannot open web/.husky/_/husky.sh`. Install it with:
+In a checkout where husky (git hook definitions) was never generated (a fresh clone or
+new worktree, or after `npm ci --ignore-scripts`), `git push` will fail. Install it with:
 
 ```bash
 make install-frontend

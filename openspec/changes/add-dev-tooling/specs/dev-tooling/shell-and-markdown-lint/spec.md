@@ -33,7 +33,7 @@ Every Markdown document in the repository that is not in a dependency, build, or
 - **THEN** it installs the pinned standalone linter through the shared tool declarations and runs, without any npm script or package
 
 ### Requirement: Shell lint covers the repository with a shrinking baseline
-The shell linter SHALL check every bash script in the repository except those matched by a version-controlled exclusion file with gitignore-style patterns. The file SHALL hold all exclusions, including generated and dependency directories, which SHALL NOT be scanned. Every exact file entry SHALL refer to an existing file.
+The shell linter SHALL check every bash script in the repository except those matched by a version-controlled exclusion file with gitignore-style patterns. The file SHALL hold all exclusions, including generated and dependency directories, which SHALL NOT be scanned.
 
 #### Scenario: New script anywhere
 - **WHEN** a pull request adds a script in a directory that had no scripts before (for example `tools/x.sh`)
@@ -46,10 +46,6 @@ The shell linter SHALL check every bash script in the repository except those ma
 #### Scenario: Excluded directory
 - **WHEN** the exclusion file lists a directory such as `node_modules/`
 - **THEN** no script under any matching directory, at any depth, is checked
-
-#### Scenario: Stale baseline entry
-- **WHEN** the exclusion file lists an exact file path that no longer exists
-- **THEN** the shell lint target exits non-zero and names the stale entry
 
 #### Scenario: Nothing to check
 - **WHEN** every script in the repository is baselined
@@ -79,7 +75,7 @@ The Markdown linter SHALL check every Markdown document in the repository, with 
 - **THEN** the Markdown lint target reports it, and formatting it keeps it valid for `openspec validate`
 
 ### Requirement: Formatting is separate from lint
-Lint targets SHALL only check and SHALL NOT modify files. Separate format targets SHALL apply the automatic fixes for shell formatting and Markdown, over the same file set that lint checks, optionally restricted to a given list of files. A pre-commit hook SHALL check staged shell scripts and Markdown docs with the lint targets and, if they fail, format them and block the commit.
+Lint targets SHALL only check and SHALL NOT modify files. Separate format targets SHALL apply the automatic fixes for shell formatting and Markdown, over the same file set that lint checks, optionally restricted to a given list of files, and one command SHALL run every format target. When a lint target fails, it SHALL name the format command. A pre-push hook SHALL run the shell and Markdown lint targets and SHALL NOT modify files.
 
 #### Scenario: Lint does not modify files
 - **WHEN** a contributor or CI runs a lint target on files with fixable issues
@@ -89,17 +85,17 @@ Lint targets SHALL only check and SHALL NOT modify files. Separate format target
 - **WHEN** a contributor runs a format target
 - **THEN** fixable formatting issues in checked files are rewritten in place, and baselined scripts are not touched
 
-#### Scenario: Pre-commit formatting
-- **WHEN** a contributor commits a staged script or doc with fixable formatting issues
-- **THEN** the hook formats the file in the working tree, does not stage it, and the commit is not created
+#### Scenario: Lint failure points to format
+- **WHEN** a shell or Markdown lint target fails
+- **THEN** it tells the contributor to run the format command
 
-#### Scenario: Pre-commit unfixable issue
-- **WHEN** a contributor commits a staged script or doc with an issue that formatting cannot fix
-- **THEN** the hook reports the issue and the commit is not created
+#### Scenario: Pre-push lint failure
+- **WHEN** a contributor pushes while a script or doc fails the lint targets
+- **THEN** the hook reports the issues, leaves the files unchanged, and the push is aborted
 
-#### Scenario: Clean staged files
-- **WHEN** every staged script and doc passes the lint targets
-- **THEN** the commit is created unchanged
+#### Scenario: Clean push
+- **WHEN** every script and doc passes the lint targets
+- **THEN** the hook continues with the frontend checks
 
 ### Requirement: Lint is enforced in CI
 The CI lint job SHALL run the shell and Markdown lint targets alongside the existing frontend lint.

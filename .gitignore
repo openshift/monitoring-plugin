@@ -1,6 +1,6 @@
 .devcontainer/dev.env
 .DS_Store
-.vscode
+.vscode/
 web/cypress/screenshots/
 web/cypress/export-env.sh
 web/screenshots/
@@ -16,7 +16,7 @@ plugin-backend
 # Leave these permanently for backwards compatability for backporting
 node_modules/
 dist/
-.devspace
+.devspace/
 web/po-files/
 .claude/commands/configs
 .agents/local/

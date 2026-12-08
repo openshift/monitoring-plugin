@@ -6,11 +6,13 @@ SHELLCHECK_VERSION    ?= v0.11.0
 SHFMT_VERSION         ?= v3.14.1
 RUMDL_VERSION         ?= v0.3.4
 GOLANGCI_LINT_VERSION ?= v2.11.3
+RG_VERSION            ?= 15.2.0
 
 SHELLCHECK    = $(LOCALBIN)/shellcheck-$(SHELLCHECK_VERSION)
 SHFMT         = $(LOCALBIN)/shfmt-$(SHFMT_VERSION)
 RUMDL         = $(LOCALBIN)/rumdl-$(RUMDL_VERSION)
 GOLANGCI_LINT = $(LOCALBIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)
+RG            = $(LOCALBIN)/rg-$(RG_VERSION)
 
 TOOLS_OS   := $(shell uname -s | tr '[:upper:]' '[:lower:]')
 TOOLS_ARCH := $(shell uname -m)
@@ -23,7 +25,7 @@ TOOLS_ARCH_GO := arm64
 endif
 # On other architectures only tool installs fail, so other targets keep working.
 
-# Static musl build on Linux.
+# Static musl build on Linux (rumdl, ripgrep).
 TOOLS_OS_RUST := $(if $(filter darwin,$(TOOLS_OS)),apple-darwin,unknown-linux-musl)
 
 CURL := curl -fsSL --retry 5
@@ -66,7 +68,15 @@ $(GOLANGCI_LINT): | $(LOCALBIN)
 	mv "$$tmp/$$name/golangci-lint" $@; \
 	ln -sf $(notdir $@) $(LOCALBIN)/golangci-lint
 
-.PHONY: shellcheck shfmt rumdl golangci-lint tools clean-tools
+$(RG): | $(LOCALBIN)
+	@set -e; tmp=$$(mktemp -d "$(LOCALBIN)/.tmp.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+	name=ripgrep-$(RG_VERSION)-$(TOOLS_ARCH_SC)-$(TOOLS_OS_RUST); \
+	$(call tools_fetch,https://github.com/BurntSushi/ripgrep/releases/download/$(RG_VERSION)/$$name.tar.gz,$$tmp/rg.tar.gz); \
+	tar -xzf "$$tmp/rg.tar.gz" -C "$$tmp"; \
+	mv "$$tmp/$$name/rg" $@; \
+	ln -sf $(notdir $@) $(LOCALBIN)/rg
+
+.PHONY: shellcheck shfmt rumdl golangci-lint rg tools clean-tools
 shellcheck: $(SHELLCHECK)
 	@ln -sf $(notdir $(SHELLCHECK)) $(LOCALBIN)/shellcheck
 shfmt: $(SHFMT)
@@ -75,8 +85,10 @@ rumdl: $(RUMDL)
 	@ln -sf $(notdir $(RUMDL)) $(LOCALBIN)/rumdl
 golangci-lint: $(GOLANGCI_LINT)
 	@ln -sf $(notdir $(GOLANGCI_LINT)) $(LOCALBIN)/golangci-lint
+rg: $(RG)
+	@ln -sf $(notdir $(RG)) $(LOCALBIN)/rg
 
-tools: shellcheck shfmt rumdl golangci-lint
+tools: shellcheck shfmt rumdl golangci-lint rg
 
 clean-tools:
 	rm -rf $(LOCALBIN)

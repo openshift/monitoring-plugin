@@ -1,12 +1,13 @@
 # Mirrors .gitignore; keep in sync, or local files (e.g. credentials) reach the image.
 # Avoid `**/` patterns: Dockerfile.art also copies the $REMOTE_SOURCES Go module cache.
-.git
+# Directories end in `/`; Docker anchors every pattern at the build context root.
+.git/
 .gitignore
 **/.DS_Store
-node_modules
-web/node_modules
-dist
-web/dist
+node_modules/
+web/node_modules/
+dist/
+web/dist/
 /bin/
 plugin-backend
 e2e.test
@@ -19,13 +20,13 @@ e2e.test
 
 # Editor, agent and dev-environment state.
 web/.husky/_/
-.vscode
+.vscode/
 .claude/
 web/.claude/
 .pi/
 .agents/local/
 .tokensave/
-.devspace
+.devspace/
 
 # Build and test output.
 _output/

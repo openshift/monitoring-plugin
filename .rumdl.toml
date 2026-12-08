@@ -1,13 +1,13 @@
 [global]
 # Besides MD013/MD060: markdownlint's "prettier" style.
 disable = [
-  "MD013", "MD060",
+  "MD013",
   "MD003", "MD005", "MD007", "MD009", "MD010", "MD012", "MD018", "MD019", "MD020", "MD021",
   "MD022", "MD023", "MD027", "MD028", "MD029", "MD030", "MD031", "MD032", "MD035", "MD048",
   "MD049", "MD050",
 ]
 respect_gitignore = true
-# Also exclude files passed explicitly (FILES=, pre-commit).
+# Also exclude files passed explicitly (FILES=).
 force_exclude = true
 cache = false
 exclude = [
@@ -17,6 +17,7 @@ exclude = [
   "web/cypress/**", # being removed
   ".claude/**",
   ".pi/**",
+  ".agents/skills/openspec/**",
   ".agents/skills/openspec-*/**",
 ]
 

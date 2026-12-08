@@ -65,31 +65,33 @@ lint-frontend:
 	cd web && npm run lint:tsc:cypress
 
 .PHONY: lint-shell
-lint-shell: require-tools $(SHELLCHECK) $(SHFMT)
-	@set -e; \
-	files=$$(./scripts/shell-files.sh $(FILES)); \
-	if [ -z "$$files" ]; then echo "lint-shell: nothing to check"; exit 0; fi; \
-	rc=0; \
-	$(SHELLCHECK) --severity=style $$files || rc=1; \
-	$(SHFMT) -d $$files || rc=1; \
-	n=$$(echo $$files | wc -w | tr -d ' '); \
-	[ $$rc -ne 0 ] || echo "Success: No issues found in $$n file$$([ $$n -eq 1 ] || echo s)"; \
-	exit $$rc
+lint-shell: require-tools $(SHELLCHECK) $(SHFMT) $(RG)
+	@SHELLCHECK=$(SHELLCHECK) SHFMT=$(SHFMT) RG=$(RG) ./scripts/shell-lint.sh check $(FILES)
 
 .PHONY: format-shell
-format-shell: require-tools $(SHFMT)
-	@set -e; \
-	files=$$(./scripts/shell-files.sh $(FILES)); \
-	if [ -z "$$files" ]; then echo "format-shell: nothing to format"; exit 0; fi; \
-	$(SHFMT) -w -l $$files
+format-shell: require-tools $(SHFMT) $(RG)
+	@SHELLCHECK=$(SHELLCHECK) SHFMT=$(SHFMT) RG=$(RG) ./scripts/shell-lint.sh format $(FILES)
 
 .PHONY: lint-markdown
 lint-markdown: require-tools $(RUMDL)
-	$(RUMDL) check $(or $(FILES),.)
+	@$(RUMDL) check $(or $(FILES),.) || { echo "lint-markdown: run 'make format' to apply the fixable issues." >&2; exit 1; }
 
 .PHONY: format-markdown
 format-markdown: require-tools $(RUMDL)
 	$(RUMDL) fmt $(or $(FILES),.)
+
+.PHONY: format-frontend
+format-frontend:
+	cd web && npm run lint-fix
+
+.PHONY: format-backend
+format-backend: require-tools $(GOLANGCI_LINT)
+	go mod tidy
+	$(GOLANGCI_LINT) fmt -c $(shell pwd)/.golangci-lint.yaml
+
+# Applies the automatic fixes for what `make lint` checks; lint targets never modify files.
+.PHONY: format
+format: format-frontend format-backend format-shell format-markdown
 
 .PHONY: install-backend
 install-backend:
@@ -145,13 +147,12 @@ build-image:
 	./scripts/build-image.sh
 
 .PHONY: install
-install:
-	make install-frontend && make install-backend
+install: require-tools install-frontend install-backend tools
 
 .PHONY: lint-backend
 lint-backend: require-tools $(GOLANGCI_LINT)
-	go mod tidy -diff
-	$(GOLANGCI_LINT) -c $(shell pwd)/.golangci-lint.yaml run --verbose
+	@{ go mod tidy -diff && $(GOLANGCI_LINT) -c $(shell pwd)/.golangci-lint.yaml run --verbose; } || \
+		{ echo "lint-backend: run 'make format' to apply the go.mod and formatter fixes." >&2; exit 1; }
 
 .PHONY: build-mcp-image
 build-mcp-image:

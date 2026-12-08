@@ -27,7 +27,7 @@
 ### Development Setup
 
 - See README.md for full setup
-- Run `make tools` to install the pinned non-npm tools (`shellcheck`, `shfmt`, `rumdl`, `golangci-lint`) into `bin/`
+- Run `make install` to install the npm and Go dependencies and the pinned non-npm tools (into `bin/`)
 - Deployment: <https://github.com/observability-ui/development-tools/>
 
 ## Development Context
@@ -174,20 +174,19 @@ spec:
 ### Before submitting a PR run the following and address any errors
 
 ```bash
-make lint            # lint-frontend, lint-backend, lint-shell and lint-markdown
+make lint
 make test-translations
 make test-backend
 make test-frontend
 # future slash command for test execution
 ```
 
-Lint targets only check. To fix formatting in place, run `make format-shell` (`shfmt`) and
-`make format-markdown` (`rumdl fmt`); limit a run with `FILES`, for example
-`make format-shell FILES="a.sh"` or `make format-markdown FILES="b.md"`.
-The pre-commit hook runs `make lint-shell` and `make lint-markdown` on staged `*.sh` and `*.md`
-files. If they fail, it formats them and blocks the commit; review the fixes, `git add` and commit again. Hooks need
-`make install-frontend` (husky) in every fresh clone or worktree, or commits fail. `.shellignore`
-uses gitignore-style patterns; remove baseline entries once their scripts pass `make lint-shell`.
+Lint targets only check. When they fail, run `make format` to apply the automatic fixes
+(ESLint, `go mod tidy`, `golangci-lint fmt`, `shfmt` and `rumdl fmt`), then fix what remains by hand. The pre-push hook runs
+`make lint-shell` and `make lint-markdown`, then the frontend lint; it never modifies files.
+Hooks need `make install` (husky) in every fresh clone or worktree, or pushes fail.
+`.shellignore` uses gitignore-style patterns; remove baseline entries once their scripts pass
+`make lint-shell`.
 
 ### PR Requirements
 
