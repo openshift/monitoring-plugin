@@ -292,7 +292,14 @@ const getRequiredOperatorStatus = (
   subscription?: K8sResourceKind,
 ): RequirementStatus => {
   if (!operator) {
-    return subscription ? RequirementStatus.Progressing : RequirementStatus.Missing;
+    if (!subscription) {
+      return RequirementStatus.Missing;
+    }
+    // OLM creates no CSV while resolution fails; without this it would look like it is installing.
+    const resolutionFailed = (
+      subscription.status?.conditions as { type?: string; status?: string }[] | undefined
+    )?.some((condition) => condition.type === 'ResolutionFailed' && condition.status === 'True');
+    return resolutionFailed ? RequirementStatus.Degraded : RequirementStatus.Progressing;
   }
   switch (operator.status?.phase) {
     case CSV_PHASE_SUCCEEDED:

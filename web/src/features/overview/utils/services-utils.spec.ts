@@ -987,6 +987,39 @@ describe('getObservabilityCapability', () => {
       expect(capability.status).toEqual(CapabilityStatus.Installing);
     });
 
+    it('reports Degraded when the subscription has ResolutionFailed=True and no CSV', () => {
+      const failedSubscription: K8sResourceKind = {
+        ...lokiSubscription,
+        status: {
+          conditions: [
+            { type: 'ResolutionFailed', status: 'True', reason: 'ConstraintsNotSatisfiable' },
+          ],
+        },
+      };
+      const capability = getObservabilityCapability(
+        loggingDefinition,
+        withInstallingSubscriptions([failedSubscription]),
+      );
+
+      expect(lokiOperator(capability)?.status).toEqual(RequirementStatus.Degraded);
+      expect(lokiOperator(capability)?.subscription).toEqual(failedSubscription);
+      expect(capability.status).toEqual(CapabilityStatus.Failed);
+    });
+
+    it('keeps Progressing when ResolutionFailed is False', () => {
+      const capability = getObservabilityCapability(
+        loggingDefinition,
+        withInstallingSubscriptions([
+          {
+            ...lokiSubscription,
+            status: { conditions: [{ type: 'ResolutionFailed', status: 'False' }] },
+          },
+        ]),
+      );
+
+      expect(lokiOperator(capability)?.status).toEqual(RequirementStatus.Progressing);
+    });
+
     it('ignores subscriptions whose startingCSV targets a different package', () => {
       const capability = getObservabilityCapability(
         loggingDefinition,

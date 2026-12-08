@@ -96,23 +96,22 @@ export const overview = {
       .summaryStat('capabilities-enabled')
       .scrollIntoView()
       .should('be.visible')
-      .and('contain.text', 'Capabilities enabled');
-    overview.elements
-      .summaryStatCount('capabilities-enabled')
-      .invoke('text')
-      .then((countText) => {
-        const enabled = Number(countText.trim());
-        overview.elements
-          .summaryStat('capabilities-enabled')
-          .invoke('text')
-          .then((text) => {
-            const match = text.match(
-              /(\d+) in progress · (\d+) failed · (\d+) available to set up/,
-            );
-            expect(match, 'capabilities enabled breakdown').to.not.equal(null);
-            const [, inProgress, failed, notSetUp] = match.map(Number);
-            expect(enabled + inProgress + failed + notSetUp).to.equal(total);
-          });
+      .and('contain.text', 'Capabilities enabled')
+      // Read count and breakdown from one DOM snapshot so a mid-check change can't skew the sum.
+      .should((stat) => {
+        const $stat = Cypress.$(stat);
+        const enabled = Number(
+          $stat
+            .find(`[data-test="${DataTestIDs.OverviewPage.SummaryStatCount}-capabilities-enabled"]`)
+            .text()
+            .trim(),
+        );
+        const match = $stat
+          .text()
+          .match(/(\d+) in progress · (\d+) failed · (\d+) available to set up/);
+        expect(match, 'capabilities enabled breakdown').to.not.equal(null);
+        const [, inProgress, failed, notSetUp] = match.map(Number);
+        expect(enabled + inProgress + failed + notSetUp).to.equal(total);
       });
   },
 
