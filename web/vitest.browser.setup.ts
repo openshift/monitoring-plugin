@@ -16,6 +16,8 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@openshift-console/dynamic-plugin-sdk/lib/api/common-types')),
   ...(await vi.importActual('./src/shared/test-utils/sdk-const-enums')),
   RedExclamationCircleIcon: (await import('@patternfly/react-icons')).RhUiErrorFillIcon,
+  // Defaults to "All projects"; specs override it with vi.mocked(useActiveNamespace).
+  useActiveNamespace: vi.fn(() => ['#ALL_NS#', () => undefined]),
 }));
 
 vi.mock('react-i18next', () => ({

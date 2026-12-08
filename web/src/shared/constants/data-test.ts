@@ -210,18 +210,17 @@ export const DataTestIDs = {
 
   // Overview Page Test IDs
   OverviewPage: {
-    InfoAlert: 'overview-info-alert',
-    InfoAlertClose: 'overview-info-alert-close',
     SummarySection: 'overview-observability-stack-summary',
-    SummaryCard: 'overview-summary-card',
-    SummaryCardCount: 'overview-summary-card-count',
-    SummaryCardError: 'overview-summary-card-error',
-    SummaryCardLoading: 'overview-summary-card-loading',
+    SummaryStat: 'overview-summary-stat',
+    SummaryStatCount: 'overview-summary-stat-count',
+    SummaryStatError: 'overview-summary-stat-error',
+    SummaryStatLoading: 'overview-summary-stat-loading',
     CapabilitiesSection: 'overview-installed-capabilities',
-    AdvancedSection: 'overview-recommended-capabilities',
+    CapabilitiesSearch: 'overview-capabilities-search',
+    CapabilitiesNoResults: 'overview-capabilities-no-results',
     InstalledLoading: 'overview-installed-loading',
-    RecommendedLoading: 'overview-recommended-loading',
     CapabilityCard: 'overview-service-card',
+    CapabilityRequirements: 'overview-capability-requirements',
   },
 };
 

@@ -1,12 +1,17 @@
-import { K8sGroupVersionKind } from '@openshift-console/dynamic-plugin-sdk';
+import { K8sGroupVersionKind, WatchK8sResource } from '@openshift-console/dynamic-plugin-sdk';
 
 import { RequirementKind } from '@/features/overview/types/types';
 
 export const COO_ID = 'cluster-observability-operator';
 export const COO_NAME = 'cluster-observability-operator';
 
-export const MONITORING_CR_NAMESPACE = 'openshift-monitoring';
-export const DEFAULT_CR_NAMESPACE = 'openshift-operators';
+export const CMO_ID = 'cluster-monitoring-operator';
+export const CMO_CLUSTER_OPERATOR_NAME = 'monitoring';
+
+export const LOGGING_CR_NAMESPACE = 'openshift-logging';
+
+export const RED_HAT_CATALOG_SOURCE = 'redhat-operators';
+export const DEFAULT_CATALOG_SOURCE_NAMESPACE = 'openshift-marketplace';
 
 export const RequirementGroupVersionKinds: Record<RequirementKind, K8sGroupVersionKind> = {
   [RequirementKind.ClusterServiceVersion]: {
@@ -14,25 +19,20 @@ export const RequirementGroupVersionKinds: Record<RequirementKind, K8sGroupVersi
     version: 'v1alpha1',
     kind: 'ClusterServiceVersion',
   },
+  [RequirementKind.ClusterOperator]: {
+    group: 'config.openshift.io',
+    version: 'v1',
+    kind: 'ClusterOperator',
+  },
   [RequirementKind.UIPlugin]: {
     group: 'observability.openshift.io',
     version: 'v1alpha1',
     kind: 'UIPlugin',
   },
-  [RequirementKind.Alertmanager]: {
-    group: 'monitoring.rhobs',
-    version: 'v1',
-    kind: 'Alertmanager',
-  },
   [RequirementKind.MonitoringStack]: {
     group: 'monitoring.rhobs',
     version: 'v1alpha1',
     kind: 'MonitoringStack',
-  },
-  [RequirementKind.Prometheus]: {
-    group: 'monitoring.rhobs',
-    version: 'v1',
-    kind: 'Prometheus',
   },
   [RequirementKind.LokiStack]: {
     group: 'loki.grafana.com',
@@ -66,8 +66,27 @@ export const RequirementGroupVersionKinds: Record<RequirementKind, K8sGroupVersi
   },
 };
 
+export const CLUSTER_SCOPED_REQUIREMENT_KINDS: ReadonlySet<RequirementKind> = new Set([
+  RequirementKind.ClusterOperator,
+  RequirementKind.UIPlugin,
+  RequirementKind.FlowCollector,
+]);
+
 export const ClusterServiceVersionGroupVersionKind =
   RequirementGroupVersionKinds[RequirementKind.ClusterServiceVersion];
+
+export const OLM_COPIED_FROM_LABEL = 'olm.copiedFrom';
+
+/**
+ * Excludes copied CSVs: all-namespaces operators can produce hundreds, and the console reports
+ * paged lists as loaded after the first page, briefly showing installed operators as missing.
+ */
+export const CSV_WATCH_RESOURCE: WatchK8sResource = {
+  isList: true,
+  groupVersionKind: ClusterServiceVersionGroupVersionKind,
+  selector: { matchExpressions: [{ key: OLM_COPIED_FROM_LABEL, operator: 'DoesNotExist' }] },
+  optional: true,
+};
 
 export const CSV_GROUP_VERSION_KIND =
   `${ClusterServiceVersionGroupVersionKind.group}~` +

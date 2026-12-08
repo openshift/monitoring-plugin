@@ -4,34 +4,22 @@ import {
   ListPageHeader,
   useK8sWatchResource,
 } from '@openshift-console/dynamic-plugin-sdk';
-import { Alert, AlertActionCloseButton, PageBody, PageSection } from '@patternfly/react-core';
+import { PageBody } from '@patternfly/react-core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { FC, useState } from 'react';
+import { FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { OverviewPageContent } from '@/features/overview/components/pages/OverviewPageContent';
-import { ClusterServiceVersionGroupVersionKind } from '@/features/overview/constants/const';
-import { DataTestIDs } from '@/shared/constants/data-test';
+import { StackSummary } from '@/features/overview/components/summary/StackSummary';
+import { CSV_WATCH_RESOURCE } from '@/features/overview/constants/const';
+import { useObservabilityCapabilities } from '@/features/overview/hooks/useObservabilityCapabilities';
 import { MonitoringProvider } from '@/shared/contexts/MonitoringContext';
-
-const OVERVIEW_INFO_ALERT_DISMISSED = 'monitoring/overview/info-alert-dismissed';
 
 const OverviewPage: FC = () => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
-  const [showInfoAlert, setShowInfoAlert] = useState(
-    () => localStorage.getItem(OVERVIEW_INFO_ALERT_DISMISSED) !== 'true',
-  );
 
-  const dismissInfoAlert = () => {
-    localStorage.setItem(OVERVIEW_INFO_ALERT_DISMISSED, 'true');
-    setShowInfoAlert(false);
-  };
-
-  const csvResults = useK8sWatchResource<K8sResourceKind[]>({
-    isList: true,
-    groupVersionKind: ClusterServiceVersionGroupVersionKind,
-    optional: true,
-  });
+  const csvResults = useK8sWatchResource<K8sResourceKind[]>(CSV_WATCH_RESOURCE);
+  const capabilitiesResult = useObservabilityCapabilities(csvResults);
 
   return (
     <>
@@ -42,30 +30,14 @@ const OverviewPage: FC = () => {
           'Manage observability capabilities and access cluster tools for metrics, logs, and traces.',
         )}
         hideFavoriteButton
-      />
+      >
+        <StackSummary
+          observabilityCapabilities={capabilitiesResult.observabilityCapabilities}
+          loaded={capabilitiesResult.loaded}
+        />
+      </ListPageHeader>
       <PageBody>
-        {showInfoAlert ? (
-          <PageSection>
-            <Alert
-              isInline
-              variant="info"
-              title={t('Cluster-wide scope')}
-              data-test={DataTestIDs.OverviewPage.InfoAlert}
-              actionClose={
-                <AlertActionCloseButton
-                  aria-label={t('Close observability capabilities information message')}
-                  data-test={`${DataTestIDs.OverviewPage.InfoAlertClose}`}
-                  onClose={dismissInfoAlert}
-                />
-              }
-            >
-              {t(
-                'Status labels show configuration readiness across the cluster, not live telemetry severity.',
-              )}
-            </Alert>
-          </PageSection>
-        ) : null}
-        <OverviewPageContent csvResults={csvResults} />
+        <OverviewPageContent csvResults={csvResults} capabilitiesResult={capabilitiesResult} />
       </PageBody>
     </>
   );

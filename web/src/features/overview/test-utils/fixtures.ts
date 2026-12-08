@@ -31,10 +31,7 @@ export const cooCSV: K8sResourceKind = {
 export const monitoringPlugin: K8sResourceKind = {
   apiVersion: 'observability.openshift.io/v1alpha1',
   kind: 'UIPlugin',
-  metadata: {
-    name: 'monitoring',
-    namespace: 'openshift-cluster-observability-operator',
-  },
+  metadata: { name: 'monitoring' },
   spec: { type: 'Monitoring', monitoring: { perses: { enabled: false } } },
 };
 
@@ -43,6 +40,9 @@ export const buildOperator = (overrides: Partial<RequiredOperator> = {}): Requir
   title: 'Cluster Observability Operator',
   groupVersionKind: CSV_GVK,
   keywords: 'cluster observability operator',
+  packageName: 'cluster-observability-operator',
+  catalogSource: 'redhat-operators',
+  catalogSourceNamespace: 'openshift-marketplace',
   status: RequirementStatus.Success,
   csv: cooCSV,
   ...overrides,
@@ -54,7 +54,7 @@ export const buildConfig = (overrides: Partial<RequiredConfig> = {}): RequiredCo
   type: RequiredConfigType.CustomResource,
   groupVersionKind: MONITORING_STACK_GVK,
   requiredOperatorId: COO_ID,
-  createNamespace: 'openshift-monitoring',
+  createNamespace: 'default',
   status: RequirementStatus.Success,
   isRequiredOperatorInstalled: true,
   ...overrides,
@@ -67,10 +67,9 @@ const emptyRequirementResources: Record<
   [K8sResourceKind[] | undefined, boolean, unknown]
 > = {
   [RequirementKind.ClusterServiceVersion]: [[], true, null],
+  [RequirementKind.ClusterOperator]: [[], true, null],
   [RequirementKind.UIPlugin]: [[], true, null],
-  [RequirementKind.Alertmanager]: [[], true, null],
   [RequirementKind.MonitoringStack]: [[], true, null],
-  [RequirementKind.Prometheus]: [[], true, null],
   [RequirementKind.LokiStack]: [[], true, null],
   [RequirementKind.ClusterLogForwarder]: [[], true, null],
   [RequirementKind.TempoStack]: [[], true, null],

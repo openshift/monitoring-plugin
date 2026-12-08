@@ -1,11 +1,13 @@
-import { K8sResourceKind } from '@openshift-console/dynamic-plugin-sdk';
+import { K8sResourceKind, useActiveNamespace } from '@openshift-console/dynamic-plugin-sdk';
 import {
+  Button,
   Card,
   CardBody,
   CardFooter,
   CardHeader,
   CardTitle,
   Content,
+  ExpandableSection,
   Flex,
   FlexItem,
   Icon,
@@ -14,15 +16,16 @@ import {
   ListItem,
   Stack,
   StackItem,
+  Tooltip,
 } from '@patternfly/react-core';
 import {
   RhUiCheckCircleFillIcon,
   RhUiErrorFillIcon,
+  RhUiInProgressIcon,
   RhUiMinusCircleFillIcon,
-  RhUiWarningFillIcon,
 } from '@patternfly/react-icons';
 import { isEmpty } from 'lodash-es';
-import { type FC, Fragment, useMemo } from 'react';
+import { type FC, Fragment, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -40,26 +43,32 @@ import {
   editResourceKindPath,
   getCreateResourceURL,
   getNewPluginURL,
+  getOperatorCatalogURL,
   groupVersionKindToPath,
+  isPlatformOperator,
 } from '@/features/overview/utils/services-utils';
 import { ExternalLink } from '@/shared/console/utils/Link';
 import { DataTestIDs } from '@/shared/constants/data-test';
 
-const renderRequirementIcon = (
-  status: RequirementStatus,
-  isConfig: boolean,
-  requiredMissing: boolean,
-) => {
+const missingIcon = (
+  <RhUiMinusCircleFillIcon style={{ color: 'var(--pf-t--global--icon--color--disabled)' }} />
+);
+
+const renderRequirementIcon = (status: RequirementStatus, requiredMissing: boolean) => {
   if (requiredMissing) {
-    return (
-      <RhUiMinusCircleFillIcon style={{ color: 'var(--pf-t--global--icon--color--disabled)' }} />
-    );
+    return missingIcon;
   }
   switch (status) {
     case RequirementStatus.Success:
       return (
         <Icon status="success">
           <RhUiCheckCircleFillIcon />
+        </Icon>
+      );
+    case RequirementStatus.Progressing:
+      return (
+        <Icon status="info">
+          <RhUiInProgressIcon />
         </Icon>
       );
     case RequirementStatus.Degraded:
@@ -69,13 +78,7 @@ const renderRequirementIcon = (
         </Icon>
       );
     case RequirementStatus.Missing:
-      return isConfig ? (
-        <Icon status="warning">
-          <RhUiWarningFillIcon />
-        </Icon>
-      ) : (
-        <RhUiMinusCircleFillIcon style={{ color: 'var(--pf-t--global--icon--color--disabled)' }} />
-      );
+      return missingIcon;
   }
 };
 
@@ -87,6 +90,12 @@ export type CapabilityCardProps = {
 export const CapabilityCard: FC<CapabilityCardProps> = ({ capability, monitoringPlugin }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
 
+  const [isRequirementsExpanded, setIsRequirementsExpanded] = useState(false);
+  const hasRequirements =
+    !isEmpty(capability.requiredOperators) || !isEmpty(capability.requiredConfigs);
+
+  const [activeNamespace] = useActiveNamespace();
+
   const coo = capability.requiredOperators.find((capability) => capability.id === COO_ID)?.csv;
 
   const statusLabel = useMemo(() => {
@@ -97,10 +106,22 @@ export const CapabilityCard: FC<CapabilityCardProps> = ({ capability, monitoring
             {t('Ready')}
           </Label>
         );
+      case CapabilityStatus.Failed:
+        return (
+          <Label color="red" isCompact icon={<RhUiErrorFillIcon />}>
+            {t('Failed')}
+          </Label>
+        );
+      case CapabilityStatus.Installing:
+        return (
+          <Label color="blue" isCompact icon={<RhUiInProgressIcon />}>
+            {t('Installing')}
+          </Label>
+        );
       case CapabilityStatus.Partial:
         return <Label isCompact>{t('Partial setup')}</Label>;
-      case CapabilityStatus.Available:
-        return <Label isCompact>{t('Available')}</Label>;
+      case CapabilityStatus.NotSetUp:
+        return <Label isCompact>{t('Not set up')}</Label>;
       default:
         return null;
     }
@@ -109,11 +130,10 @@ export const CapabilityCard: FC<CapabilityCardProps> = ({ capability, monitoring
   const renderRequiredItem = (
     status: RequirementStatus,
     title: string,
-    isConfig: boolean,
     requiredMissing: boolean,
   ) => (
     <Flex spaceItems={{ default: 'spaceItemsSm' }} flexWrap={{ default: 'nowrap' }}>
-      <FlexItem>{renderRequirementIcon(status, isConfig, requiredMissing)}</FlexItem>
+      <FlexItem>{renderRequirementIcon(status, requiredMissing)}</FlexItem>
       <FlexItem>
         <Content>{title}</Content>
       </FlexItem>
@@ -121,12 +141,28 @@ export const CapabilityCard: FC<CapabilityCardProps> = ({ capability, monitoring
   );
 
   const renderOperatorLink = (operator: RequiredOperator) => {
-    if (operator.status === RequirementStatus.Missing) {
+    if (operator.clusterOperator?.metadata) {
+      // Platform operators ship with OpenShift, so there is nothing to install.
       return (
         <Link
           className="pf-v6-u-ml-lg"
-          to={`/catalog/all-namespaces?category=observability&keyword=${operator.keywords}`}
+          to={
+            `/k8s/cluster/${groupVersionKindToPath(operator.groupVersionKind)}/` +
+            `${operator.clusterOperator.metadata.name}`
+          }
         >
+          {t('Details')}
+        </Link>
+      );
+    }
+
+    if (isPlatformOperator(operator)) {
+      return null;
+    }
+
+    if (operator.status === RequirementStatus.Missing) {
+      return (
+        <Link className="pf-v6-u-ml-lg" to={getOperatorCatalogURL(operator)}>
           {t('Install')}
         </Link>
       );
@@ -160,17 +196,51 @@ export const CapabilityCard: FC<CapabilityCardProps> = ({ capability, monitoring
     return null;
   };
 
-  const renderConfigLink = (config: RequiredConfig) => {
+  const getOwningOperator = (config: RequiredConfig) =>
+    capability.requiredOperators.find((operator) => operator.id === config.requiredOperatorId);
+
+  const getConfigPath = (config: RequiredConfig): string | undefined => {
+    // The resource type only exists once its operator is installed.
+    if (
+      config.requiredOperatorId &&
+      getOwningOperator(config)?.status !== RequirementStatus.Success
+    ) {
+      return undefined;
+    }
+
     if (config.type === RequiredConfigType.CustomResource) {
-      if (!config.isRequiredOperatorInstalled) {
-        return null;
-      }
+      return getCreateResourceURL(config, capability.requiredOperators, activeNamespace);
+    }
 
-      const path = getCreateResourceURL(config, capability.requiredOperators);
-      if (!path) {
-        return null;
-      }
+    if (config.type === RequiredConfigType.MonitoringFeature && monitoringPlugin) {
+      const path = editResourceKindPath(monitoringPlugin);
+      return path === '#' ? undefined : path;
+    }
 
+    // Otherwise a UIPlugin must be created, which requires COO.
+    return coo ? getNewPluginURL(coo) : undefined;
+  };
+
+  const getConfigBlockedReason = (operator: RequiredOperator | undefined): string => {
+    switch (operator?.status) {
+      case undefined:
+        return t('Install the required operator first.');
+      case RequirementStatus.Missing:
+        return t('Install the {{operator}} first.', { operator: operator.title });
+      case RequirementStatus.Progressing:
+        return t('Waiting for the {{operator}} to finish installing.', {
+          operator: operator.title,
+        });
+      case RequirementStatus.Degraded:
+        return t('The {{operator}} failed to install.', { operator: operator.title });
+      default:
+        return t('This configuration is not available yet.');
+    }
+  };
+
+  const renderConfigLink = (config: RequiredConfig) => {
+    const path = getConfigPath(config);
+    if (path) {
       return (
         <Link className="pf-v6-u-ml-lg" to={path}>
           {t('Configure')}
@@ -178,31 +248,13 @@ export const CapabilityCard: FC<CapabilityCardProps> = ({ capability, monitoring
       );
     }
 
-    if (config.type === RequiredConfigType.MonitoringFeature) {
-      if (!monitoringPlugin) {
-        return null;
-      }
-      const path = editResourceKindPath(monitoringPlugin);
-      if (path === '#') {
-        return null;
-      }
-      return (
-        <Link className="pf-v6-u-ml-lg" to={path}>
-          {t('Enable')}
-        </Link>
-      );
-    }
-
-    if (coo) {
-      const path = getNewPluginURL(coo);
-      return (
-        <Link className="pf-v6-u-ml-lg" to={path}>
-          {t('Enable')}
-        </Link>
-      );
-    }
-
-    return null;
+    return (
+      <Tooltip content={getConfigBlockedReason(getOwningOperator(config))}>
+        <Button variant="link" isInline isAriaDisabled className="pf-v6-u-ml-lg">
+          {t('Configure')}
+        </Button>
+      </Tooltip>
+    );
   };
 
   return (
@@ -234,53 +286,67 @@ export const CapabilityCard: FC<CapabilityCardProps> = ({ capability, monitoring
           <StackItem>
             <Content component="p">{capability.description}</Content>
           </StackItem>
-          {!isEmpty(capability.requiredOperators) ? (
+          {hasRequirements ? (
             <StackItem>
-              <Content component="h4">{t('Required operators')}</Content>
-              <List isPlain>
-                {capability.requiredOperators.map((operator) => (
-                  <ListItem key={operator.title}>
-                    <Flex
-                      direction={{ default: 'column' }}
-                      spaceItems={{ default: 'spaceItemsXs' }}
-                    >
-                      <FlexItem>
-                        {renderRequiredItem(operator.status, operator.title, false, false)}
-                      </FlexItem>
-                      {operator.status !== RequirementStatus.Success ? (
-                        <FlexItem>{renderOperatorLink(operator)}</FlexItem>
-                      ) : null}
-                    </Flex>
-                  </ListItem>
-                ))}
-              </List>
-            </StackItem>
-          ) : null}
-          {!isEmpty(capability.requiredConfigs) ? (
-            <StackItem>
-              <Content component="h4">{t('Configurations')}</Content>
-              <List isPlain>
-                {capability.requiredConfigs.map((config) => (
-                  <ListItem key={config.title}>
-                    <Flex
-                      direction={{ default: 'column' }}
-                      spaceItems={{ default: 'spaceItemsXs' }}
-                    >
-                      <FlexItem>
-                        {renderRequiredItem(
-                          config.status,
-                          config.title,
-                          true,
-                          !config.isRequiredOperatorInstalled,
-                        )}
-                      </FlexItem>
-                      {config.status !== RequirementStatus.Success ? (
-                        <FlexItem>{renderConfigLink(config)}</FlexItem>
-                      ) : null}
-                    </Flex>
-                  </ListItem>
-                ))}
-              </List>
+              <ExpandableSection
+                toggleText={
+                  isRequirementsExpanded ? t('Hide requirements') : t('Show requirements')
+                }
+                isExpanded={isRequirementsExpanded}
+                onToggle={(_event, expanded) => setIsRequirementsExpanded(expanded)}
+                data-test={`${DataTestIDs.OverviewPage.CapabilityRequirements}-${capability.id}`}
+              >
+                <Stack hasGutter>
+                  {!isEmpty(capability.requiredOperators) ? (
+                    <StackItem>
+                      <Content component="h4">{t('Required operators')}</Content>
+                      <List isPlain>
+                        {capability.requiredOperators.map((operator) => (
+                          <ListItem key={operator.title}>
+                            <Flex
+                              direction={{ default: 'column' }}
+                              spaceItems={{ default: 'spaceItemsXs' }}
+                            >
+                              <FlexItem>
+                                {renderRequiredItem(operator.status, operator.title, false)}
+                              </FlexItem>
+                              {operator.status !== RequirementStatus.Success ? (
+                                <FlexItem>{renderOperatorLink(operator)}</FlexItem>
+                              ) : null}
+                            </Flex>
+                          </ListItem>
+                        ))}
+                      </List>
+                    </StackItem>
+                  ) : null}
+                  {!isEmpty(capability.requiredConfigs) ? (
+                    <StackItem>
+                      <Content component="h4">{t('Configurations')}</Content>
+                      <List isPlain>
+                        {capability.requiredConfigs.map((config) => (
+                          <ListItem key={config.title}>
+                            <Flex
+                              direction={{ default: 'column' }}
+                              spaceItems={{ default: 'spaceItemsXs' }}
+                            >
+                              <FlexItem>
+                                {renderRequiredItem(
+                                  config.status,
+                                  config.title,
+                                  !config.isRequiredOperatorInstalled,
+                                )}
+                              </FlexItem>
+                              {config.status !== RequirementStatus.Success ? (
+                                <FlexItem>{renderConfigLink(config)}</FlexItem>
+                              ) : null}
+                            </Flex>
+                          </ListItem>
+                        ))}
+                      </List>
+                    </StackItem>
+                  ) : null}
+                </Stack>
+              </ExpandableSection>
             </StackItem>
           ) : null}
         </Stack>

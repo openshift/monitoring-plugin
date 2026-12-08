@@ -2,10 +2,9 @@ import { K8sGroupVersionKind, K8sResourceKind } from '@openshift-console/dynamic
 
 export enum RequirementKind {
   ClusterServiceVersion = 'ClusterServiceVersion',
+  ClusterOperator = 'ClusterOperator',
   UIPlugin = 'UIPlugin',
-  Alertmanager = 'Alertmanager',
   MonitoringStack = 'MonitoringStack',
-  Prometheus = 'Prometheus',
   LokiStack = 'LokiStack',
   ClusterLogForwarder = 'ClusterLogForwarder',
   TempoStack = 'TempoStack',
@@ -16,6 +15,8 @@ export enum RequirementKind {
 
 export enum RequirementStatus {
   Success,
+  /** Subscription without CSV, or CSV not Succeeded. */
+  Progressing,
   Degraded,
   Missing,
 }
@@ -25,10 +26,15 @@ export type RequiredOperator = {
   title: string;
   groupVersionKind: K8sGroupVersionKind;
   keywords?: string;
+  packageName?: string;
+  catalogSource?: string;
+  catalogSourceNamespace?: string;
   status: RequirementStatus;
   message?: string;
   csv?: K8sResourceKind;
   subscription?: K8sResourceKind;
+  /** Set for platform operators, which are not managed by OLM. */
+  clusterOperator?: K8sResourceKind;
 };
 
 export enum RequiredConfigType {
@@ -47,19 +53,21 @@ export type RequiredConfig = {
   requiredOperatorId?: string;
   /** Catalog default when CSV examples and existing instances do not specify a namespace. */
   createNamespace?: string;
+  isClusterScoped?: boolean;
   status?: RequirementStatus;
   isRequiredOperatorInstalled?: boolean;
 };
 
 export enum CapabilityStatus {
-  Available,
+  NotSetUp,
   Partial,
+  Installing,
+  Failed,
   Ready,
 }
 
 export type ObservabilityCapability = {
   id: string;
-  isAdvanced?: boolean;
   title: string;
   requiredLabels?: string[];
   description: string;
@@ -74,7 +82,12 @@ export type RequiredOperatorDefinition = {
   id: string;
   title: string;
   operatorName: string;
-  keywords: string;
+  keywords?: string;
+  /** For platform operators (e.g. CMO) not installed through OLM. */
+  clusterOperatorName?: string;
+  /** CatalogSource of the supported (Red Hat) flavor. */
+  catalogSource?: string;
+  catalogSourceNamespace?: string;
 };
 
 export type RequiredConfigDefinition = {
@@ -90,7 +103,6 @@ export type RequiredConfigDefinition = {
 
 export type CapabilityDefinition = {
   id: string;
-  isAdvanced?: boolean;
   title: string;
   requiredLabels?: string[];
   description: string;
