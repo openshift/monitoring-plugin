@@ -1,5 +1,4 @@
 import {
-  ADVANCED_CAPABILITY_IDS,
   CAPABILITY_CARD_PREFIX,
   CAPABILITY_IDS,
   overview,
@@ -12,7 +11,8 @@ export interface PerspectiveConfig {
 }
 
 const CAPABILITY_TITLES: Record<string, string> = {
-  monitoring: 'Monitoring',
+  'default-monitoring': 'Default Monitoring',
+  monitoring: 'User defined monitoring',
   logging: 'Logging',
   'distributed-tracing': 'Distributed tracing',
   dashboards: 'Dashboards',
@@ -23,9 +23,9 @@ const CAPABILITY_TITLES: Record<string, string> = {
 
 export function runAllOverviewTests(perspective: PerspectiveConfig) {
   testOverviewPageChrome(perspective);
-  testOverviewInfoAlert(perspective);
   testOverviewStackSummary(perspective);
   testOverviewCapabilityCatalog(perspective);
+  testOverviewCapabilitySearch(perspective);
 }
 
 export function testOverviewPageChrome(perspective: PerspectiveConfig) {
@@ -39,52 +39,12 @@ export function testOverviewPageChrome(perspective: PerspectiveConfig) {
       .scrollIntoView()
       .should('be.visible');
 
-    cy.log('1.2 Verify all three sections are present');
+    cy.log('1.2 Verify the header summary indicators and the capabilities section are present');
     overview.elements.summarySection().scrollIntoView().should('be.visible');
     overview.elements.capabilitiesSection().scrollIntoView().should('be.visible');
-    overview.elements.advancedSection().scrollIntoView().should('be.visible');
-    cy.contains('h2', 'Stack summary').scrollIntoView().should('be.visible');
     cy.contains('h2', 'Capabilities').scrollIntoView().should('be.visible');
-    cy.contains('h2', 'Advanced analytics').scrollIntoView().should('be.visible');
 
-    cy.log(`Verified: ${OVERVIEW_PAGE_TITLE} page loads with summary, capabilities, and advanced`);
-  });
-}
-
-export function testOverviewInfoAlert(perspective: PerspectiveConfig) {
-  it(`${perspective.name} perspective - Observability services info alert`, () => {
-    cy.log('2.1 Verify the cluster-wide scope alert is shown on a first visit');
-    overview.clearInfoAlertDismissed();
-    overview.goTo();
-    overview.elements
-      .infoAlert()
-      .scrollIntoView()
-      .should('be.visible')
-      .and('contain.text', 'Cluster-wide scope')
-      .and(
-        'contain.text',
-        'Status labels show configuration readiness across the cluster, not live telemetry severity.',
-      );
-
-    cy.log('2.2 Dismiss the alert and verify the choice is persisted to localStorage');
-    overview.dismissInfoAlert();
-    cy.window()
-      .its('localStorage')
-      .invoke('getItem', 'monitoring/overview/info-alert-dismissed')
-      .should('eq', 'true');
-
-    cy.log('2.3 Reload and verify the dismissed alert stays hidden');
-    cy.reload();
-    overview.shouldBeLoaded();
-    overview.elements.infoAlert().should('not.exist');
-
-    cy.log('2.4 Clear the flag and verify the alert returns');
-    overview.clearInfoAlertDismissed();
-    cy.reload();
-    overview.shouldBeLoaded();
-    overview.elements.infoAlert().scrollIntoView().should('be.visible');
-
-    cy.log('Verified: info alert visibility, dismissal, and localStorage persistence');
+    cy.log(`Verified: ${OVERVIEW_PAGE_TITLE} page loads with summary and capabilities`);
   });
 }
 
@@ -94,11 +54,11 @@ export function testOverviewStackSummary(perspective: PerspectiveConfig) {
     overview.goTo();
     overview.shouldBeLoaded();
 
-    cy.log('3.2 Verify the capabilities ready card counts against the full catalog');
-    overview.assertCapabilitiesReadyCard();
+    cy.log('3.2 Verify the capabilities enabled card counts against the full catalog');
+    overview.assertCapabilitiesEnabledCard();
 
-    cy.log('3.3 Verify the component health card reports a count and a health state');
-    overview.assertComponentHealthCard();
+    cy.log('3.3 Verify the operator installations card reports a count and an install breakdown');
+    overview.assertOperatorsInstalledCard();
 
     cy.log('Verified: stack summary cards render counts for the whole capability catalog');
   });
@@ -110,17 +70,12 @@ export function testOverviewCapabilityCatalog(perspective: PerspectiveConfig) {
     overview.goTo();
     overview.shouldBeLoaded();
 
-    cy.log('4.2 Verify every capability renders exactly once, in the expected section');
+    cy.log('4.2 Verify every capability renders exactly once in the capabilities section');
     CAPABILITY_IDS.forEach((capabilityId) => {
       overview.elements.capabilityCard(capabilityId).should('have.length', 1);
       overview.assertCapabilityCard(capabilityId, CAPABILITY_TITLES[capabilityId]);
     });
-    ADVANCED_CAPABILITY_IDS.forEach((capabilityId) => {
-      overview.elements.capabilityCard(capabilityId).should('have.length', 1);
-      overview.assertCapabilityCard(capabilityId, CAPABILITY_TITLES[capabilityId]);
-    });
     overview.elements.capabilitiesSectionCards().should('have.length', CAPABILITY_IDS.length);
-    overview.elements.advancedSectionCards().should('have.length', ADVANCED_CAPABILITY_IDS.length);
 
     cy.log('4.3 Verify a Ready capability offers no remediation links');
     overview.elements.capabilityCards().each(($card) => {
@@ -142,15 +97,39 @@ export function testOverviewCapabilityCatalog(perspective: PerspectiveConfig) {
       }
     });
 
-    cy.log('4.5 Follow an Enable link to the monitoring UIPlugin YAML when one is offered');
+    cy.log('4.5 Follow a Configure link to the monitoring UIPlugin YAML when one is offered');
     overview.goTo();
     overview.shouldBeLoaded();
-    overview.clickMonitoringFeatureEnableLink().then((navigated) => {
+    overview.clickMonitoringFeatureConfigureLink().then((navigated) => {
       if (navigated) {
         cy.url().should('match', /UIPlugin\/monitoring\/yaml$/);
       }
     });
 
-    cy.log('Verified: capability catalog sections, status labels, and remediation links');
+    cy.log('Verified: capability catalog, status labels, and remediation links');
+  });
+}
+
+export function testOverviewCapabilitySearch(perspective: PerspectiveConfig) {
+  it(`${perspective.name} perspective - Observability services capability search`, () => {
+    cy.log('5.1 Navigate and wait for the resource watches to resolve');
+    overview.goTo();
+    overview.shouldBeLoaded();
+
+    cy.log('5.2 Search by title and verify only the matching card stays visible');
+    overview.elements.capabilitiesSearch().scrollIntoView().type('Network observability');
+    overview.elements.capabilitiesSectionCards().should('have.length', 1);
+    overview.elements.capabilityCard('network-observability').should('be.visible');
+
+    cy.log('5.3 Search for a term with no match and verify the empty state');
+    overview.elements.capabilitiesSearch().clear().type('no-such-capability');
+    overview.elements.capabilitiesSectionCards().should('not.exist');
+    overview.elements.capabilitiesNoResults().should('be.visible');
+
+    cy.log('5.4 Clear the search and verify every card is back');
+    cy.contains('button', 'Clear search').click();
+    overview.elements.capabilitiesSectionCards().should('have.length', CAPABILITY_IDS.length);
+
+    cy.log('Verified: capability search filters cards and recovers from no results');
   });
 }

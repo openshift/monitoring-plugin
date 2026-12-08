@@ -1,62 +1,52 @@
 import type { K8sResourceKind, WatchK8sResult } from '@openshift-console/dynamic-plugin-sdk';
 import { MemoryRouter } from 'react-router';
-import { vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
 import { OverviewPageContent } from '@/features/overview/components/pages/OverviewPageContent';
-import { useObservabilityCapabilities } from '@/features/overview/hooks/useObservabilityCapabilities';
+import { type ObservabilityCapabilitiesResult } from '@/features/overview/hooks/useObservabilityCapabilities';
 import {
+  buildCapability,
   buildEmptyObservabilityCapabilitiesResult,
-  statusIcon,
 } from '@/features/overview/test-utils/fixtures';
-import { capabilityCard, summaryCard } from '@/features/overview/test-utils/selectors';
+import { capabilityCard } from '@/features/overview/test-utils/selectors';
+import { CapabilityStatus } from '@/features/overview/types/types';
 import { DataTestIDs } from '@/shared/constants/data-test';
 
-vi.mock('@/features/overview/hooks/useObservabilityCapabilities', () => ({
-  useObservabilityCapabilities: vi.fn(),
-}));
-
-const mountContent = (csvResults: WatchK8sResult<K8sResourceKind[]> = [[], true, null]) =>
+const mountContent = (
+  csvResults: WatchK8sResult<K8sResourceKind[]> = [[], true, null],
+  capabilitiesResult: ObservabilityCapabilitiesResult = buildEmptyObservabilityCapabilitiesResult(),
+) =>
   render(
     <MemoryRouter>
-      <OverviewPageContent csvResults={csvResults} />
+      <OverviewPageContent csvResults={csvResults} capabilitiesResult={capabilitiesResult} />
     </MemoryRouter>,
   );
 
 describe('OverviewPageContent', () => {
-  beforeEach(() => {
-    vi.mocked(useObservabilityCapabilities).mockReturnValue(
-      buildEmptyObservabilityCapabilitiesResult(),
-    );
-  });
-
-  it('renders the stack summary and capability sections once CSV watches resolve', async () => {
+  it('renders the capabilities section once CSV watches resolve', async () => {
     await mountContent();
-    for (const [id, title] of [
-      [DataTestIDs.OverviewPage.SummarySection, 'Stack summary'],
-      [DataTestIDs.OverviewPage.CapabilitiesSection, 'Capabilities'],
-      [DataTestIDs.OverviewPage.AdvancedSection, 'Advanced analytics'],
-    ]) {
-      await expect.element(page.getByTestId(id)).toBeVisible();
-      await expect.element(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
-    }
-    await expect.element(summaryCard('capabilities-ready')).toBeVisible();
-    await expect.element(summaryCard('component-health')).toBeVisible();
+    await expect
+      .element(page.getByTestId(DataTestIDs.OverviewPage.CapabilitiesSection))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('heading', { name: 'Capabilities', exact: true }))
+      .toBeVisible();
   });
 
-  it('shows loading indicators while capability watches are still pending', async () => {
-    vi.mocked(useObservabilityCapabilities).mockReturnValue({
+  it('leaves the stack summary to the page header', async () => {
+    await mountContent();
+    await expect
+      .element(page.getByTestId(DataTestIDs.OverviewPage.SummarySection))
+      .not.toBeInTheDocument();
+  });
+
+  it('shows a loading indicator while capability watches are still pending', async () => {
+    await mountContent([[], false, null], {
       ...buildEmptyObservabilityCapabilitiesResult(),
       loaded: false,
     });
-    await mountContent([[], false, null]);
-    await expect.element(page.getByLabelText('Loading stack summary data')).toBeVisible();
     await expect.element(page.getByTestId(DataTestIDs.OverviewPage.InstalledLoading)).toBeVisible();
-    await expect
-      .element(page.getByTestId(DataTestIDs.OverviewPage.RecommendedLoading))
-      .toBeVisible();
-    await expect.element(summaryCard('capabilities-ready')).not.toBeInTheDocument();
     await expect.element(capabilityCard('logging')).not.toBeInTheDocument();
   });
 
@@ -73,21 +63,15 @@ describe('OverviewPageContent', () => {
     await expect.element(page.getByText('Forbidden', { exact: true })).toBeVisible();
   });
 
-  it('reports degraded component health when nothing is installed', async () => {
-    await mountContent();
-    const card = summaryCard('component-health');
-    await expect.element(card).toMatchTextContent('0');
-    await expect.element(card).toMatchTextContent('Degraded');
-    await expect.element(card).not.toMatchTextContent('Healthy');
-    await expect
-      .element(card.element().querySelector<HTMLElement>(statusIcon('danger')))
-      .not.toBeInTheDocument();
-  });
-
   it('offers Install links for each missing operator', async () => {
     await mountContent();
     const card = capabilityCard('logging');
-    for (const name of ['Cluster Observability Operator', 'Loki Operator', 'CLO Operator']) {
+    await card.getByRole('button', { name: 'Show requirements' }).click();
+    for (const name of [
+      'Cluster Observability Operator',
+      'Loki Operator',
+      'Red Hat OpenShift Logging',
+    ]) {
       const row = page.elementLocator(
         card.getByText(name, { exact: true }).element().closest('li'),
       );
@@ -95,5 +79,38 @@ describe('OverviewPageContent', () => {
         .element(row.getByRole('link', { name: 'Install', exact: true }))
         .toBeInTheDocument();
     }
+  });
+
+  describe('ordering', () => {
+    const cardIds = (sectionId: string) =>
+      Array.from(
+        document.querySelectorAll(
+          `[data-test="${sectionId}"] [data-test^="${DataTestIDs.OverviewPage.CapabilityCard}-"]`,
+        ),
+      ).map((card) =>
+        card.getAttribute('data-test')?.replace(`${DataTestIDs.OverviewPage.CapabilityCard}-`, ''),
+      );
+
+    const mountUnsorted = () =>
+      mountContent(undefined, {
+        ...buildEmptyObservabilityCapabilitiesResult(),
+        observabilityCapabilities: [
+          buildCapability({ id: 'monitoring', title: 'Monitoring' }),
+          buildCapability({ id: 'logging', title: 'Logging', status: CapabilityStatus.NotSetUp }),
+          buildCapability({ id: 'dashboards', title: 'Dashboards' }),
+          buildCapability({
+            id: 'tracing',
+            title: 'Distributed tracing',
+            status: CapabilityStatus.Installing,
+          }),
+        ],
+      });
+
+    it('sorts capabilities by name, regardless of status', async () => {
+      await mountUnsorted();
+      await expect
+        .poll(() => cardIds(DataTestIDs.OverviewPage.CapabilitiesSection))
+        .toEqual(['dashboards', 'tracing', 'logging', 'monitoring']);
+    });
   });
 });

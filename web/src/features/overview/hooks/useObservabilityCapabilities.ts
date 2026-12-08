@@ -21,22 +21,23 @@ const useWatchedRequirement = (requirementKind: RequirementKind) =>
     optional: true,
   });
 
-export const useObservabilityCapabilities = (
-  csvResults: WatchK8sResult<K8sResourceKind[]>,
-): {
+export type ObservabilityCapabilitiesResult = {
   observabilityCapabilities: ObservabilityCapability[];
   monitoringPlugin: K8sResourceKind | undefined;
   loaded: boolean;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   loadError: any;
-} => {
+};
+
+export const useObservabilityCapabilities = (
+  csvResults: WatchK8sResult<K8sResourceKind[]>,
+): ObservabilityCapabilitiesResult => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
 
+  const clusterOperatorResults = useWatchedRequirement(RequirementKind.ClusterOperator);
   const subscriptionResults = useWatchedRequirement(RequirementKind.Subscription);
   const uiPluginResults = useWatchedRequirement(RequirementKind.UIPlugin);
-  const alertManagerResults = useWatchedRequirement(RequirementKind.Alertmanager);
   const monitoringStackResults = useWatchedRequirement(RequirementKind.MonitoringStack);
-  const prometheusResults = useWatchedRequirement(RequirementKind.Prometheus);
   const lokiStackResults = useWatchedRequirement(RequirementKind.LokiStack);
   const clusterLogForwarderResults = useWatchedRequirement(RequirementKind.ClusterLogForwarder);
   const tempoStackResults = useWatchedRequirement(RequirementKind.TempoStack);
@@ -51,11 +52,10 @@ export const useObservabilityCapabilities = (
   > = useMemo(
     () => ({
       [RequirementKind.ClusterServiceVersion]: csvResults,
+      [RequirementKind.ClusterOperator]: clusterOperatorResults,
       [RequirementKind.Subscription]: subscriptionResults,
       [RequirementKind.UIPlugin]: uiPluginResults,
-      [RequirementKind.Alertmanager]: alertManagerResults,
       [RequirementKind.MonitoringStack]: monitoringStackResults,
-      [RequirementKind.Prometheus]: prometheusResults,
       [RequirementKind.LokiStack]: lokiStackResults,
       [RequirementKind.ClusterLogForwarder]: clusterLogForwarderResults,
       [RequirementKind.TempoStack]: tempoStackResults,
@@ -63,14 +63,13 @@ export const useObservabilityCapabilities = (
       [RequirementKind.FlowCollector]: flowCollectorResults,
     }),
     [
-      alertManagerResults,
       clusterLogForwarderResults,
+      clusterOperatorResults,
       csvResults,
       flowCollectorResults,
       lokiStackResults,
       monitoringStackResults,
       openTelemetryCollectorResults,
-      prometheusResults,
       subscriptionResults,
       tempoStackResults,
       uiPluginResults,

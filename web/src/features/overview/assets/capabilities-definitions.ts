@@ -1,6 +1,14 @@
 import { TFunction } from 'i18next';
 
-import { COO_ID, COO_NAME, MONITORING_CR_NAMESPACE } from '@/features/overview/constants/const';
+import {
+  CMO_CLUSTER_OPERATOR_NAME,
+  CMO_ID,
+  COO_ID,
+  COO_NAME,
+  DEFAULT_CATALOG_SOURCE_NAMESPACE,
+  LOGGING_CR_NAMESPACE,
+  RED_HAT_CATALOG_SOURCE,
+} from '@/features/overview/constants/const';
 import {
   CapabilityDefinition,
   RequiredConfigDefinition,
@@ -19,6 +27,8 @@ const csvOperator = (
   title,
   operatorName,
   keywords,
+  catalogSource: RED_HAT_CATALOG_SOURCE,
+  catalogSourceNamespace: DEFAULT_CATALOG_SOURCE_NAMESPACE,
 });
 
 const customResourceConfig = (
@@ -67,18 +77,39 @@ export const getCapabilityDefinitions = (t: TFunction): CapabilityDefinition[] =
     title: t('Cluster Observability Operator'),
     operatorName: COO_NAME,
     keywords: 'cluster observability operator',
+    catalogSource: RED_HAT_CATALOG_SOURCE,
+    catalogSourceNamespace: DEFAULT_CATALOG_SOURCE_NAMESPACE,
+  };
+
+  const clusterMonitoringOperator: RequiredOperatorDefinition = {
+    id: CMO_ID,
+    title: t('Cluster Monitoring Operator'),
+    operatorName: CMO_ID,
+    clusterOperatorName: CMO_CLUSTER_OPERATOR_NAME,
   };
 
   return [
     {
-      id: 'monitoring',
-      title: t('Monitoring'),
-      requiredLabels: [t('COO'), t('MonitoringStack')],
+      id: 'default-monitoring',
+      title: t('Default Monitoring'),
+      requiredLabels: [t('OpenShift'), t('CMO')],
       description: t(
-        'Collect metrics and manage alerting across cluster workloads. Available under Observe → Metrics and Observe → Alerting once configured.',
+        'Platform monitoring included with OpenShift. Prometheus, Alertmanager, and Thanos Querier collect metrics and manage alerts for core cluster components. Available under Observe → Metrics and Observe → Alerting.',
       ),
       learnMoreUrl:
-        'https://docs.redhat.com/en/documentation/red_hat_openshift_cluster_observability_operator/1-latest/html/ui_plugins_for_red_hat_openshift_cluster_observability_operator/monitoring-ui-plugin',
+        'https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/monitoring/about-ocp-monitoring',
+      requiredOperators: [clusterMonitoringOperator],
+      requiredConfigs: [],
+    },
+    {
+      id: 'monitoring',
+      title: t('User defined monitoring'),
+      requiredLabels: [t('COO'), t('MonitoringStack')],
+      description: t(
+        'Deploy additional, customizable Prometheus and Alertmanager instances with MonitoringStack resources, for example to monitor selected namespaces with longer retention or remote write. Runs alongside the default OpenShift monitoring, which stays unchanged.',
+      ),
+      learnMoreUrl:
+        'https://docs.redhat.com/en/documentation/red_hat_openshift_cluster_observability_operator/1-latest/html/installing_red_hat_openshift_cluster_observability_operator/configuring-the-cluster-observability-operator-to-monitor-a-service',
       requiredOperators: [clusterObservabilityOperator],
       requiredConfigs: [
         customResourceConfig(
@@ -86,28 +117,13 @@ export const getCapabilityDefinitions = (t: TFunction): CapabilityDefinition[] =
           t('COO MonitoringStack CR'),
           RequirementKind.MonitoringStack,
           COO_ID,
-          MONITORING_CR_NAMESPACE,
-        ),
-        customResourceConfig(
-          'prometheus',
-          t('Prometheus'),
-          RequirementKind.Prometheus,
-          COO_ID,
-          MONITORING_CR_NAMESPACE,
-        ),
-        customResourceConfig(
-          'alertmanager',
-          t('Alertmanager'),
-          RequirementKind.Alertmanager,
-          COO_ID,
-          MONITORING_CR_NAMESPACE,
         ),
       ],
     },
     {
       id: 'logging',
       title: t('Logging'),
-      requiredLabels: [t('COO'), t('Loki'), t('CLO')],
+      requiredLabels: [t('COO'), t('Loki'), t('Logging')],
       description: t(
         'Query application, infrastructure, and audit logs. Available under Observe → Logs once configured.',
       ),
@@ -116,7 +132,12 @@ export const getCapabilityDefinitions = (t: TFunction): CapabilityDefinition[] =
       requiredOperators: [
         clusterObservabilityOperator,
         csvOperator('loki-operator', t('Loki Operator'), 'loki-operator', 'loki operator'),
-        csvOperator('clo-operator', t('CLO Operator'), 'cluster-logging', 'openshift logging'),
+        csvOperator(
+          'clo-operator',
+          t('Red Hat OpenShift Logging'),
+          'cluster-logging',
+          'openshift logging',
+        ),
       ],
       requiredConfigs: [
         customResourceConfig(
@@ -124,13 +145,14 @@ export const getCapabilityDefinitions = (t: TFunction): CapabilityDefinition[] =
           t('LokiStack CR'),
           RequirementKind.LokiStack,
           'loki-operator',
+          LOGGING_CR_NAMESPACE,
         ),
         customResourceConfig(
           'cluster-log-forwarder',
           t('ClusterLogForwarder CR'),
           RequirementKind.ClusterLogForwarder,
           'clo-operator',
-          'openshift-logging',
+          LOGGING_CR_NAMESPACE,
         ),
         uiPluginConfig('logging', t('COO Logging UI Plugin CR'), 'Logging'),
       ],
@@ -147,7 +169,12 @@ export const getCapabilityDefinitions = (t: TFunction): CapabilityDefinition[] =
       requiredOperators: [
         clusterObservabilityOperator,
         csvOperator('tempo-operator', t('Tempo Operator'), 'tempo-product', 'tempo operator'),
-        csvOperator('otel-operator', t('OTEL Operator'), 'opentelemetry-product', 'opentelemetry'),
+        csvOperator(
+          'otel-operator',
+          t('Red Hat build of OpenTelemetry'),
+          'opentelemetry-product',
+          'opentelemetry',
+        ),
       ],
       requiredConfigs: [
         customResourceConfig(
@@ -180,24 +207,26 @@ export const getCapabilityDefinitions = (t: TFunction): CapabilityDefinition[] =
         'https://docs.redhat.com/en/documentation/red_hat_openshift_cluster_observability_operator/1-latest/html/ui_plugins_for_red_hat_openshift_cluster_observability_operator/perses-dashboard',
       requiredOperators: [clusterObservabilityOperator],
       requiredConfigs: [
-        uiPluginConfig('monitoring-frontend', t('Monitoring frontend'), 'monitoring'),
-        monitoringFeatureConfig('perses-dashboards', t('Perses Dashboards'), 'perses'),
+        monitoringFeatureConfig(
+          'perses-dashboards',
+          t('COO Monitoring UI Plugin CR (Perses feature)'),
+          'perses',
+        ),
       ],
     },
     {
       id: 'network-observability',
       title: t('Network observability'),
-      requiredLabels: [t('COO'), t('NetObserv')],
+      requiredLabels: [t('NetObserv')],
       description: t(
         'Map network flows, cross-namespace traffic, and egress bottlenecks using eBPF. Available under Observe → Network Traffic once configured.',
       ),
       learnMoreUrl:
         'https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/network_observability/index',
       requiredOperators: [
-        clusterObservabilityOperator,
         csvOperator(
           'network-observability',
-          t('Network Observability Operator'),
+          t('Network Observability'),
           'netobserv-operator',
           'network observability',
         ),
@@ -213,7 +242,6 @@ export const getCapabilityDefinitions = (t: TFunction): CapabilityDefinition[] =
     },
     {
       id: 'signal-correlation',
-      isAdvanced: true,
       title: t('Signal correlation'),
       requiredLabels: [t('COO'), t('Korrel8r')],
       description: t(
@@ -232,7 +260,6 @@ export const getCapabilityDefinitions = (t: TFunction): CapabilityDefinition[] =
     },
     {
       id: 'incident-detection',
-      isAdvanced: true,
       title: t('Incident detection'),
       requiredLabels: [t('COO'), t('Health Analyzer')],
       description: t(

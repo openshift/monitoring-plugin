@@ -1,10 +1,13 @@
 import { K8sResourceKind } from '@openshift-console/dynamic-plugin-sdk';
+import { TFunction } from 'i18next';
 
+import { getCapabilityDefinitions } from '@/features/overview/assets/capabilities-definitions';
 import {
   COO_ID,
   COO_NAME,
   RequirementGroupVersionKinds,
 } from '@/features/overview/constants/const';
+import { buildOperator } from '@/features/overview/test-utils/fixtures';
 import {
   CapabilityDefinition,
   CapabilityStatus,
@@ -20,12 +23,14 @@ import {
   filterCSVsForOperatorDiscovery,
   findCSVForSubscription,
   findInstalledOperator,
+  getClusterOperatorStatus,
   getCreateResourceURL,
   getCSVPackageName,
   getInstallingSubscriptions,
   getNamespaceFromAlmExamples,
   getNewPluginURL,
   getObservabilityCapability,
+  getOperatorCatalogURL,
   groupVersionKindToPath,
   isUiPluginInstalled,
   RequirementResources,
@@ -329,6 +334,64 @@ describe('getInstallingSubscriptions', () => {
   });
 });
 
+describe('getOperatorCatalogURL', () => {
+  const parse = (url: string) => {
+    const [path, query] = url.split('?');
+    return { path, params: new URLSearchParams(query) };
+  };
+
+  it('preselects the Red Hat catalog item for the operator package', () => {
+    const { path, params } = parse(
+      getOperatorCatalogURL(
+        buildOperator({
+          keywords: 'loki operator',
+          packageName: 'loki-operator',
+          catalogSource: 'redhat-operators',
+          catalogSourceNamespace: 'openshift-marketplace',
+        }),
+      ),
+    );
+
+    expect(path).toEqual('/catalog/all-namespaces');
+    expect(params.has('catalogType')).toBe(false);
+    expect(params.get('keyword')).toEqual('loki operator');
+    expect(params.get('selectedId')).toEqual(
+      'loki-operator-redhat-operators-openshift-marketplace',
+    );
+  });
+
+  it('defaults the catalog source namespace to openshift-marketplace', () => {
+    const { params } = parse(
+      getOperatorCatalogURL(
+        buildOperator({
+          packageName: 'cluster-logging',
+          catalogSource: 'redhat-operators',
+          catalogSourceNamespace: undefined,
+        }),
+      ),
+    );
+
+    expect(params.get('selectedId')).toEqual(
+      'cluster-logging-redhat-operators-openshift-marketplace',
+    );
+  });
+
+  it('falls back to a keyword search when no catalog source is known', () => {
+    const { params } = parse(
+      getOperatorCatalogURL(
+        buildOperator({
+          keywords: 'tempo operator',
+          packageName: 'tempo-product',
+          catalogSource: undefined,
+        }),
+      ),
+    );
+
+    expect(params.get('keyword')).toEqual('tempo operator');
+    expect(params.has('selectedId')).toBe(false);
+  });
+});
+
 describe('getNewPluginURL', () => {
   it('builds a create-UIPlugin path scoped to the operator namespace', () => {
     expect(getNewPluginURL(cooCSV())).toEqual(
@@ -417,6 +480,49 @@ describe('getCreateResourceURL', () => {
         buildRequiredOperator(),
       ]),
     ).toEqual(buildNamespacedCreateResourcePath('openshift-monitoring', monitoringStackGVK));
+  });
+
+  it('uses the project selected in the console when nothing else names a namespace', () => {
+    expect(
+      getCreateResourceURL(buildCustomResourceConfig(), [buildRequiredOperator()], 'my-project'),
+    ).toEqual(buildNamespacedCreateResourcePath('my-project', monitoringStackGVK));
+  });
+
+  it('prefers the catalog default namespace over the selected project', () => {
+    expect(
+      getCreateResourceURL(
+        buildCustomResourceConfig({ createNamespace: 'openshift-logging' }),
+        [buildRequiredOperator()],
+        'my-project',
+      ),
+    ).toEqual(buildNamespacedCreateResourcePath('openshift-logging', monitoringStackGVK));
+  });
+
+  it.each([undefined, '#ALL_NS#'])(
+    'links to the all-namespaces list when the selected project is %s',
+    (activeNamespace) => {
+      expect(
+        getCreateResourceURL(
+          buildCustomResourceConfig(),
+          [buildRequiredOperator()],
+          activeNamespace,
+        ),
+      ).toEqual('/k8s/all-namespaces/monitoring.rhobs~v1alpha1~MonitoringStack');
+    },
+  );
+
+  it('links cluster-scoped kinds to the cluster create page, ignoring namespaces', () => {
+    const flowCollectorGVK = RequirementGroupVersionKinds[RequirementKind.FlowCollector];
+    expect(
+      getCreateResourceURL(
+        buildCustomResourceConfig({
+          groupVersionKind: flowCollectorGVK,
+          createNamespace: 'netobserv',
+          isClusterScoped: true,
+        }),
+        [buildRequiredOperator()],
+      ),
+    ).toEqual('/k8s/cluster/flows.netobserv.io~v1beta2~FlowCollector/~new');
   });
 
   it('returns undefined for non-custom-resource configs', () => {
@@ -518,7 +624,7 @@ describe('getObservabilityCapability', () => {
       buildRequirementResources(),
     );
 
-    expect(capability.status).toEqual(CapabilityStatus.Available);
+    expect(capability.status).toEqual(CapabilityStatus.NotSetUp);
     expect(capability.requiredOperators[0].status).toEqual(RequirementStatus.Missing);
     expect(capability.requiredConfigs[0].status).toEqual(RequirementStatus.Missing);
     expect(capability.requiredConfigs[0].isRequiredOperatorInstalled).toBe(false);
@@ -550,9 +656,26 @@ describe('getObservabilityCapability', () => {
 
     expect(capability.requiredOperators[0].status).toEqual(RequirementStatus.Degraded);
     expect(capability.requiredOperators[0].message).toEqual('install plan failed');
-    expect(capability.status).toEqual(CapabilityStatus.Partial);
+    expect(capability.status).toEqual(CapabilityStatus.Failed);
     expect(capability.requiredConfigs[0].isRequiredOperatorInstalled).toBe(true);
   });
+
+  it.each(['Pending', 'InstallReady', 'Installing', 'Replacing'])(
+    'reports Progressing (not Degraded) for CSV phase %s',
+    (phase) => {
+      const capability = getObservabilityCapability(
+        monitoringDefinition,
+        buildRequirementResources({
+          [RequirementKind.ClusterServiceVersion]: [[cooCSV(phase)], true, undefined],
+        }),
+      );
+
+      expect(capability.requiredOperators[0].status).toEqual(RequirementStatus.Progressing);
+      expect(capability.requiredOperators[0].message).toBeUndefined();
+      expect(capability.status).toEqual(CapabilityStatus.Installing);
+      expect(capability.requiredConfigs[0].isRequiredOperatorInstalled).toBe(true);
+    },
+  );
 
   it('does not attach a message when the operator is healthy', () => {
     const capability = getObservabilityCapability(
@@ -807,7 +930,6 @@ describe('getObservabilityCapability', () => {
     const capability = getObservabilityCapability(
       {
         ...monitoringDefinition,
-        isAdvanced: true,
         requiredLabels: ['COO', 'MonitoringStack'],
         learnMoreUrl: 'https://docs.redhat.com/monitoring-ui-plugin',
       },
@@ -816,7 +938,6 @@ describe('getObservabilityCapability', () => {
 
     expect(capability.id).toEqual('monitoring');
     expect(capability.title).toEqual('Monitoring');
-    expect(capability.isAdvanced).toBe(true);
     expect(capability.requiredLabels).toEqual(['COO', 'MonitoringStack']);
     expect(capability.learnMoreUrl).toEqual('https://docs.redhat.com/monitoring-ui-plugin');
   });
@@ -854,16 +975,16 @@ describe('getObservabilityCapability', () => {
         [RequirementKind.Subscription]: [subscriptions, true, undefined],
       });
 
-    it('reports Degraded and attaches the subscription when install is in progress', () => {
+    it('reports Progressing and attaches the subscription when install is in progress', () => {
       const capability = getObservabilityCapability(
         loggingDefinition,
         withInstallingSubscriptions([lokiSubscription]),
       );
 
-      expect(lokiOperator(capability)?.status).toEqual(RequirementStatus.Degraded);
+      expect(lokiOperator(capability)?.status).toEqual(RequirementStatus.Progressing);
       expect(lokiOperator(capability)?.subscription).toEqual(lokiSubscription);
       expect(lokiOperator(capability)?.csv).toBeUndefined();
-      expect(capability.status).toEqual(CapabilityStatus.Partial);
+      expect(capability.status).toEqual(CapabilityStatus.Installing);
     });
 
     it('ignores subscriptions whose startingCSV targets a different package', () => {
@@ -876,7 +997,7 @@ describe('getObservabilityCapability', () => {
 
       expect(lokiOperator(capability)?.status).toEqual(RequirementStatus.Missing);
       expect(lokiOperator(capability)?.subscription).toBeUndefined();
-      expect(capability.status).toEqual(CapabilityStatus.Available);
+      expect(capability.status).toEqual(CapabilityStatus.NotSetUp);
     });
 
     it('treats a succeeded CSV as installed when the subscription is no longer installing', () => {
@@ -1018,7 +1139,7 @@ describe('getObservabilityCapability', () => {
         withInstallingSubscriptions([lokiSubscription], [installingCSV]),
       );
 
-      expect(lokiOperator(capability)?.status).toEqual(RequirementStatus.Degraded);
+      expect(lokiOperator(capability)?.status).toEqual(RequirementStatus.Progressing);
       expect(lokiOperator(capability)?.csv).toEqual(installingCSV);
       expect(lokiOperator(capability)?.subscription).toBeUndefined();
     });
@@ -1062,9 +1183,235 @@ describe('getObservabilityCapability', () => {
       const otelOperator = capability.requiredOperators.find(
         (operator) => operator.id === 'otel-operator',
       );
-      expect(otelOperator?.status).toEqual(RequirementStatus.Degraded);
+      expect(otelOperator?.status).toEqual(RequirementStatus.Progressing);
       expect(otelOperator?.csv).toEqual(installingCSV);
       expect(otelOperator?.subscription).toBeUndefined();
     });
+  });
+});
+
+const monitoringClusterOperator = (
+  conditions: Record<string, 'True' | 'False'>,
+  messages: Record<string, string> = {},
+): K8sResourceKind => ({
+  apiVersion: 'config.openshift.io/v1',
+  kind: 'ClusterOperator',
+  metadata: { name: 'monitoring' },
+  status: {
+    conditions: Object.entries(conditions).map(([type, status]) => ({
+      type,
+      status,
+      message: messages[type],
+    })),
+  },
+});
+
+describe('getClusterOperatorStatus', () => {
+  it.each([
+    [{ Available: 'True', Progressing: 'False', Degraded: 'False' }, RequirementStatus.Success],
+    // Available wins over Progressing/Degraded.
+    [{ Available: 'True', Progressing: 'True', Degraded: 'False' }, RequirementStatus.Success],
+    [{ Available: 'True', Progressing: 'True', Degraded: 'True' }, RequirementStatus.Success],
+    [{ Available: 'False', Progressing: 'True', Degraded: 'True' }, RequirementStatus.Degraded],
+    [{ Available: 'False', Progressing: 'True', Degraded: 'False' }, RequirementStatus.Progressing],
+    [{ Available: 'False', Progressing: 'False', Degraded: 'False' }, RequirementStatus.Degraded],
+    [{}, RequirementStatus.Progressing],
+  ] as const)('maps conditions %o to %s', (conditions, expected) => {
+    expect(getClusterOperatorStatus(monitoringClusterOperator(conditions))).toEqual(expected);
+  });
+
+  it('reports Missing when the ClusterOperator does not exist', () => {
+    expect(getClusterOperatorStatus(undefined)).toEqual(RequirementStatus.Missing);
+  });
+});
+
+describe('default monitoring capability', () => {
+  const defaultMonitoringDefinition = () =>
+    getCapabilityDefinitions(((key: string) => key) as TFunction).find(
+      (definition) => definition.id === 'default-monitoring',
+    );
+
+  it('is Ready when the monitoring ClusterOperator is available', () => {
+    const clusterOperator = monitoringClusterOperator({
+      Available: 'True',
+      Progressing: 'False',
+      Degraded: 'False',
+    });
+    const capability = getObservabilityCapability(
+      defaultMonitoringDefinition(),
+      buildRequirementResources({
+        [RequirementKind.ClusterOperator]: [[clusterOperator], true, undefined],
+      }),
+    );
+
+    expect(capability.status).toEqual(CapabilityStatus.Ready);
+    expect(capability.loaded).toBe(true);
+    expect(capability.requiredOperators).toHaveLength(1);
+    expect(capability.requiredOperators[0]).toMatchObject({
+      id: 'cluster-monitoring-operator',
+      status: RequirementStatus.Success,
+      groupVersionKind: RequirementGroupVersionKinds[RequirementKind.ClusterOperator],
+      clusterOperator,
+    });
+    expect(capability.requiredOperators[0].csv).toBeUndefined();
+  });
+
+  it('stays Ready while the ClusterOperator upgrades or reports a degraded component', () => {
+    const capability = getObservabilityCapability(
+      defaultMonitoringDefinition(),
+      buildRequirementResources({
+        [RequirementKind.ClusterOperator]: [
+          [monitoringClusterOperator({ Available: 'True', Progressing: 'True', Degraded: 'True' })],
+          true,
+          undefined,
+        ],
+      }),
+    );
+
+    expect(capability.status).toEqual(CapabilityStatus.Ready);
+  });
+
+  it('uses the Available message when an unavailable ClusterOperator is not marked Degraded', () => {
+    const capability = getObservabilityCapability(
+      defaultMonitoringDefinition(),
+      buildRequirementResources({
+        [RequirementKind.ClusterOperator]: [
+          [
+            monitoringClusterOperator(
+              { Available: 'False', Progressing: 'False', Degraded: 'False' },
+              { Available: 'Rollout of the monitoring stack failed' },
+            ),
+          ],
+          true,
+          undefined,
+        ],
+      }),
+    );
+
+    expect(capability.status).toEqual(CapabilityStatus.Failed);
+    expect(capability.requiredOperators[0].message).toEqual(
+      'Rollout of the monitoring stack failed',
+    );
+  });
+
+  it('is Failed with the condition message when the ClusterOperator is degraded', () => {
+    const capability = getObservabilityCapability(
+      defaultMonitoringDefinition(),
+      buildRequirementResources({
+        [RequirementKind.ClusterOperator]: [
+          [
+            monitoringClusterOperator(
+              { Available: 'False', Degraded: 'True' },
+              { Degraded: 'Prometheus is not ready' },
+            ),
+          ],
+          true,
+          undefined,
+        ],
+      }),
+    );
+
+    expect(capability.status).toEqual(CapabilityStatus.Failed);
+    expect(capability.requiredOperators[0].message).toEqual('Prometheus is not ready');
+  });
+
+  it('ignores CSVs and Subscriptions, which do not exist for platform operators', () => {
+    const capability = getObservabilityCapability(
+      defaultMonitoringDefinition(),
+      buildRequirementResources({
+        [RequirementKind.ClusterServiceVersion]: [[cooCSV()], true, undefined],
+      }),
+    );
+
+    expect(capability.status).toEqual(CapabilityStatus.NotSetUp);
+    expect(capability.requiredOperators[0].status).toEqual(RequirementStatus.Missing);
+  });
+
+  it('waits for the ClusterOperator watch instead of the CSV watch', () => {
+    const capability = getObservabilityCapability(
+      defaultMonitoringDefinition(),
+      buildRequirementResources({
+        [RequirementKind.ClusterServiceVersion]: [[], false, undefined],
+        [RequirementKind.ClusterOperator]: [[], false, undefined],
+      }),
+    );
+
+    expect(capability.loaded).toBe(false);
+
+    const csvPending = getObservabilityCapability(
+      defaultMonitoringDefinition(),
+      buildRequirementResources({
+        [RequirementKind.ClusterServiceVersion]: [[], false, undefined],
+      }),
+    );
+    expect(csvPending.loaded).toBe(true);
+  });
+});
+
+describe('capability definitions', () => {
+  const capabilities = () =>
+    getCapabilityDefinitions(((key: string) => key) as TFunction).map((definition) =>
+      getObservabilityCapability(definition, buildRequirementResources()),
+    );
+  const config = (capabilityId: string, configId: string) =>
+    capabilities()
+      .find((capability) => capability.id === capabilityId)
+      .requiredConfigs.find((requiredConfig) => requiredConfig.id === configId);
+  const createURL = (capabilityId: string, configId: string) =>
+    getCreateResourceURL(
+      config(capabilityId, configId),
+      capabilities().find((capability) => capability.id === capabilityId).requiredOperators,
+    );
+
+  it.each([
+    [
+      'monitoring',
+      'monitoring-stack',
+      '/k8s/all-namespaces/monitoring.rhobs~v1alpha1~MonitoringStack',
+    ],
+    ['logging', 'loki-stack', '/k8s/ns/openshift-logging/loki.grafana.com~v1~LokiStack/~new'],
+    [
+      'logging',
+      'cluster-log-forwarder',
+      '/k8s/ns/openshift-logging/observability.openshift.io~v1~ClusterLogForwarder/~new',
+    ],
+    [
+      'distributed-tracing',
+      'tempo-stack',
+      '/k8s/all-namespaces/tempo.grafana.com~v1alpha1~TempoStack',
+    ],
+    [
+      'distributed-tracing',
+      'otel-collector',
+      '/k8s/all-namespaces/opentelemetry.io~v1beta1~OpenTelemetryCollector',
+    ],
+    [
+      'network-observability',
+      'flow-collector',
+      '/k8s/cluster/flows.netobserv.io~v1beta2~FlowCollector/~new',
+    ],
+  ])('links %s / %s to %s', (capabilityId, configId, expected) => {
+    expect(createURL(capabilityId, configId)).toEqual(expected);
+  });
+
+  it('points User defined monitoring at the MonitoringStack documentation', () => {
+    expect(
+      capabilities().find((capability) => capability.id === 'monitoring').learnMoreUrl,
+    ).toEqual(
+      'https://docs.redhat.com/en/documentation/red_hat_openshift_cluster_observability_operator/' +
+        '1-latest/html/installing_red_hat_openshift_cluster_observability_operator/' +
+        'configuring-the-cluster-observability-operator-to-monitor-a-service',
+    );
+  });
+
+  it('does not require COO for network observability', () => {
+    const networkObservability = getCapabilityDefinitions(((key: string) => key) as TFunction).find(
+      (definition) => definition.id === 'network-observability',
+    );
+
+    expect(networkObservability.requiredOperators.map((operator) => operator.id)).toEqual([
+      'network-observability',
+    ]);
+    expect(networkObservability.requiredLabels).not.toContain('COO');
   });
 });

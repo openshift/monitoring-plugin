@@ -7,30 +7,26 @@ import { nav } from './nav';
 const OVERVIEW_INFO_ALERT_DISMISSED = 'monitoring/overview/info-alert-dismissed';
 export const OVERVIEW_PAGE_TITLE = 'Observability services';
 
-export type OverviewSummaryCardId = 'capabilities-ready' | 'component-health';
+export type OverviewSummaryStatId = 'capabilities-enabled' | 'operators-installed';
 
 /** Capabilities rendered in the "Capabilities" section. */
 export type OverviewCapabilityId =
+  | 'default-monitoring'
   | 'monitoring'
   | 'logging'
   | 'distributed-tracing'
   | 'dashboards'
-  | 'network-observability';
-
-/** Capabilities rendered in the "Advanced analytics" section. */
-export type OverviewAdvancedCapabilityId = 'signal-correlation' | 'incident-detection';
-
-export type OverviewAnyCapabilityId = OverviewCapabilityId | OverviewAdvancedCapabilityId;
+  | 'network-observability'
+  | 'signal-correlation'
+  | 'incident-detection';
 
 export const CAPABILITY_IDS: OverviewCapabilityId[] = [
+  'default-monitoring',
   'monitoring',
   'logging',
   'distributed-tracing',
   'dashboards',
   'network-observability',
-];
-
-export const ADVANCED_CAPABILITY_IDS: OverviewAdvancedCapabilityId[] = [
   'signal-correlation',
   'incident-detection',
 ];
@@ -38,24 +34,24 @@ export const ADVANCED_CAPABILITY_IDS: OverviewAdvancedCapabilityId[] = [
 export const CAPABILITY_CARD_PREFIX = DataTestIDs.OverviewPage.CapabilityCard;
 
 /** The status label shown in the header of every capability card. */
-const CAPABILITY_STATUS_LABELS = ['Ready', 'Partial setup', 'Available'];
+const CAPABILITY_STATUS_LABELS = ['Ready', 'Partial setup', 'Installing', 'Failed', 'Not set up'];
 
 export const overview = {
   elements: {
-    infoAlert: () => cy.byTestID(DataTestIDs.OverviewPage.InfoAlert),
-    infoAlertClose: () => cy.byTestID(DataTestIDs.OverviewPage.InfoAlertClose),
     summarySection: () => cy.byTestID(DataTestIDs.OverviewPage.SummarySection),
-    summaryCard: (cardId: OverviewSummaryCardId) =>
-      cy.byTestID(`${DataTestIDs.OverviewPage.SummaryCard}-${cardId}`),
+    summaryStat: (statId: OverviewSummaryStatId) =>
+      cy.byTestID(`${DataTestIDs.OverviewPage.SummaryStat}-${statId}`),
+    summaryStatCount: (statId: OverviewSummaryStatId) =>
+      cy.byTestID(`${DataTestIDs.OverviewPage.SummaryStatCount}-${statId}`),
     capabilitiesSection: () => cy.byTestID(DataTestIDs.OverviewPage.CapabilitiesSection),
-    advancedSection: () => cy.byTestID(DataTestIDs.OverviewPage.AdvancedSection),
-    capabilityCard: (capabilityId: OverviewAnyCapabilityId) =>
+    capabilitiesSearch: () =>
+      cy.byTestID(DataTestIDs.OverviewPage.CapabilitiesSearch).find('input'),
+    capabilitiesNoResults: () => cy.byTestID(DataTestIDs.OverviewPage.CapabilitiesNoResults),
+    capabilityCard: (capabilityId: OverviewCapabilityId) =>
       cy.byTestID(`${CAPABILITY_CARD_PREFIX}-${capabilityId}`),
     capabilityCards: () => cy.get(`[data-test^="${CAPABILITY_CARD_PREFIX}-"]`),
     capabilitiesSectionCards: () =>
       overview.elements.capabilitiesSection().find(`[data-test^="${CAPABILITY_CARD_PREFIX}-"]`),
-    advancedSectionCards: () =>
-      overview.elements.advancedSection().find(`[data-test^="${CAPABILITY_CARD_PREFIX}-"]`),
   },
 
   goTo: () => {
@@ -79,12 +75,10 @@ export const overview = {
     cy.log('overview.shouldBeLoaded');
     commonPages.titleShouldHaveText(OVERVIEW_PAGE_TITLE);
     overview.elements.summarySection().scrollIntoView().should('be.visible');
-    cy.contains('h2', 'Stack summary').scrollIntoView().should('be.visible');
     cy.waitUntil(
       () =>
         Cypress.$(`[data-test="${DataTestIDs.OverviewPage.InstalledLoading}"]`).length === 0 &&
-        Cypress.$(`[data-test="${DataTestIDs.OverviewPage.RecommendedLoading}"]`).length === 0 &&
-        Cypress.$(`[data-test="${DataTestIDs.OverviewPage.SummaryCard}-capabilities-ready"]`)
+        Cypress.$(`[data-test="${DataTestIDs.OverviewPage.SummaryStat}-capabilities-enabled"]`)
           .length > 0,
       {
         timeout: 60000,
@@ -94,47 +88,48 @@ export const overview = {
     );
   },
 
-  dismissInfoAlert: () => {
-    cy.log('overview.dismissInfoAlert');
-    overview.elements.infoAlert().scrollIntoView().should('be.visible');
-    overview.elements.infoAlertClose().scrollIntoView().should('be.visible').click();
-    overview.elements.infoAlert().should('not.exist');
-  },
-
-  /** Asserts "<ready>/<total>" against the number of capability cards actually rendered. */
-  assertCapabilitiesReadyCard: () => {
-    cy.log('overview.assertCapabilitiesReadyCard');
-    const total = CAPABILITY_IDS.length + ADVANCED_CAPABILITY_IDS.length;
-    const readyCountsPattern = Array.from({ length: total + 1 }, (_, ready) => ready)
-      .sort((a, b) => b - a)
-      .join('|');
+  /** Enabled count plus the breakdown must equal the number of capabilities. */
+  assertCapabilitiesEnabledCard: () => {
+    cy.log('overview.assertCapabilitiesEnabledCard');
+    const total = CAPABILITY_IDS.length;
     overview.elements
-      .summaryCard('capabilities-ready')
+      .summaryStat('capabilities-enabled')
       .scrollIntoView()
       .should('be.visible')
-      .and('contain.text', 'Capabilities ready')
-      .and('contain.text', 'Ready')
+      .and('contain.text', 'Capabilities enabled');
+    overview.elements
+      .summaryStatCount('capabilities-enabled')
       .invoke('text')
-      .should('match', new RegExp(`(?<!\\d)(?:${readyCountsPattern})/${total}(?!\\d)`));
+      .then((countText) => {
+        const enabled = Number(countText.trim());
+        overview.elements
+          .summaryStat('capabilities-enabled')
+          .invoke('text')
+          .then((text) => {
+            const match = text.match(
+              /(\d+) in progress · (\d+) failed · (\d+) available to set up/,
+            );
+            expect(match, 'capabilities enabled breakdown').to.not.equal(null);
+            const [, inProgress, failed, notSetUp] = match.map(Number);
+            expect(enabled + inProgress + failed + notSetUp).to.equal(total);
+          });
+      });
   },
 
-  assertComponentHealthCard: () => {
-    cy.log('overview.assertComponentHealthCard');
+  assertOperatorsInstalledCard: () => {
+    cy.log('overview.assertOperatorsInstalledCard');
     overview.elements
-      .summaryCard('component-health')
+      .summaryStat('operators-installed')
       .scrollIntoView()
       .should('be.visible')
-      .and('contain.text', 'Component health')
+      .and('contain.text', 'Operator installations')
       .invoke('text')
       .should('match', /\d+/)
-      .and('match', /Degraded|Healthy/);
+      .and('match', /\d+ installed · \d+ installing · \d+ failed|No operators installed/);
   },
 
-  /**
-   * Every card carries exactly one status label and a working "Learn more" link.
-   * Status depends on what is installed on the cluster, so only the shape is asserted.
-   */
-  assertCapabilityCard: (capabilityId: OverviewAnyCapabilityId, title: string) => {
+  /** Status depends on cluster state, so only the card shape is asserted. */
+  assertCapabilityCard: (capabilityId: OverviewCapabilityId, title: string) => {
     cy.log(`overview.assertCapabilityCard - ${capabilityId}`);
     overview.elements
       .capabilityCard(capabilityId)
@@ -154,19 +149,30 @@ export const overview = {
       });
   },
 
-  /** A fully configured capability offers no remediation links. */
-  assertNoActionLinks: (capabilityId: OverviewAnyCapabilityId) => {
+  assertNoActionLinks: (capabilityId: OverviewCapabilityId) => {
     cy.log(`overview.assertNoActionLinks - ${capabilityId}`);
     overview.elements.capabilityCard(capabilityId).within(() => {
-      ['Install', 'Configure', 'Enable'].forEach((action) => {
+      ['Install', 'Configure'].forEach((action) => {
         cy.contains('a', action).should('not.exist');
       });
     });
   },
 
-  /** Clicks the first "Install" link on the page, if the cluster state produced one. */
-  clickFirstInstallLink: (): Cypress.Chainable<boolean> =>
+  expandAllRequirements: () => {
+    cy.log('overview.expandAllRequirements');
     cy.get('body').then(($body) => {
+      const toggles = $body
+        .find('button')
+        .filter((_, el) => (el.textContent || '').trim() === 'Show requirements');
+      if (toggles.length) {
+        cy.wrap(toggles).click({ multiple: true });
+      }
+    });
+  },
+
+  clickFirstInstallLink: (): Cypress.Chainable<boolean> => {
+    overview.expandAllRequirements();
+    return cy.get('body').then(($body) => {
       const installLinks = $body
         .find('a')
         .filter((_, el) => (el.textContent || '').trim() === 'Install');
@@ -178,22 +184,25 @@ export const overview = {
         .wrap(installLinks.first())
         .click()
         .then(() => true);
-    }),
+    });
+  },
 
-  clickMonitoringFeatureEnableLink: (): Cypress.Chainable<boolean> =>
-    cy.get('body').then(($body) => {
-      const enableLinks = $body.find('a').filter((_, el) => {
+  clickMonitoringFeatureConfigureLink: (): Cypress.Chainable<boolean> => {
+    overview.expandAllRequirements();
+    return cy.get('body').then(($body) => {
+      const configureLinks = $body.find('a').filter((_, el) => {
         const text = (el.textContent || '').trim();
         const href = el.getAttribute('href') || '';
-        return text === 'Enable' && href.endsWith('/UIPlugin/monitoring/yaml');
+        return text === 'Configure' && href.endsWith('/UIPlugin/monitoring/yaml');
       });
-      if (!enableLinks.length) {
+      if (!configureLinks.length) {
         cy.log('Skipping enable navigation - every required feature is enabled');
         return cy.wrap(false);
       }
       return cy
-        .wrap(enableLinks.first())
+        .wrap(configureLinks.first())
         .click()
         .then(() => true);
-    }),
+    });
+  },
 };
