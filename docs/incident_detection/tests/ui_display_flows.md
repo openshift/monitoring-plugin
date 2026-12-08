@@ -24,11 +24,11 @@ start,end,alertname,namespace,severity,silenced,labels
 
 **Quick Reference** (Charts Test Data):
 
-| Incident | Components | Duration | Severity | Time Range | Use For Testing |
-|----------|------------|----------|----------|------------|-----------------|
-| C | api-server | 0 min | Warning | 420 | Short duration visibility |
-| D | monitoring | 5 hrs | Multi-severity (Info→Warning→Critical) | 480-780 | Multi-severity segments |
-| E | etcd, kube-apiserver, kube-controller | 4 hrs | Critical | 840-1080 | Multi-component tooltip, long names |
+| Incident | Components                            | Duration | Severity                               | Time Range | Use For Testing                     |
+| -------- | ------------------------------------- | -------- | -------------------------------------- | ---------- | ----------------------------------- |
+| C        | api-server                            | 0 min    | Warning                                | 420        | Short duration visibility           |
+| D        | monitoring                            | 5 hrs    | Multi-severity (Info→Warning→Critical) | 480-780    | Multi-severity segments             |
+| E        | etcd, kube-apiserver, kube-controller | 4 hrs    | Critical                               | 840-1080   | Multi-component tooltip, long names |
 
 ## 2.1 Tooltip Positioning Issues
 **BUG**: Tooltips were overlapping bars or going off-screen.  

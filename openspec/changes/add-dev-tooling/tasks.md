@@ -58,9 +58,9 @@
 - [x] 4.3 Add `make format`, `format-frontend` and `format-backend` (D5), and have `lint-backend`, `lint-shell` and `lint-markdown` point to `make format` on failure. Verify: a fixable violation fails lint with the hint, and `make format` fixes it.
 - [x] 4.4 `make install` installs the tools; update `AGENTS.md` and `CONTRIBUTING.md` (setup, `make lint`, `make format`, pre-push troubleshooting) and remove the duplicated husky paragraph.
 - [x] 4.5 Use one path style across `.shellignore`, `.gitignore` and `.dockerignore` (D2).
+- [x] 4.6 Enable `MD060` with the `aligned` style in `.rumdl.toml` (D3), and reformat the existing tables with `make format-markdown`. Verify: `make lint-markdown` passes, and a misaligned table fails it and is fixed by `make format-markdown`.
 
 ## Workflow follow-up
 
 - Shrink the `.shellignore` baseline (`.agents/`, `web/i18n-scripts/`) to empty by fixing those scripts.
-- Enable `MD060` in `.rumdl.toml` and reformat existing tables.
 - Pin the Go toolchain for local development (a `toolchain` line in `go.mod`).

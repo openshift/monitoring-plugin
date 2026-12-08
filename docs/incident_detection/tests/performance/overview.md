@@ -71,12 +71,12 @@ Cypress captures a full DOM snapshot for every logged command (to enable time-tr
 
 ### Mitigation attempts and findings
 
-| Approach | Result |
-|----------|--------|
-| `{ log: false }` on commands | ~20% total time reduction, ~34% faster by cycle 100. Gap widens over time, confirming snapshot accumulation contributes. But `.should()` assertions have no `log` option and still snapshot. |
-| `numTestsKeptInMemory: 0` | Only purges between `it()` blocks, not within a single long-running test. |
-| Split into multiple `it()` blocks | `testIsolation: false` preserves page state, but fixture/mock setup between blocks adds complexity and the shared state management is fragile. |
-| Override `Cypress.log` with no-op | Cypress internally chains `.snapshot()`, `.end()`, `.set()` on the log return value. Stubbing all methods is brittle across Cypress versions. |
+| Approach                          | Result                                                                                                                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ log: false }` on commands      | ~20% total time reduction, ~34% faster by cycle 100. Gap widens over time, confirming snapshot accumulation contributes. But `.should()` assertions have no `log` option and still snapshot. |
+| `numTestsKeptInMemory: 0`         | Only purges between `it()` blocks, not within a single long-running test.                                                                                                                    |
+| Split into multiple `it()` blocks | `testIsolation: false` preserves page state, but fixture/mock setup between blocks adds complexity and the shared state management is fragile.                                               |
+| Override `Cypress.log` with no-op | Cypress internally chains `.snapshot()`, `.end()`, `.set()` on the log return value. Stubbing all methods is brittle across Cypress versions.                                                |
 
 ### Implication for the endurance test
 

@@ -24,13 +24,13 @@ start,end,alertname,namespace,severity,silenced,labels
 
 **Quick Reference** (Alerts & Silences):
 
-| Alert | alertname | namespace | severity | Time Range | Expected State | silenced | Use For Testing |
-|-------|-----------|-----------|----------|------------|----------------|----------|-----------------|
-| F1 | AlertF_KubePodCrashLooping | openshift-monitoring | warning | 1140-1260 | Resolved | false | Time-based resolution |
-| F2 | AlertF_HighMemoryUsage | openshift-monitoring | critical | 1200-1380 | Resolved | false | Time-based resolution |
-| G | AlertG_APIServerLatency | openshift-kube-apiserver | warning | 1440-1500 | Resolved | false | Short duration (1 hr) |
-| I | AlertI_KubePodNotReady | openshift-operators | warning | 1800-1980 | Resolved | **true** | Silence matching |
-| J | AlertJ_KubePodNotReady | openshift-storage | warning | 2040-2220 | Resolved | **false** | Different namespace = not silenced |
+| Alert | alertname                  | namespace                | severity | Time Range | Expected State | silenced  | Use For Testing                    |
+| ----- | -------------------------- | ------------------------ | -------- | ---------- | -------------- | --------- | ---------------------------------- |
+| F1    | AlertF_KubePodCrashLooping | openshift-monitoring     | warning  | 1140-1260  | Resolved       | false     | Time-based resolution              |
+| F2    | AlertF_HighMemoryUsage     | openshift-monitoring     | critical | 1200-1380  | Resolved       | false     | Time-based resolution              |
+| G     | AlertG_APIServerLatency    | openshift-kube-apiserver | warning  | 1440-1500  | Resolved       | false     | Short duration (1 hr)              |
+| I     | AlertI_KubePodNotReady     | openshift-operators      | warning  | 1800-1980  | Resolved       | **true**  | Silence matching                   |
+| J     | AlertJ_KubePodNotReady     | openshift-storage        | warning  | 2040-2220  | Resolved       | **false** | Different namespace = not silenced |
 
 
 ## 3.1 Short Incidents Not Visible

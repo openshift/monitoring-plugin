@@ -114,8 +114,8 @@ The `web/src/` directory is organized into two top-level areas:
 
 ## External Dependencies & Operators
 
-| System      | Repository                                               | Purpose                           |
-| ----------- | -------------------------------------------------------- | --------------------------------- |
+| System      | Repository                                                 | Purpose                           |
+| ----------- | ---------------------------------------------------------- | --------------------------------- |
 | CMO         | <https://github.com/openshift/cluster-monitoring-operator> | Manages monitoring-plugin         |
 | COO         | <https://github.com/rhobs/observability-operator>          | Manages monitoring-console-plugin |
 | Perses      | <https://github.com/perses/perses>                         | Dashboard engine                  |

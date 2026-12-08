@@ -41,5 +41,4 @@ The repo has no shell or Markdown linting. Non-npm tools are installed by hand, 
 - **Unchanged**: the existing lint targets, and existing scripts.
 - **Follow-ups**:
   - Shrink the `.shellignore` baseline (`.agents/`, `web/i18n-scripts/`) to empty by fixing those scripts.
-  - Enable `MD060` (table alignment) and reformat existing tables.
   - Pin the Go toolchain for local development (a `toolchain` line in `go.mod`), alongside the tools in `Makefile.tools`.

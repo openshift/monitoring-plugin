@@ -20,12 +20,12 @@ start,end,alertname,namespace,severity,silenced,labels
 
 **Quick Reference**:
 
-| Incident | Component | Severity History | State | Time Range |
-|----------|-----------|------------------|-------|------------|
-| A | logging | Info | Resolved | 0-180 |
-| B | storage | Warning | Resolved | 240-360 |
-| D | monitoring | Info→Warning→Critical | Firing | 480-780 |
-| H | network | Critical | Firing | 1560-1740 |
+| Incident | Component  | Severity History      | State    | Time Range |
+| -------- | ---------- | --------------------- | -------- | ---------- |
+| A        | logging    | Info                  | Resolved | 0-180      |
+| B        | storage    | Warning               | Resolved | 240-360    |
+| D        | monitoring | Info→Warning→Critical | Firing   | 480-780    |
+| H        | network    | Critical              | Firing   | 1560-1740  |
 
 ## 1.1 Incident Severity Filtering (Not Alert Severity)
 **BUG**: Incidents were being filtered by underlying alert severities instead of the incident's own severity history.

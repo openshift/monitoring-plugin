@@ -45,11 +45,11 @@ The plugin intentionally reads from only the in-cluster Alertmanager endpoints. 
 
 ## Managing alert rules via the Management API
 
-| Operation | Single | Bulk |
-|---|---|---|
-| Create | `POST /api/v1/alerting/rules` | n/a |
-| Update (labels, drop/restore, classification) | `PATCH /api/v1/alerting/rules/{ruleId}` | `PATCH /api/v1/alerting/rules` |
-| Delete | `DELETE /api/v1/alerting/rules/{ruleId}` | `DELETE /api/v1/alerting/rules` |
+| Operation                                     | Single                                   | Bulk                            |
+| --------------------------------------------- | ---------------------------------------- | ------------------------------- |
+| Create                                        | `POST /api/v1/alerting/rules`            | n/a                             |
+| Update (labels, drop/restore, classification) | `PATCH /api/v1/alerting/rules/{ruleId}`  | `PATCH /api/v1/alerting/rules`  |
+| Delete                                        | `DELETE /api/v1/alerting/rules/{ruleId}` | `DELETE /api/v1/alerting/rules` |
 
 **Single update** (`PATCH /rules/{ruleId}`):
 - Request body uses `UpdateAlertRuleRequest` (labels and/or classification, or
@@ -80,11 +80,11 @@ The plugin intentionally reads from only the in-cluster Alertmanager endpoints. 
 
 ## Managing user-defined alert rules
 
-| Rule ownership | Editable? | Classification? | Drop/Restore? |
-|---|---|---|---|
-| User-owned | Yes (direct PR mutation) | Yes (set labels directly) | No (ARC not supported) |
-| Operator-managed | No (reconciled) | No | No |
-| GitOps-managed | No (reconciled) | No | No |
+| Rule ownership   | Editable?                | Classification?           | Drop/Restore?          |
+| ---------------- | ------------------------ | ------------------------- | ---------------------- |
+| User-owned       | Yes (direct PR mutation) | Yes (set labels directly) | No (ARC not supported) |
+| Operator-managed | No (reconciled)          | No                        | No                     |
+| GitOps-managed   | No (reconciled)          | No                        | No                     |
 
 **User-owned** rules can be fully edited (labels, severity, expr, annotations)
 via the update API, which mutates the PrometheusRule directly.
@@ -103,11 +103,11 @@ Frontend for `POST /api/v1/alerting/rules`, at
 `/monitoring/v2/management/alertrules/~new` in the v2 alerting UI, reached from
 "Create a new alert rule" on the alert rules page.
 
-| Step | Fields |
-|---|---|
-| Alert rules details | Alert name (1–49 ASCII letters, either case), expression, firing (immediately / after N + unit), severity (required), source (Platform \| User), alert scope, affected component, append to |
-| Metadata and notifications | Summary (required), description, labels (`key=value` chips; spaces or commas separate them; `severity` and `openshift_io_alert_rule_*` are set by their own fields), optional runbook URL |
-| Review and create | Read-only summary with per-section "Edit step" links, then Create |
+| Step                       | Fields                                                                                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Alert rules details        | Alert name (1–49 ASCII letters, either case), expression, firing (immediately / after N + unit), severity (required), source (Platform \| User), alert scope, affected component, append to |
+| Metadata and notifications | Summary (required), description, labels (`key=value` chips; spaces or commas separate them; `severity` and `openshift_io_alert_rule_*` are set by their own fields), optional runbook URL   |
+| Review and create          | Read-only summary with per-section "Edit step" links, then Create                                                                                                                           |
 
 **Source** decides where the rule lands. `Platform` writes into the shared
 `platform-alert-rules` `AlertingRule` CR in `openshift-monitoring` (the backend
