@@ -5,26 +5,31 @@ import { render } from 'vitest-browser-react';
 
 import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import type { BulkUpdateAlertRulesResponse } from '@/shared/clients/alert-management-api/generated/api';
+import { alertManagementFetch } from '@/shared/clients/alert-management-api/transport';
 import { AlertSource } from '@/shared/types/types';
 
 vi.mock('@/shared/clients/alert-management-api/transport', () => ({
   alertManagementFetch: vi.fn().mockRejectedValue(new Error('Unexpected request in browser test')),
 }));
 
-function renderActions(source: AlertSource, isSelected = true) {
-  const id = `rid_${'a'.repeat(43)}`;
-  const rule = makeManagedRule({
-    id,
-    name: 'High CPU',
-    source,
-    labels: { openshift_io_alert_rule_id: id },
-  });
+const ruleIds = ['a', 'b'].map((letter) => `rid_${letter.repeat(43)}`);
+
+function renderActions(source: AlertSource, selectedCount = 1) {
+  const rules = ruleIds.map((id, index) =>
+    makeManagedRule({
+      id,
+      name: `Alert rule ${index + 1}`,
+      source,
+      labels: { openshift_io_alert_rule_id: id },
+    }),
+  );
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <Flex>
         <RuleActionsDropdown
-          selectedRuleIds={new Set(isSelected ? [id] : [])}
-          filteredRules={[rule]}
+          selectedRuleIds={new Set(ruleIds.slice(0, selectedCount))}
+          filteredRules={rules}
           onRulesDisabled={vi.fn()}
         />
         <Button>Create a new alert rule</Button>
@@ -90,8 +95,65 @@ it('opens the menu and confirmation by keyboard, then returns focus after cancel
     .toHaveFocus();
 });
 
+it('keeps Tab inside the dialog after Escape during a request and allows dismissal after partial results', async () => {
+  let resolveResponse!: (response: BulkUpdateAlertRulesResponse) => void;
+  vi.mocked(alertManagementFetch).mockReturnValueOnce(
+    new Promise<BulkUpdateAlertRulesResponse>((resolve) => {
+      resolveResponse = resolve;
+    }),
+  );
+  await renderActions(AlertSource.Platform, 2);
+  await page.getByRole('button', { name: 'Actions 2' }).click();
+  await page.getByRole('menuitem', { name: /^Disable/ }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Disable alert rules?' });
+  await dialog.getByRole('button', { name: /^Disable 2 alert rule/ }).click();
+  await expect
+    .element(dialog.getByRole('button', { name: 'Cancel' }), { message: 'The request is pending' })
+    .toBeDisabled();
+
+  const headerClose = dialog.getByRole('button', { name: 'Close', exact: true });
+  headerClose.element().focus();
+  await userEvent.keyboard('{Escape}');
+  await expect
+    .element(dialog, { message: 'Escape cannot dismiss a pending request' })
+    .toBeVisible();
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  expect(
+    dialog.element().contains(document.activeElement),
+    'Shift+Tab from the first button still wraps inside the dialog after Escape',
+  ).toBe(true);
+
+  resolveResponse({
+    rules: [
+      { id: ruleIds[0], statusCode: 204 },
+      { id: ruleIds[1], statusCode: 403, message: 'Forbidden to update this rule' },
+    ],
+  });
+  await expect
+    .element(
+      dialog.getByRole('heading', { name: /Some alert rules were not confirmed disabled/ }),
+      { message: 'Partial results stay open for review' },
+    )
+    .toBeVisible();
+
+  const [resultHeaderClose, footerClose] = dialog
+    .getByRole('button', { name: 'Close', exact: true })
+    .all();
+  resultHeaderClose.element().focus();
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  await expect
+    .element(footerClose, { message: 'Shift+Tab still wraps inside the results dialog' })
+    .toHaveFocus();
+
+  await userEvent.keyboard('{Escape}');
+  await expect
+    .element(dialog, { message: 'Escape dismisses the dialog after the request settles' })
+    .not.toBeInTheDocument();
+});
+
 it('disables the Actions toggle when nothing is selected', async () => {
-  await renderActions(AlertSource.Platform, false);
+  await renderActions(AlertSource.Platform, 0);
   const actions = page.getByRole('button', { name: 'Actions' });
   await expect.element(actions, { message: 'An empty selection disables Actions' }).toBeDisabled();
   await expect

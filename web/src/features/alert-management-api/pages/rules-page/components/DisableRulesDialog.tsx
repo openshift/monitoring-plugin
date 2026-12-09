@@ -161,9 +161,11 @@ export function DisableRulesDialog({
     });
   };
 
-  const handleClose = () => {
+  const handleClose: ComponentProps<typeof BulkActionDialog>['onClose'] = (event) => {
     if (!hasSubmitted.current || isFinished) {
       onClose();
+    } else if (event.type === 'keydown') {
+      event.stopPropagation();
     }
   };
 
