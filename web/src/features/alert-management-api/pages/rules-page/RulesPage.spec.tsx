@@ -604,10 +604,11 @@ it('uses the rule name and static labels and reviews access in the explicit aler
       alertname: 'ConfiguredName',
       namespace: 'team-b',
       service: literalValue,
+      region: '',
       severity: '{{ $labels.priority }}',
       team: 'oncall-{{ $labels.team }}',
       openshift_io_prometheus_rule_namespace: 'owner-project',
-      openshift_io_other_metadata: 'not a matcher',
+      openshift_io_custom: 'rule-identity',
     },
     alerts: [
       makeAlert({
@@ -628,11 +629,12 @@ it('uses the rule name and static labels and reviews access in the explicit aler
   const url = new URL(action.getAttribute('href')!, window.location.href);
   expect(
     Object.fromEntries(url.searchParams),
-    'The link should use the rule name and omit templates, metadata, and instance labels',
+    'The link should retain custom labels and omit empty values, templates, metadata, and instance labels',
   ).toEqual({
     alertname: ruleName,
     namespace: 'team-b',
     service: literalValue,
+    openshift_io_custom: 'rule-identity',
   });
   expect(
     state.accessReview,

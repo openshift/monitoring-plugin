@@ -14,7 +14,7 @@ const consoleFetchJSON = vi.hoisted(() => vi.fn());
 const namespace = 'team-a';
 const rules = Array.from({ length: 21 }, (_, index) => {
   const name = `Rule${String(index + 1).padStart(2, '0')}`;
-  return makeRule({ id: name, name, labels: { service: 'api & worker' } });
+  return makeRule({ id: name, name, labels: { service: 'api & worker', region: '' } });
 });
 
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
@@ -91,6 +91,11 @@ it('opens a prefilled silence without a page reload and returns to the same rule
       message: 'Prefilling should preserve the literal service label',
     })
     .toHaveValue('api & worker');
+  await expect
+    .element(page.getByRole('textbox', { name: 'Label value' }).nth(2), {
+      message: 'Only the service and rule name should appear; the empty region should be omitted',
+    })
+    .not.toBeInTheDocument();
   expect(consoleFetchJSON, 'Opening the form should not save a silence').not.toHaveBeenCalled();
 
   await page.getByRole('button', { name: 'Cancel' }).click();

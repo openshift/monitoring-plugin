@@ -144,8 +144,7 @@ function RuleActions({ rule }: { rule: ManagedRule }) {
 
   const labels = Object.fromEntries(
     nonMetadataLabelEntries(rule.labels ?? {}).filter(
-      // exclude metadata and templates
-      ([name, value]) => !name.startsWith('openshift_io_') && !value.includes('{{'),
+      ([, value]) => value !== '' && !value.includes('{{'),
     ),
   );
 

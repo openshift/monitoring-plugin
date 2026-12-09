@@ -24,7 +24,7 @@ The v2 Alert rules table SHALL offer a **Silence alert rule** row action that op
 
 ### Requirement: Prefill rule-level matchers
 
-The form SHALL prefill literal equality matchers for the selected rule's name (as `alertname`, regardless of any configured `alertname` label) and static alert labels. The defaults MUST exclude template-valued labels and OpenShift rule-management metadata and MUST NOT use labels from an individual alert instance or the table's filters.
+The form SHALL prefill literal equality matchers for the selected rule's name (as `alertname`, regardless of any configured `alertname` label) and nonempty static alert labels. The defaults MUST exclude empty values, template-valued labels, and known OpenShift rule-management metadata keys, but MUST retain other `openshift_io_` labels with nonempty static values. The defaults MUST NOT use labels from an individual alert instance or the table's filters.
 
 #### Scenario: Rule has labels with special characters
 
@@ -32,6 +32,13 @@ The form SHALL prefill literal equality matchers for the selected rule's name (a
 - **WHEN** the user opens the create-silence form from that rule
 - **THEN** the form contains exact matchers for `alertname`, `severity=warning`, and `service=api & worker`
 - **AND** no `pod` or rule-management metadata matcher is prefilled
+
+#### Scenario: Rule has custom, metadata, and empty labels
+
+- **GIVEN** a rule has `openshift_io_custom=rule-identity`, `openshift_io_prometheus_rule_namespace=owner-project`, and an empty `region` label
+- **WHEN** the user opens the create-silence form from that rule
+- **THEN** the form prefills an exact matcher for `openshift_io_custom=rule-identity`
+- **AND** no matcher is prefilled for `openshift_io_prometheus_rule_namespace` or `region`
 
 #### Scenario: Rule has no alert labels
 

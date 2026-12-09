@@ -7,7 +7,7 @@ To make managing alerts easier the new v2 Alert Rules table should allow a user 
 ## What Changes
 
 - Make **Silence alert rule** in an individual row's action menu open the existing v2 create-silence form.
-- Prefill exact matchers from the rule's name and static alert labels.
+- Prefill exact matchers from the rule's name and nonempty static alert labels, excluding rule-management metadata.
 - Preserve the existing silence permission checks, namespace handling, and explicit submission. Cancel after in-app navigation returns to the originating Alert rules view.
 
 ## Capabilities
