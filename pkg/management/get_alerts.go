@@ -11,7 +11,6 @@ import (
 	"github.com/prometheus/prometheus/model/relabel"
 	"k8s.io/apimachinery/pkg/types"
 
-	alertrule "github.com/openshift/monitoring-plugin/pkg/alert_rule"
 	"github.com/openshift/monitoring-plugin/pkg/alertcomponent"
 	"github.com/openshift/monitoring-plugin/pkg/classification"
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
@@ -45,26 +44,28 @@ func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]
 			alert.Labels = lb.Labels().Map()
 		}
 
-		// Add calculated rule ID and source when not present (labels enrichment)
-		c.setRuleIDAndSourceIfMissing(ctx, &alert, rules)
-
 		// correlate alert -> base alert rule via subset matching against relabeled rules
 		alertRuleId := alert.Labels[k8s.AlertRuleLabelId]
 		component := ""
 		layer := ""
 
 		bestRule, corrId := correlateAlertToRule(alert.Labels, rules)
-		if corrId != "" {
+		if alertRuleId == "" && corrId != "" {
 			alertRuleId = corrId
 		}
 		if bestRule == nil && alertRuleId != "" {
 			if rule, ok := c.k8sClient.RelabeledRules().Get(ctx, alertRuleId); ok {
-				bestRule = &rule
+				source := alert.Labels[k8s.AlertSourceLabel]
+				ruleSource := c.deriveAlertSource(rule.Labels)
+				if source == "" || ruleSource == "" || source == ruleSource {
+					bestRule = &rule
+				}
 			}
 		}
 
 		if bestRule != nil {
-			if src := c.deriveAlertSource(bestRule.Labels); src != "" {
+			src := c.deriveAlertSource(bestRule.Labels)
+			if src != "" {
 				alert.Labels[k8s.AlertSourceLabel] = src
 			}
 			component, layer = classifyFromRule(bestRule, alert.Labels, alert.Labels[k8s.AlertSourceLabel])
@@ -101,48 +102,6 @@ func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]
 	return result, warnings, nil
 }
 
-func (c *client) setRuleIDAndSourceIfMissing(ctx context.Context, alert *k8s.PrometheusAlert, rules []monitoringv1.Rule) {
-	if alert.Labels[k8s.AlertRuleLabelId] == "" {
-		for _, existing := range rules {
-			if existing.Alert != alert.Labels[managementlabels.AlertNameLabel] {
-				continue
-			}
-			if !ruleMatchesAlert(existing.Labels, alert.Labels) {
-				continue
-			}
-			rid := alertrule.GetAlertingRuleId(&existing)
-			alert.Labels[k8s.AlertRuleLabelId] = rid
-			if alert.Labels[k8s.AlertSourceLabel] == "" {
-				if src := c.deriveAlertSource(existing.Labels); src != "" {
-					alert.Labels[k8s.AlertSourceLabel] = src
-				}
-			}
-			break
-		}
-	}
-	if alert.Labels[k8s.AlertSourceLabel] != "" {
-		return
-	}
-	if rid := alert.Labels[k8s.AlertRuleLabelId]; rid != "" {
-		if existing, ok := c.k8sClient.RelabeledRules().Get(ctx, rid); ok {
-			if src := c.deriveAlertSource(existing.Labels); src != "" {
-				alert.Labels[k8s.AlertSourceLabel] = src
-			}
-		}
-	}
-}
-
-func ruleMatchesAlert(existingRuleLabels, alertLabels map[string]string) bool {
-	existingBusiness := filterBusinessLabels(existingRuleLabels)
-	for k, v := range existingBusiness {
-		lv, ok := alertLabels[k]
-		if !ok || lv != v {
-			return false
-		}
-	}
-	return true
-}
-
 // correlateAlertToRule tries to find the base alert rule for the given alert labels
 // by subset-matching against relabeled rules. Only rules with a matching alert
 // name are considered.
@@ -152,38 +111,52 @@ func correlateAlertToRule(alertLabels map[string]string, rules []monitoringv1.Ru
 	var (
 		bestId         string
 		bestRule       *monitoringv1.Rule
-		bestLabelCount int
+		bestLabelCount = -1
+		ambiguous      bool
 	)
 	for i := range rules {
 		rule := &rules[i]
 		if rule.Alert != alertName {
 			continue
 		}
-		ruleLabels := sanitizeRuleLabels(rule.Labels)
+		id := rule.Labels[k8s.AlertRuleLabelId]
+		if stamped := alertLabels[k8s.AlertRuleLabelId]; stamped != "" && stamped != id {
+			continue
+		}
+		ruleLabels := filterBusinessLabels(rule.Labels)
+		source, ruleSource := alertLabels[k8s.AlertSourceLabel], rule.Labels[k8s.AlertSourceLabel]
+		if source != "" && ruleSource != "" && source != ruleSource {
+			continue
+		}
+		if ruleSource == k8s.AlertSourceUser {
+			ns, hasNamespace := alertLabels[userNamespaceLabel]
+			authored, hasAuthored := ruleLabels[userNamespaceLabel]
+			owner := rule.Labels[k8s.PrometheusRuleLabelNamespace]
+			switch {
+			case owner != "" && ns == owner, hasNamespace == hasAuthored && ns == authored:
+				// Score an enforced namespace just like a matched authored namespace.
+				if hasNamespace {
+					ruleLabels[userNamespaceLabel] = ns
+				}
+			default:
+				continue
+			}
+		}
 		if isSubset(ruleLabels, alertLabels) {
 			if len(ruleLabels) > bestLabelCount {
 				bestLabelCount = len(ruleLabels)
 				bestRule = rule
-				bestId = rule.Labels[k8s.AlertRuleLabelId]
+				bestId = id
+				ambiguous = false
+			} else if len(ruleLabels) == bestLabelCount && bestId != id {
+				ambiguous = true
 			}
 		}
 	}
-	if bestRule == nil {
+	if ambiguous || bestRule == nil {
 		return nil, ""
 	}
 	return bestRule, bestId
-}
-
-// sanitizeRuleLabels removes meta labels that will not be present on alerts
-func sanitizeRuleLabels(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		if k == k8s.PrometheusRuleLabelNamespace || k == k8s.PrometheusRuleLabelName || k == k8s.AlertRuleLabelId {
-			continue
-		}
-		out[k] = v
-	}
-	return out
 }
 
 // isSubset returns true if all key/value pairs in sub are present in sup
@@ -222,7 +195,9 @@ func classifyFromRule(rule *monitoringv1.Rule, alertLabels map[string]string, al
 	for k, v := range rule.Labels {
 		lbls[model.LabelName(k)] = model.LabelValue(v)
 	}
-	if _, ok := lbls["namespace"]; !ok {
+	if alertSource == k8s.AlertSourceUser && alertLabels[userNamespaceLabel] != "" {
+		lbls["namespace"] = model.LabelValue(alertLabels[userNamespaceLabel])
+	} else if _, ok := lbls["namespace"]; !ok {
 		if ns := alertLabels["namespace"]; ns != "" {
 			lbls["namespace"] = model.LabelValue(ns)
 		} else if ns := rule.Labels[k8s.PrometheusRuleLabelNamespace]; ns != "" {
@@ -242,6 +217,32 @@ func classifyFromRule(rule *monitoringv1.Rule, alertLabels map[string]string, al
 		} else {
 			layer = deriveLayerFromSource(rule.Labels)
 		}
+	}
+
+	return component, layer
+}
+
+// classifyRuleLabels derives the component and layer for an alerting rule
+// from its labels and alert name using the shared matcher tables and the
+// source-based layer fallback. It does not resolve dynamic _from labels,
+// which need runtime alert label values.
+func classifyRuleLabels(ruleLabels map[string]string, alertName string) (string, string) {
+	lbls := model.LabelSet{}
+	for k, v := range ruleLabels {
+		lbls[model.LabelName(k)] = model.LabelValue(v)
+	}
+	if _, ok := lbls["namespace"]; !ok {
+		if ns := ruleLabels[k8s.PrometheusRuleLabelNamespace]; ns != "" {
+			lbls["namespace"] = model.LabelValue(ns)
+		}
+	}
+	if alertName != "" {
+		lbls[model.LabelName(managementlabels.AlertNameLabel)] = model.LabelValue(alertName)
+	}
+
+	layer, component := alertcomponent.DetermineComponent(lbls)
+	if layer == "" || layer == alertcomponent.Unmatched {
+		layer = deriveLayerFromSource(ruleLabels)
 	}
 
 	return component, layer

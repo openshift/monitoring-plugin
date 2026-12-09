@@ -632,3 +632,74 @@ func TestGetAlerts_LinkedRuleClassificationUsesAlertNamespace(t *testing.T) {
 		t.Errorf("unlinked classification = (%q, %q), want (openshift-virtualization-operator, cluster)", alerts[0].AlertComponent, alerts[0].AlertLayer)
 	}
 }
+
+// TestGetAlerts_UsesCachedRuleIDForGroupLabeledRules covers cached rules whose
+// labels carry group labels merged in. The rule ID hash covers only the rule's
+// own labels, so the alert's rule-ID label must be read from the cache instead
+// of recomputed; a recomputed ID no longer matches the cache key and leaves
+// clients reading the label with a 404 from the rule management endpoints.
+func TestGetAlerts_UsesCachedRuleIDForGroupLabeledRules(t *testing.T) {
+	ctx := context.Background()
+	alert := k8s.PrometheusAlert{
+		Labels: map[string]string{managementlabels.AlertNameLabel: "Alert1", "team": "storage"},
+		State:  "firing",
+	}
+	// The cache stores the rule with the group label merged into its labels,
+	// stamped with the ID computed from the rule's own labels only.
+	rule := monitoringv1.Rule{
+		Alert: "Alert1",
+		Labels: map[string]string{
+			"team":                           "storage",
+			k8s.PrometheusRuleLabelNamespace: "openshift-monitoring",
+			k8s.PrometheusRuleLabelName:      "test-rule",
+			k8s.AlertRuleLabelId:             "rid_cached",
+		},
+	}
+	// Sanity: recomputing the ID from the merged labels yields a different
+	// value, which is exactly what the recomputation bug produced.
+	if recomputed := alertrule.GetAlertingRuleId(&rule); recomputed == "rid_cached" {
+		t.Fatal("test setup error: recomputed ID must differ from the cached ID")
+	}
+
+	mockK8s := &testutils.MockClient{
+		PrometheusAlertsFunc: func() k8s.PrometheusAlertsInterface {
+			return &testutils.MockPrometheusAlertsInterface{
+				FetchAlertsFunc: func(_ context.Context, _ k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+					return []k8s.PrometheusAlert{alert}, nil, nil
+				},
+			}
+		},
+		RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+			return &testutils.MockRelabeledRulesInterface{
+				ListFunc: func(_ context.Context) []monitoringv1.Rule { return []monitoringv1.Rule{rule} },
+				GetFunc: func(_ context.Context, id string) (monitoringv1.Rule, bool) {
+					if id == rule.Labels[k8s.AlertRuleLabelId] {
+						return rule, true
+					}
+					return monitoringv1.Rule{}, false
+				},
+				ConfigFunc: func() []*relabel.Config { return []*relabel.Config{} },
+			}
+		},
+		NamespaceFunc: func() k8s.NamespaceInterface {
+			ns := &testutils.MockNamespaceInterface{}
+			ns.SetMonitoringNamespaces(map[string]bool{"openshift-monitoring": true})
+			return ns
+		},
+	}
+	client := management.New(ctx, mockK8s)
+
+	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(alerts) != 1 {
+		t.Fatalf("expected 1 alert, got %d", len(alerts))
+	}
+	if got := alerts[0].Labels[k8s.AlertRuleLabelId]; got != "rid_cached" {
+		t.Errorf("rule ID label: want cached %q, got %q", "rid_cached", got)
+	}
+	if got := alerts[0].AlertRuleId; got != "rid_cached" {
+		t.Errorf("AlertRuleId field: want cached %q, got %q", "rid_cached", got)
+	}
+}
