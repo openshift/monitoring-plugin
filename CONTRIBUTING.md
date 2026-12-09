@@ -29,7 +29,7 @@ Thank you for your interest in contributing to the OpenShift Monitoring Plugin! 
 Before you start contributing, ensure you have the following tools installed:
 
 - [Node.js 22+](https://nodejs.org/en/) and [npm](https://www.npmjs.com/)
-- [Go 1.24+](https://go.dev/dl/)
+- Make and a [Go](https://go.dev/dl/) toolchain supporting the version in [go.mod](go.mod).
 - [oc CLI](https://mirror.openshift.com/pub/openshift-v4/clients/oc/)
 - [podman 3.2.0+](https://podman.io) or [Docker](https://www.docker.com/)
 - An OpenShift cluster (for testing)
@@ -176,36 +176,39 @@ File naming conventions (TypeScript, Go, shell scripts, CSS, and more) are defin
 
 The frontend source is split into two top-level directories under `web/src/`:
 
-- **`web/src/features/`** — one subdirectory per product feature. Each feature directory follows an internal structure of `components/`, `pages/`, `hooks/`, `utils/`, `types/`, and `assets/` as needed. New feature-specific code goes here.
+- **`web/src/features/`** — one subdirectory per product feature. Each feature directory follows an internal structure of `components/`, `pages/`, `hooks/`, `utils/`, `types/`, and `assets/` as needed. New feature-specific code goes here. Each new feature directory needs its own `OWNERS` file.
 - **`web/src/shared/`** — code that is used by more than one feature. Organized by kind:
 
-| Directory            | Contents                                     | Example files                                                 |
-| -------------------- | -------------------------------------------- | ------------------------------------------------------------- |
-| `shared/components/` | Reusable UI components                       | `labels.tsx`, `format.tsx`, `query-browser/query-browser.tsx` |
-| `shared/hooks/`      | Shared custom hooks                          | `useBoolean.ts`, `useAlerts.ts`, `usePerspective.tsx`         |
-| `shared/store/`      | Redux store, actions, reducers, thunks       | `store.ts`, `actions.ts`, `reducers.ts`                       |
-| `shared/contexts/`   | React contexts                               | `MonitoringContext.tsx`                                       |
-| `shared/constants/`  | Shared constants                             | `data-test.ts`, `query-params.ts`                             |
-| `shared/types/`      | Shared TypeScript types                      | `types.ts`                                                    |
-| `shared/utils/`      | Shared pure utility functions                | `utils.ts`, `react-router-7-adapter.ts`                       |
-| `shared/assets/`     | Static assets (fonts, images)                | `codicon.ttf`                                                 |
-| `shared/console/`    | Vendored/adapted OpenShift Console internals | `utils/safe-fetch-hook.ts`, `graphs/`                         |
+| Directory            | Contents                                     | Example files                                         |
+| -------------------- | -------------------------------------------- | ----------------------------------------------------- |
+| `shared/components/` | Reusable UI components                       | `Labels.tsx`, `SeverityBadge.tsx`, `QueryBrowser.tsx` |
+| `shared/hooks/`      | Shared custom hooks                          | `useBoolean.ts`, `useAlerts.ts`, `usePerspective.tsx` |
+| `shared/store/`      | Redux store, actions, reducers, thunks       | `store.ts`, `actions.ts`, `reducers.ts`               |
+| `shared/contexts/`   | React contexts                               | `MonitoringContext.tsx`                               |
+| `shared/constants/`  | Shared constants                             | `data-test.ts`, `query-params.ts`                     |
+| `shared/types/`      | Shared TypeScript types                      | `types.ts`                                            |
+| `shared/utils/`      | Shared pure utility functions                | `utils.ts`, `react-router-7-adapter.ts`               |
+| `shared/assets/`     | Static assets (fonts, images)                | `codicon.ttf`                                         |
+| `shared/console/`    | Vendored/adapted OpenShift Console internals | `utils/safe-fetch-hook.ts`, `graphs/`                 |
 
 **Decision rules**:
 
 - If a file is only ever imported by code inside a single feature directory, it belongs in that feature. If it is (or may be) imported by multiple features, it belongs in `shared/`.
 - If a component or utility is only used by a single page, it should be co-located inside that page's own subdirectory rather than the feature-level `components/` or `utils/` folder. For example, `AggregateAlertTableRow.tsx` lives inside `features/alerts/pages/alerts-page/` because it is only used by `AlertsPage.tsx`. A page that has page-scoped files should be promoted to its own subdirectory (e.g. `alerts-page/AlertsPage.tsx`) rather than being a standalone file at the `pages/` level.
 
-The current features are:
-
-| Feature                                  | Directory                     |
-| ---------------------------------------- | ----------------------------- |
-| Alerting (alerts, silences, alert rules) | `features/alerts/`            |
-| Incidents                                | `features/incidents/`         |
-| Legacy Dashboards                        | `features/legacy-dashboards/` |
-| Metrics / PromQL                         | `features/metrics/`           |
-| Perses Dashboards                        | `features/perses-dashboards/` |
-| Targets                                  | `features/targets/`           |
+| Feature                                  | Directory                        |
+| ---------------------------------------- | -------------------------------- |
+| Alert Management API                     | `features/alert-management-api/` |
+| Alerting (alerts, silences, alert rules) | `features/alerts/`               |
+| Incidents                                | `features/incidents/`            |
+| Legacy Dashboards                        | `features/legacy-dashboards/`    |
+| Logging                                  | `features/logging/`              |
+| Metrics / PromQL                         | `features/metrics/`              |
+| Overview                                 | `features/overview/`             |
+| Perses Dashboards                        | `features/perses-dashboards/`    |
+| Targets                                  | `features/targets/`              |
+| Tracing                                  | `features/tracing/`              |
+| Troubleshooting panel (Korrel8r)         | `features/troubleshooting/`      |
 
 #### Types and Interfaces
 
@@ -224,13 +227,16 @@ export type MonitoringResource = {
   kind: string;
   label: string;
   url: string;
+  virtUrl: string;
 };
 
 type SilenceFormProps = {
-  defaults: any;
+  defaults: SilenceFormDefaults;
   Info?: ComponentType;
   title: string;
   isNamespaced: boolean;
+  onSuccess: (silenceID: string) => void;
+  onCancel: () => void;
 };
 
 export const enum AlertSource {
@@ -275,6 +281,7 @@ export const AlertResource: MonitoringResource = {
   kind: "Alert",
   label: "Alert",
   url: "/monitoring/alerts",
+  virtUrl: "/virt-monitoring/alerts",
   abbr: "AL",
 };
 ```
@@ -407,7 +414,7 @@ Follow these Go-specific conventions in addition to the general naming rules:
 - Exported functions and methods must have doc comments beginning with the function name.
 - Function names follow `MixedCaps` (`StartServer`, `newProxyHandler`).
 - Keep parameter order consistent (ctx first, dependencies before data structs) and return `(value, error)` pairs.
-- Ensure all files pass `go fmt ./cmd ./pkg` and `go vet ./...` before submitting.
+- Ensure all files pass `go fmt ./...` and `go vet ./...` before submitting.
 
 #### Structs and Interfaces
 
@@ -430,7 +437,7 @@ Follow these Go-specific conventions in addition to the general naming rules:
 
 ### Unit Tests
 
-- **Frontend**: Co-locate test files with source files using `.spec.ts` suffix
+- **Frontend**: Co-locate `*.spec.ts(x)` or `*.spec.tsx` with source in `web/`.
 - **Backend**: Use Go's testing package with `_test.go` suffix
 
 ```bash
@@ -439,7 +446,7 @@ make test-backend
 make test-frontend
 
 # Run frontend tests with watch mode
-cd web && npm run test:unit -- --watch
+(cd web && npm run test:unit:watch)
 ```
 
 ### E2E Tests (Cypress)
@@ -450,9 +457,9 @@ For significant UI changes, add or update Cypress tests:
 - Documentation: `web/cypress/CYPRESS_TESTING_GUIDE.md`
 
 ```bash
-# Run Cypress tests
-cd web/cypress
-npm run cypress:run --spec "cypress/e2e/**/regression/**"
+# Run specs under regression/ directories
+cd web
+npm run cypress:run -- --spec 'cypress/e2e/**/regression/**'
 ```
 
 ### Component Tests (Vitest Browser Mode)
@@ -477,8 +484,8 @@ npm run test:component -- Labels.browser.spec.tsx
 All user-facing strings must be translatable:
 
 1. Use the `t()` function from `useTranslation`
-2. Add new keys to `web/locales/en/plugin__monitoring-plugin.json`
-3. Run `make test-translations` to verify
+2. From the repository root run `make i18n-frontend`, then review the generated changes in `web/locales/en/plugin__monitoring-plugin.json`.
+3. `make test-translations` reruns extraction and expects an empty `git status --porcelain` afterward
 
 ```typescript
 // ✅ Good
@@ -522,19 +529,11 @@ make install-frontend
 
 #### Tests failing locally but passing in CI
 
-Make sure you're running the correct version of Node.js:
-
-```bash
-node --version  # Should be 22+
-```
-
-Clear npm cache and reinstall:
+Check `node --version` against [Development Environment](#development-environment). Use the tracked lockfile to reinstall locally:
 
 ```bash
 cd web
-npm cache clean --force
-rm -rf node_modules package-lock.json
-npm install
+npm ci
 ```
 
 #### Reinstalling frontend dependencies
@@ -543,9 +542,8 @@ If you encounter issues after switching branches or pulling main:
 
 ```bash
 cd web
-npm cache clean --force
-rm -rf node_modules package-lock.json dist
-npm install
+rm -rf dist
+npm ci
 npm run lint
 npm run build
 ```
@@ -553,7 +551,7 @@ npm run build
 Confirm Node and npm versions are correct:
 
 ```bash
-node --version   # Should be 22+
+node --version   # Compare with Development Environment above
 npm --version    # Matches Node release
 which npm        # Ensure expected binary is used
 ```
@@ -569,25 +567,9 @@ rm -rf node_modules/.cache
 npm run test:unit -- --clearCache
 ```
 
-For Cypress E2E runs:
-
-```bash
-cd web/cypress
-npm cache clean --force
-rm -rf node_modules package-lock.json
-npm install
-npm run cypress:run -- --config cacheAcrossSpecs=false
-```
-
 #### Translation key errors
 
-Always use the `useTranslation` hook for user-facing strings:
-
-```bash
-make test-translations
-```
-
-Fix any errors by adding missing keys to `web/locales/en/plugin__monitoring-plugin.json`.
+Check that any user-facing strings are passed to `t()` in the source, then regenerate the catalog with `make i18n-frontend`. If the catalog is up to date but `make test-translations` still fails, check `git status` for unrelated changes. See [Internationalization](#internationalization-i18n).
 
 #### Build failures
 
@@ -605,12 +587,10 @@ grep "^\.PHONY" Makefile | sed 's/.PHONY: //'
 
 #### Port conflicts
 
-If ports 9443 or 3000 are in use:
+The default ports are 9001 for webpack, 9443 for the backend, and 9000 for the Console bridge. Identify the listener before deciding whether to stop it:
 
 ```bash
-# Find and kill processes
-lsof -ti:9443 | xargs kill -9  # Backend
-lsof -ti:3000 | xargs kill -9  # Frontend
+lsof -nP -iTCP:9001 -sTCP:LISTEN  # Substitute the conflicting port
 ```
 
 ---
