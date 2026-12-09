@@ -13,7 +13,7 @@ import { millisecondsFromDuration, units } from '@/features/logging/utils/value-
 
 export const CUSTOM_TIME_RANGE_KEY = 'CUSTOM';
 export const DEFAULT_TIME_RANGE_DURATION = '1h';
-export const STORED_TIME_RANGE_KEY = 'logging-view-plugin.time-range';
+export const STORED_TIME_RANGE_KEY = 'monitoring-console-plugin.time-range';
 
 export const timeRangeOptions = [
   { key: CUSTOM_TIME_RANGE_KEY, name: 'Custom time range' },
