@@ -21,10 +21,10 @@ cleanup() {
     wait 2>/dev/null || true
     [ -n "${ARTIFACT_DIR:-}" ] || return 0
     if [ -d "${repo_root}/web/cypress/screenshots/" ]; then
-      cp -r "${repo_root}/web/cypress/screenshots/" "${ARTIFACT_DIR}/screenshots"
+        cp -r "${repo_root}/web/cypress/screenshots/" "${ARTIFACT_DIR}/screenshots"
     fi
     if [ -f /tmp/webpack-harness.log ]; then
-      cp /tmp/webpack-harness.log "${ARTIFACT_DIR}/webpack-harness.log" 2>/dev/null || true
+        cp /tmp/webpack-harness.log "${ARTIFACT_DIR}/webpack-harness.log" 2>/dev/null || true
     fi
 }
 trap cleanup EXIT
@@ -40,20 +40,23 @@ cd "${repo_root}/web"
 
 # Skip revisions carrying this script without the logging test harness.
 if [[ ! -f cypress.logging.config.ts ]] || ! grep -q '"start:logging-tests"' package.json; then
-  echo "Skipping: logging test harness not present in this source revision."
-  exit 0
+    echo "Skipping: logging test harness not present in this source revision."
+    exit 0
 fi
 
 npm install
 
 # Start the logging view test harness, a webpack dev server on localhost:9003.
-npm run start:logging-tests > /tmp/webpack-harness.log 2>&1 &
+npm run start:logging-tests >/tmp/webpack-harness.log 2>&1 &
 
 # Wait up to 5 minutes for the harness to accept connections.
-for _ in $(seq 1 150); do (exec 3<>/dev/tcp/127.0.0.1/${port}) 2>/dev/null && break; sleep 2; done
+for _ in $(seq 1 150); do
+    (exec 3<>/dev/tcp/127.0.0.1/${port}) 2>/dev/null && break
+    sleep 2
+done
 (exec 3<>/dev/tcp/127.0.0.1/${port}) 2>/dev/null || {
-  echo "ERROR: logging test harness did not become ready on port ${port}"
-  exit 1
+    echo "ERROR: logging test harness did not become ready on port ${port}"
+    exit 1
 }
 
 # Run the Cypress tests. The EXIT trap stops the harness afterwards: npm does

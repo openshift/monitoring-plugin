@@ -203,7 +203,7 @@ it('1. Verify alert opacity and tooltips', () => {
 - Complex interactions that represent common user actions
 
 **Format suggestion**:
-```
+```text
 The following functionality could be added to incidents-page.ts for reusability:
 
 Elements:

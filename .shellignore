@@ -1,0 +1,16 @@
+# Shell lint exclusions, gitignore syntax, read by ripgrep from the repository root.
+# Paths with a slash are anchored to the root; a leading `/` anchors single names.
+
+# Never linted: generated, dependency or local scripts.
+/.git/
+node_modules/
+/bin/
+/.claude/
+web/dist/
+**/.husky/_/
+# Being removed.
+web/cypress/
+
+# Baseline: directories with scripts not yet lint-clean. Remove entries as they are fixed.
+/.agents/
+web/i18n-scripts/

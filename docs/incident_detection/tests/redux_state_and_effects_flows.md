@@ -1,32 +1,32 @@
-## 4. CRITICAL: Effects / Redux State Management Bugs
+# 4. CRITICAL: Effects / Redux State Management Bugs
 
 **Automation Status**: PARTIALLY AUTOMATED (4.5, 4.6, dropdown closure)
 
-### Prerequisites: Test Data Setup for State Management Tests
+## Prerequisites: Test Data Setup for State Management Tests
 
 Use the complete set of incidents (A-J). These tests focus on how the UI responds to state changes rather than specific data values.
 
-### 4.1 Basic Element Rendering
+## 4.1 Basic Element Rendering
 **Automation Status**: AUTOMATED
 - Covered by `incidents.cy.ts` (tests 2, 3) and `reg_redux_effects.cy.ts` (test 3)
 - Tests days filter changes and severity filter updates
 - Verifies chart updates immediately without page reload
-
 - [x] **Incidents Refresh on Days Change**: AUTOMATED in `incidents.cy.ts` test 2
   - Start with "Last 7 days" (showing all 10 incidents A-J)
   - Change to "Last 1 day" (should show only recent incidents)
   - Verify incidents chart updates, loading spinner shows, new data displayed
-  
 - [x] **Filtered Data Updates on Filter Change**: AUTOMATED in `incidents.cy.ts` test 3 and `reg_redux_effects.cy.ts` test 3
   - Apply "Critical" filter → verify only D, E, H shown
   - Add "Warning" filter → verify B, F, G, I, J also appear
   - Verify chart updates immediately (no page reload)
 
-### 4.2 Selected Incident Does Not Survive State Changes
+## 4.2 Selected Incident Does Not Survive State Changes
 **BUG**: Selected incident was being lost when changing filters or toggling graphs.  
 **Automation Status**: PARTIALLY AUTOMATED (filter changes covered, graph toggle not covered)
 - Covered by `reg_redux_effects.cy.ts` test 3
+
 - Tests incident ID filter persistence when non-matching severity filter applied
+
 - Graph toggle test not automated
 
 - [x] **Selection Survives Severity Filter**: AUTOMATED in `reg_redux_effects.cy.ts` test 3
@@ -45,10 +45,11 @@ Use the complete set of incidents (A-J). These tests focus on how the UI respond
   - Verify: URL still has `?groupId=H`, table shows H's alert
   - Click "Show graph" → verify chart renders correctly
 
-### 4.3 Stale Alerts Displayed on Incident Reselection
+## 4.3 Stale Alerts Displayed on Incident Reselection
 **BUG**: When switching between incidents, stale alerts from previous incident shown briefly.  
 **Automation Status**: INDIRECTLY COVERED by `incidents.cy.ts` (test 5: Traverse Incident Table)
 - The `findIncidentWithAlert` method would fail if stale alerts from previous selections are displayed
+
 - Not explicitly tested with dedicated assertions, but functionality breaks if bug exists
 
 - [ ] **Incident Switching**: 
@@ -64,7 +65,7 @@ Use the complete set of incidents (A-J). These tests focus on how the UI respond
   - Verify: Alerts chart shows "select an incident" empty state
   - Verify: No stale alerts remain
 
-### 4.4 Incident Dropdown Staying Open After Page Refresh
+## 4.4 Incident Dropdown Staying Open After Page Refresh
 **BUG**: Dropdowns remained open after page refresh (Incidents Display / not F5).  
 **Automation Status**: AUTOMATED in `reg_redux_effects.cy.ts` (Test 2: Dropdown closure on deselection)
 
@@ -91,7 +92,7 @@ Use the complete set of incidents (A-J). These tests focus on how the UI respond
   - Open "Days" dropdown → select "3 days" → verify closes
   - Open "Incident ID" filter → select an incident → verify closes
 
-### 4.5 Adding filter when incident selected does not remove the incident filter
+## 4.5 Adding filter when incident selected does not remove the incident filter
 **BUG:** When incident-id was filtered and additional filter (severity) applied, then if the filter was not matching the selected issue, the id filter was removed.  
 **Automation Status**: AUTOMATED in `reg_redux_effects.cy.ts` (Test 3: Filter state preservation)
 - [ ] Select a "critical" incident by id
@@ -99,13 +100,13 @@ Use the complete set of incidents (A-J). These tests focus on how the UI respond
 - [ ] Verify incident is filtered out
 - [ ] Verify the filters "warning", and "incident id" are applied.  
 
-### 4.6 Incidents Not Loaded Initially
+## 4.6 Incidents Not Loaded Initially
 **BUG**: Old Redux state was being used for effects fired at the beginning of page load. When the page loaded, only several issues were displayed.  
 **Automation Status**: AUTOMATED in `reg_redux_effects.cy.ts` (Test 1: Fresh load verification)
 
 **NOTE:** Hard to replicate, requires fresh browser instance
 
-### 4.7 Cached end time for prometheus query 
+## 4.7 Cached end time for prometheus query 
 **BUG**: End Time parameter for the prometheus query request uses the time of the initial load of the page instead of the current time, which causes firing alerts to be marked as resolved.  
 **Automation Status**: NOT AUTOMATED (requires live firing alerts)  
 **NOTE**: The issue is conceptually very similiar to 3.3, but is caused by the redux state caching, so it belongs to this section. 

@@ -21,7 +21,7 @@
     "type-check": "tsc --noEmit",
     "pre-push": "npm run lint && npm run lint:tsc:cypress",
     "generate:alert-management-api": "orval --config orval.config.ts",
-    "lint-fix": "eslint ./src --fix",
+    "lint-fix": "eslint ./src ./cypress ./eslint-rules --fix",
     "prepare": "cd .. && husky install web/.husky",
     "start": "npm run ts-node node_modules/.bin/webpack serve",
     "dev": "npm run ts-node node_modules/.bin/webpack serve",

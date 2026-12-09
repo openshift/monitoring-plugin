@@ -1,4 +1,6 @@
 #!/usr/bin/env sh
 . "$(dirname -- "$0")/_/husky.sh"
 
+# Lint only; on failure the shell and Markdown targets point to `make format`.
+make --no-print-directory lint-shell lint-markdown || exit 1
 cd web && npm run pre-push

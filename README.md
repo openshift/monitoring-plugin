@@ -1,10 +1,10 @@
 # OpenShift Monitoring Plugin
 
-This plugin enables frontend UI based on feature flags passed to the backend. These features are generally grouped under two sets, those deployed by the [Cluster Monitoring Operator](https://github.com/openshift/cluster-monitoring-operator) (alerting, dashboards, metrics and targets) and those deployed by the [Cluster Observability Operator](https://github.com/rhobs/observability-operator) (ACM Alerting, Perses Dashboards, Incidents). CMO is included and enabled by default on most installations of OpenShift so observability signals needed for these features are expected to be present in any cluster, while the COO features utilize optional observability signals which are installed through COO. Information on running the plugin as it if were deployed through CMO can be found under the [monitoring-plugin](#monitoring-plugin) heading and the other set can be found under the [monitoring-console-plugin](#monitoring-console-plugin) heading.
+This plugin enables frontend UI based on feature flags passed to the backend. These features are generally grouped under two sets, those deployed by the [Cluster Monitoring Operator](https://github.com/openshift/cluster-monitoring-operator) (alerting, dashboards, metrics and targets) and those deployed by the [Cluster Observability Operator](https://github.com/rhobs/observability-operator) (ACM Alerting, Perses Dashboards, Incidents). CMO is included and enabled by default on most installations of OpenShift so observability signals needed for these features are expected to be present in any cluster, while the COO features utilize optional observability signals which are installed through COO. Information on running the plugin as it if were deployed through CMO can be found under the [monitoring-plugin](#monitoring-plugin) heading and the other set can be found under the [monitoring-console-plugin](#monitoring-console-plugin-mcp) heading.
 
 ## Feature Flags
 
-Feature flags should be added to the Feature enum [here](pkg/server/server.go) and to the useFeatures hook [here](web/src/shared/hooks/useFeatures.ts). Whenever a feature is enabled, a set of related feature extension points is included in the plugin-manifest.json served by the backend. These feature extension points are created through the use of [json-patches](https://datatracker.ietf.org/doc/html/rfc6902), such as the `acm-alerting` patch [here](config/acm-alerting.patch.json). The server looks for a patch in the format of `{feature-flag-name}.patch.json` to apply. UI-only flags, such as `alert-management-api`, do not need a manifest patch and can be checked directly by frontend components. Some feature flags, such as `acm-alerting` require other flags to be set such as `alertmanager` and `thanos-querier` to instruct the backend how to communicate with the observability signals they utilize
+Feature flags should be added to the [Feature enum](pkg/server/server.go) and to the [useFeatures hook](web/src/shared/hooks/useFeatures.ts). Whenever a feature is enabled, a set of related feature extension points is included in the plugin-manifest.json served by the backend. These feature extension points are created through the use of [json-patches](https://datatracker.ietf.org/doc/html/rfc6902), such as the [`acm-alerting` patch](config/acm-alerting.patch.json). The server looks for a patch in the format of `{feature-flag-name}.patch.json` to apply. UI-only flags, such as `alert-management-api`, do not need a manifest patch and can be checked directly by frontend components. Some feature flags, such as `acm-alerting` require other flags to be set such as `alertmanager` and `thanos-querier` to instruct the backend how to communicate with the observability signals they utilize
 
 | Feature              | OCP Version |
 | -------------------- | ----------- |
@@ -67,7 +67,7 @@ devspace dev # select mp
 
 Running `devspace purge` and selecting `mp` will scale the CMO deployment back up
 
-#### COO Features: ACM Alerting, Perses Dashboards, Health analyzer.
+#### COO Features: ACM Alerting, Perses Dashboards, Health analyzer
 
 When running the `devspace dev` command, the pipeline will run `install-coo.sh` which will attempt to install COO if it isn't already installed. It will then create a `Monitoring` type `UIPlugin` with all features enabled. Once the `monitoring-console-plugin` deployment is ready it will scale down COO to prevent it from fighting over the deployment.
 
@@ -84,8 +84,8 @@ Running `devspace purge` and selecting `mcp` will scale the COO deployment back 
 
 Some of the lint rules for typescript which we have enabled in our codebase are not supported by prettier and need to be solved by running `eslint --fix` You can configure your code editor to perform this on save/format although some setup is needed:
 
-- zed: https://zed.dev/docs/languages/javascript#eslint
-- vscode: https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint
+- zed: <https://zed.dev/docs/languages/javascript#eslint>
+- vscode: <https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint>
 
 We recommend running the following eslint rules when formatting:
 
@@ -101,24 +101,24 @@ We recommend running the following eslint rules when formatting:
 
 #### Running Locally
 
-```
+```bash
 # Login to an OpenShift cluster
-$ oc login <clusterAddress> -u <username> -p <password>
+oc login <clusterAddress> -u <username> -p <password>
 
 # Start podman (or Docker)
-$ podman machine init
-$ podman machine start
+podman machine init
+podman machine start
 
 # Install dependencies
-$ make install
+make install
 
 # Run the frontend
-$ make start-frontend
+make start-frontend
 # In a separate terminal
 # Run the backend
-$ make start-backend
+make start-backend
 # In a separate terminal
-$ make start-console
+make start-console
 ```
 
 The application will be running at [localhost:9000](http://localhost:9000/).
@@ -152,25 +152,25 @@ Since the store for the `monitoring-plugin` is stored in the `openshift/console`
 
 ### Local Development
 
-```
+```bash
 # Login to an OpenShift cluster
-$ oc login <clusterAddress> -u <username> -p <password>
+oc login <clusterAddress> -u <username> -p <password>
 
 # Start podman (or Docker) - Linux machines can skip this part
-$ podman machine init
-$ podman machine start
+podman machine init
+podman machine start
 
 # Install dependencies
-$ make install
+make install
 
 # Run the application
-$ make start-frontend
+make start-frontend
 
 # In a separate terminal
-$ make start-console
+make start-console
 
 # In a separate terminal
-$ make start-coo-backend
+make start-coo-backend
 ```
 
 `make start-coo-backend` will inject the `alerting,targets,overview,legacy-dashboards,metrics,incidents,perses-dashboards` features.
@@ -179,16 +179,16 @@ $ make start-coo-backend
 
 The bridge script `start-console.sh` is configured to proxy to a local Perses instance running at port `:8080`. To run the local Perses instance you will need to clone the [perses/perses](https://github.com/perses/perses) repository and follow the start up instructions in [ui/README.md](https://github.com/perses/perses/blob/63601751674403f626d1dea3dec168bdad0ef1c7/ui/README.md) :
 
-```
+```bash
 # Clone the perses/perses repo
-$ git clone https://github.com/perses/perses.git
-$ cd perses
+git clone https://github.com/perses/perses.git
+cd perses
 
 # Follow the instructions in ui/README.md
-$ cd ui
-$ npm install
-$ npm run build
-$ ./scripts/api_backend_dev.sh
+cd ui
+npm install
+npm run build
+./scripts/api_backend_dev.sh
 
 # Lastly navigate to http://localhost:8080/ to see Perses app running
 ```
@@ -198,15 +198,15 @@ $ ./scripts/api_backend_dev.sh
 1. Install COO through the OpenShift UI > OperatorHub > Cluster Observability Operator
 2. Install UIPlugin > monitoring
 3. oc apply -f <PERSES_DATASOURCE_YAML>
-   - See sample yaml [here](https://github.com/observability-ui/development-tools/blob/main/monitoring-plugin/monitoring-console-plugin/perses/thanos-querier-datasource.yaml)
+   - See the [sample datasource YAML](https://github.com/observability-ui/development-tools/blob/main/monitoring-plugin/monitoring-console-plugin/perses/thanos-querier-datasource.yaml)
 4. oc apply -f <PERSES_DASHBOARD_YAML>
-   - See sample yaml [here](https://github.com/observability-ui/development-tools/blob/main/monitoring-plugin/monitoring-console-plugin/perses/perses-dashboard.yaml)
+   - See the [sample dashboard YAML](https://github.com/observability-ui/development-tools/blob/main/monitoring-plugin/monitoring-console-plugin/perses/perses-dashboard.yaml)
 
 ##### Port forward Perses Datasource
 
 To use the PERSES_DATASOURCE you deployed above, you'll need to forward it to your local machine then proxy it using the local Perses Instance.
 
-```
+```bash
 # Forward cluster Prometheus Instance to localhost:9090
 oc port-forward -n openshift-monitoring service/prometheus-operated 9090:9090
 
@@ -214,7 +214,7 @@ oc port-forward -n openshift-monitoring service/prometheus-operated 9090:9090
 curl "http://localhost:9090/api/v1/query?query=up"
 ```
 
-Adjust Perses local instance http://localhost:8080/ to use the a proxy to http://localhost:9090/ instead of http://demo.prometheus.io.
+Adjust Perses local instance <http://localhost:8080/> to use the a proxy to <http://localhost:9090/> instead of <http://demo.prometheus.io>.
 
 #### Local Development with the Logging View (LokiStack)
 
@@ -223,7 +223,7 @@ not part of any default feature set. To test it locally against a cluster that
 runs a LokiStack (for example one set up with
 [development-tools](https://github.com/observability-ui/development-tools/blob/main/logging/setup-logging-stack.sh)):
 
-```
+```bash
 # In a separate terminal: forward the LokiStack gateway; start-console.sh
 # proxies https://logging-loki-gateway-http.openshift-logging.svc:8080 to it
 oc -n openshift-logging port-forward svc/logging-loki-gateway-http 8080:8080
@@ -250,7 +250,7 @@ The troubleshooting panel runs under the `monitoring-console-plugin` identity
 and is off by default. To test it locally you need a cluster with COO and a
 `TroubleshootingPanel` UIPlugin, which deploys Korrel8r:
 
-```
+```bash
 # In a separate terminal: forward Korrel8r; start-console.sh proxies
 # https://korrel8r.openshift-cluster-observability-operator.svc:9446 to it
 oc -n openshift-cluster-observability-operator port-forward svc/korrel8r 9446:9443
@@ -318,7 +318,7 @@ the gateway to it in a separate terminal. Every gateway listens on 8080, so the
 address, not the port, keeps instances apart. Remove the entry when you stop
 developing:
 
-```
+```bash
 echo '127.0.0.2 tempo-<name>-gateway.<namespace>.svc' | sudo tee -a /etc/hosts
 oc -n <namespace> port-forward --address 127.0.0.2 svc/tempo-<name>-gateway 8080:8080
 ```
@@ -326,7 +326,7 @@ oc -n <namespace> port-forward --address 127.0.0.2 svc/tempo-<name>-gateway 8080
 The backend reads the gateways' CA from its trust store, so hand it your system
 roots plus the cluster service CA (`SSL_CERT_FILE` replaces the whole store):
 
-```
+```bash
 oc -n <namespace> get configmap openshift-service-ca.crt \
   -o jsonpath='{.data.service-ca\.crt}' > /tmp/tracing-service-ca.crt
 cat /etc/ssl/certs/ca-certificates.crt /tmp/tracing-service-ca.crt > /tmp/tracing-ca-bundle.crt
@@ -334,7 +334,7 @@ cat /etc/ssl/certs/ca-certificates.crt /tmp/tracing-service-ca.crt > /tmp/tracin
 
 Then start the plugin as for any other feature:
 
-```
+```bash
 # Frontend under the console-plugin identity (manifest name + i18n namespace)
 make start-mcp-frontend
 
@@ -353,7 +353,7 @@ the backend's Tempo proxy.
 
 Cypress, from `web/`:
 
-```
+```bash
 # Merged feature smoke, disabled run (backend without the tracing feature)
 npm run test-cypress-tracing
 # Enabled run: instance and tenant are required and must contain recent traces;

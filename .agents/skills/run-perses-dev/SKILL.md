@@ -28,14 +28,14 @@ If neither supplies it, ask for the path. Save a user-supplied path there for re
 
 Create `monitoring-perses-dev` with eight panes arranged as four columns by two rows. Set descriptive pane titles and start:
 
-| Pane | Directory | Command |
-| --- | --- | --- |
-| 0 | repository root | `make start-frontend` |
-| 1 | Perses checkout | `./scripts/api_backend_dev.sh` |
-| 2 | repository root | `make start-console` |
-| 3 | `{perses_path}/ui` | `npm run start` |
-| 4 | repository root | `make start-coo-backend` |
-| 6 | repository root | `oc port-forward -n openshift-monitoring service/prometheus-operated 9090:9090` |
+| Pane | Directory          | Command                                                                         |
+| ---- | ------------------ | ------------------------------------------------------------------------------- |
+| 0    | repository root    | `make start-frontend`                                                           |
+| 1    | Perses checkout    | `./scripts/api_backend_dev.sh`                                                  |
+| 2    | repository root    | `make start-console`                                                            |
+| 3    | `{perses_path}/ui` | `npm run start`                                                                 |
+| 4    | repository root    | `make start-coo-backend`                                                        |
+| 6    | repository root    | `oc port-forward -n openshift-monitoring service/prometheus-operated 9090:9090` |
 
 Leave panes 5 and 7 available for diagnostics. After startup, capture recent output from each active pane and report errors instead of silently retrying or changing configuration.
 

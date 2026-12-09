@@ -7,8 +7,16 @@ MONITORING_FEATURES    ?=alerting,alert-management-api,overview,targets,legacy-d
 ALL_FEATURES    ?=$(MONITORING_FEATURES),cluster-health-analyzer,perses-dashboards,logging
 MCP_DEVSPACE_FEATURES  ?=cluster-health-analyzer,perses-dashboards,perses-ui-customization,acm-alerting
 
-GOLANGCI_LINT = $(shell pwd)/_output/tools/bin/golangci-lint
-GOLANGCI_LINT_VERSION ?= v2.11.3
+# Makefile.tools' first rule would otherwise become the default goal.
+.DEFAULT_GOAL := install-frontend
+
+# Optional: image builds may copy only the Makefile.
+TOOLS_MAKEFILE := $(dir $(lastword $(MAKEFILE_LIST)))Makefile.tools
+-include $(TOOLS_MAKEFILE)
+
+.PHONY: require-tools
+require-tools:
+	@[ -n "$(SHELLCHECK)" ] || { echo "$(TOOLS_MAKEFILE) not found: the lint and format targets need it" >&2; exit 1; }
 
 export NODE_OPTIONS?=--max_old_space_size=8192
 
@@ -48,10 +56,43 @@ start-coo-console:
 i18n-frontend:
 	cd web && npm run i18n
 
+.PHONY: lint
+lint: lint-frontend lint-backend lint-shell lint-markdown
+
 .PHONY: lint-frontend
 lint-frontend:
 	cd web && npm run lint
+	cd web && npm run lint:tsc
 	cd web && npm run lint:tsc:cypress
+
+.PHONY: lint-shell
+lint-shell: require-tools $(SHELLCHECK) $(SHFMT) $(RG)
+	@SHELLCHECK=$(SHELLCHECK) SHFMT=$(SHFMT) RG=$(RG) ./scripts/shell-lint.sh check $(FILES)
+
+.PHONY: format-shell
+format-shell: require-tools $(SHFMT) $(RG)
+	@SHELLCHECK=$(SHELLCHECK) SHFMT=$(SHFMT) RG=$(RG) ./scripts/shell-lint.sh format $(FILES)
+
+.PHONY: lint-markdown
+lint-markdown: require-tools $(RUMDL)
+	@$(RUMDL) check $(or $(FILES),.) || { echo "lint-markdown: run 'make format' to apply the fixable issues." >&2; exit 1; }
+
+.PHONY: format-markdown
+format-markdown: require-tools $(RUMDL)
+	$(RUMDL) fmt $(or $(FILES),.)
+
+.PHONY: format-frontend
+format-frontend:
+	cd web && npm run lint-fix
+
+.PHONY: format-backend
+format-backend: require-tools $(GOLANGCI_LINT)
+	go mod tidy
+	$(GOLANGCI_LINT) fmt -c $(shell pwd)/.golangci-lint.yaml
+
+# Applies the automatic fixes for what `make lint` checks; lint targets never modify files.
+.PHONY: format
+format: format-frontend format-backend format-shell format-markdown
 
 .PHONY: install-backend
 install-backend:
@@ -107,21 +148,12 @@ build-image:
 	./scripts/build-image.sh
 
 .PHONY: install
-install:
-	make install-frontend && make install-backend
-
-# Download and install golangci-lint if not already installed
-.PHONY: golangci-lint
-golangci-lint:
-	@[ -f $(GOLANGCI_LINT) ] || { \
-		set -e ;\
-		curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(shell dirname $(GOLANGCI_LINT)) $(GOLANGCI_LINT_VERSION) ;\
-	}
+install: require-tools install-frontend install-backend tools
 
 .PHONY: lint-backend
-lint-backend: golangci-lint
-	go mod tidy
-	$(GOLANGCI_LINT) -c $(shell pwd)/.golangci-lint.yaml run --verbose
+lint-backend: require-tools $(GOLANGCI_LINT)
+	@{ go mod tidy -diff && $(GOLANGCI_LINT) -c $(shell pwd)/.golangci-lint.yaml run --verbose; } || \
+		{ echo "lint-backend: run 'make format' to apply the go.mod and formatter fixes." >&2; exit 1; }
 
 .PHONY: build-mcp-image
 build-mcp-image:
