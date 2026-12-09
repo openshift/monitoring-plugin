@@ -1,13 +1,12 @@
-import { FC, useEffect, useMemo, useState } from 'react';
+import { FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { LogsMetrics } from '@/features/logging/components/LogsMetrics';
 import { TimeRangeDropdown } from '@/features/logging/components/TimeRangeDropdown';
 import { LogsConfigProvider, useLogsConfig } from '@/features/logging/hooks/LogsConfigProvider';
-import { useLocalStorage } from '@/features/logging/hooks/useLocalStorage';
 import { useLogs } from '@/features/logging/hooks/useLogs';
+import { useTimeRange } from '@/features/logging/hooks/useTimeRange';
 import { Rule, TimeRange } from '@/features/logging/utils/logs-types';
-import { getEffectiveTimeRange, STORED_TIME_RANGE_KEY } from '@/features/logging/utils/time-range';
 import { getSchema } from '@/features/logging/utils/value-utils';
 
 interface LogsAlertMetricsProps {
@@ -20,20 +19,11 @@ const LogsAlertMetrics: FC<LogsAlertMetricsProps> = ({ rule }) => {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const { getLogs, logsData, logsError, isLoadingLogsData } = useLogs();
   const { config, configLoaded } = useLogsConfig();
-  const [storedTimeRange] = useLocalStorage<TimeRange>(STORED_TIME_RANGE_KEY);
 
   const tenant = rule?.labels?.[config.alertingRuleTenantLabelKey ?? LOKI_TENANT_LABEL_KEY];
   const [timeRange, setTimeRange] = useState<TimeRange | undefined>();
   // Keep the dropdown and Loki query on the same effective range.
-  const effectiveTimeRange = useMemo(
-    () =>
-      timeRange ??
-      getEffectiveTimeRange({
-        storedTimeRange,
-        configuredDefaultTimeRange: config.defaultTimeRange,
-      }),
-    [timeRange, storedTimeRange, config.defaultTimeRange],
-  );
+  const effectiveTimeRange = useTimeRange({ selectedTimeRange: timeRange });
 
   useEffect(() => {
     if (!configLoaded) {

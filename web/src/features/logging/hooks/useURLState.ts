@@ -9,7 +9,7 @@ import {
   ResourceToStreamLabels,
 } from '@/features/logging/components/ParseResources';
 import { useLogsConfig } from '@/features/logging/hooks/LogsConfigProvider';
-import { useLocalStorage } from '@/features/logging/hooks/useLocalStorage';
+import { useTimeRange } from '@/features/logging/hooks/useTimeRange';
 import { getBrowserTimezone } from '@/features/logging/utils/date-utils';
 import {
   Config,
@@ -18,11 +18,7 @@ import {
   SchemaConfig,
   TimeRange,
 } from '@/features/logging/utils/logs-types';
-import {
-  getEffectiveTimeRange,
-  intervalFromTimeRange,
-  STORED_TIME_RANGE_KEY,
-} from '@/features/logging/utils/time-range';
+import { intervalFromTimeRange } from '@/features/logging/utils/time-range';
 import { getSchema } from '@/features/logging/utils/value-utils';
 
 interface UseURLStateHook {
@@ -53,16 +49,6 @@ const SHOW_STATS_PARAM_KEY = 'showStats';
 const TIMEZONE_PARAM_KEY = 'tz';
 const STORED_TIMEZONE_KEY = 'logging-view-plugin/timezone';
 
-// Read storage after navigation removes URL range parameters, not from a mount-time snapshot.
-const getStoredTimeRange = (): TimeRange | null => {
-  try {
-    const stored = window.localStorage.getItem(STORED_TIME_RANGE_KEY);
-    return stored ? JSON.parse(stored) : null;
-  } catch {
-    return null;
-  }
-};
-
 export const DEFAULT_TENANT = 'application';
 const DEFAULT_SHOW_RESOURCES = '0';
 const DEFAULT_SHOW_STATS = '0';
@@ -92,7 +78,6 @@ export const useURLState = ({
   const navigate = useNavigate();
   const location = useLocation();
   const { config, configLoaded } = useLogsConfig();
-  const [storedTimeRange] = useLocalStorage<TimeRange>(STORED_TIME_RANGE_KEY);
 
   const initialTenant = queryParams.get(TENANT_PARAM_KEY) ?? defaultTenant;
   const initialSchema: Schema = getSchema(queryParams.get(SCHEMA_PARAM_KEY) ?? config?.schema);
@@ -146,16 +131,7 @@ export const useURLState = ({
         }
       : undefined,
   );
-  // Explicit URL and saved user selections take precedence over the administrator default.
-  const timeRange = useMemo(
-    () =>
-      getEffectiveTimeRange({
-        urlTimeRange,
-        storedTimeRange: urlTimeRange ? storedTimeRange : getStoredTimeRange(),
-        configuredDefaultTimeRange: config.defaultTimeRange,
-      }),
-    [urlTimeRange, storedTimeRange, config.defaultTimeRange],
-  );
+  const timeRange = useTimeRange({ urlTimeRange });
 
   const setQueryInURL = (newQuery: string, replace?: boolean) => {
     const trimmedQuery = newQuery.trim();

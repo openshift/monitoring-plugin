@@ -559,7 +559,7 @@ describe('Logs Page', () => {
     // Test the administrator default without persistence from earlier tests.
     cy.visit(LOGS_PAGE_URL, {
       onBeforeLoad: (win) => {
-        win.localStorage.removeItem('logging-view-plugin.time-range');
+        win.localStorage.removeItem('monitoring-console-plugin.time-range');
       },
     });
 
