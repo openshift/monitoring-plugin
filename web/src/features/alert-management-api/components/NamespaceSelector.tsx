@@ -6,12 +6,11 @@ import { AlertFilterSelect } from '@/features/alert-management-api/components/fi
 
 type NamespaceSelectorProps = Pick<
   ComponentProps<typeof AlertFilterSelect>,
-  'isSingleSelect' | 'options' | 'selected' | 'onChange' | 'toggleProps'
+  'options' | 'selected' | 'onChange' | 'toggleProps'
 > & { filterKey?: string };
 
 export function NamespaceSelector({
   filterKey = 'namespace',
-  isSingleSelect,
   ...selectionProps
 }: NamespaceSelectorProps) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
@@ -21,10 +20,8 @@ export function NamespaceSelector({
       filterKey={filterKey}
       label={t('Namespace')}
       icon={<CubesIcon aria-hidden />}
-      isSingleSelect={isSingleSelect}
-      hideLabel={isSingleSelect}
-      placeholder={isSingleSelect ? t('Select a namespace') : t('Select namespaces')}
-      emptyHint={isSingleSelect ? undefined : t('Showing all namespaces')}
+      placeholder={t('Select namespaces')}
+      emptyHint={t('Showing all namespaces')}
       emptyOptionsLabel={t('No namespaces found')}
       searchLabel={t('Search namespaces')}
       searchPlaceholder={t('Search namespaces...')}

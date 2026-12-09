@@ -1,4 +1,7 @@
+import { k8sListItems } from '@openshift-console/dynamic-plugin-sdk';
 import type { K8sModel, K8sResourceKind } from '@openshift-console/dynamic-plugin-sdk';
+
+import { fanOutRequests } from '@/features/alert-management-api/utils/fan-out-requests';
 
 export const PrometheusRuleModel: K8sModel = {
   apiVersion: 'v1',
@@ -66,3 +69,90 @@ export const toPrometheusRuleOptions = (rules: K8sResourceKind[]): PrometheusRul
     .map(toOption)
     .filter((option): option is PrometheusRuleOption => option !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
+
+// Listing one project at a time is required for project-scoped users, but the
+// cluster-wide list is tried first so fully privileged users need one request.
+export type PrometheusRuleListing = {
+  options: PrometheusRuleOption[];
+  failedNamespaces: string[];
+};
+
+const listRules = (signal: AbortSignal, namespace?: string): Promise<K8sResourceKind[]> =>
+  k8sListItems({
+    model: PrometheusRuleModel,
+    queryParams: namespace === undefined ? {} : { ns: namespace },
+    requestInit: { signal },
+  });
+
+/**
+ * Lists PrometheusRules with one cluster-wide request when permitted, falling
+ * back to bounded per-project listings. A failed project is reported instead of
+ * thrown: one forbidden project must not hide the rules in the rest.
+ */
+export const listPrometheusRules = async (
+  namespaces: string[],
+  signal: AbortSignal,
+): Promise<PrometheusRuleListing> => {
+  if (namespaces.length === 0) {
+    return { options: [], failedNamespaces: [] };
+  }
+
+  const targets = new Set(namespaces);
+  const { values, failedKeys } = await fanOutRequests<K8sResourceKind, string>({
+    admin: async (signal) =>
+      (await listRules(signal)).filter((rule) => targets.has(rule.metadata?.namespace ?? '')),
+    keys: async () => namespaces,
+    request: (namespace, signal) => listRules(signal, namespace),
+    // The picker turns an all-project failure into an error itself.
+    failIfAllFail: false,
+    signal,
+  });
+
+  return {
+    options: toPrometheusRuleOptions(values),
+    failedNamespaces: failedKeys,
+  };
+};
+
+export type PrometheusRuleGroup = {
+  namespace: string;
+  rules: PrometheusRuleOption[];
+};
+
+/** Rules grouped under their namespace, for the grouped picker. */
+export const groupPrometheusRuleOptions = (
+  options: PrometheusRuleOption[],
+): PrometheusRuleGroup[] => {
+  const byNamespace = new Map<string, Map<string, PrometheusRuleOption>>();
+  for (const option of options) {
+    const rules = byNamespace.get(option.namespace) ?? new Map<string, PrometheusRuleOption>();
+    rules.set(option.name, option);
+    byNamespace.set(option.namespace, rules);
+  }
+
+  return [...byNamespace.entries()]
+    .map(([namespace, rules]) => ({
+      namespace,
+      rules: [...rules.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    }))
+    .sort((a, b) => a.namespace.localeCompare(b.namespace));
+};
+
+/** Keeps groups whose namespace or any rule matches the search text. */
+export const filterPrometheusRuleGroups = (
+  groups: PrometheusRuleGroup[],
+  search: string,
+): PrometheusRuleGroup[] => {
+  const query = search.trim().toLowerCase();
+  if (query === '') {
+    return groups;
+  }
+
+  return groups.flatMap((group) => {
+    if (group.namespace.toLowerCase().includes(query)) {
+      return [group];
+    }
+    const rules = group.rules.filter((rule) => rule.name.toLowerCase().includes(query));
+    return rules.length === 0 ? [] : [{ namespace: group.namespace, rules }];
+  });
+};
