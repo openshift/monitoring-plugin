@@ -6,11 +6,6 @@ import { FC } from 'react';
 import { AdvancedSearchForm } from '@/features/troubleshooting/components/AdvancedSearchForm';
 import { defaultSearch, Search, SearchType } from '@/features/troubleshooting/store/actions';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-  Trans: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
-
 vi.mock('@/features/troubleshooting/hooks/useDomains', () => ({
   useDomains: () => ({
     queryToLink: () => ({}),

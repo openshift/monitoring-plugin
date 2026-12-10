@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   perspective: 'admin' as Perspective,
 }));
 vi.mock('@/shared/components/query-browser/QueryBrowser', () => ({ QueryBrowser: mocks.graph }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/shared/hooks/useMonitoringNamespace', () => ({
   useMonitoringNamespace: () => ({ namespace: 'workloads' }),
 }));

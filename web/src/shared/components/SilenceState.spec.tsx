@@ -8,8 +8,6 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   SilenceStates: { Active: 'active', Pending: 'pending', Expired: 'expired' },
   GreenCheckCircleIcon: () => <span />,
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-
 it.each([
   ['active', 'Active'],
   ['pending', 'Pending'],

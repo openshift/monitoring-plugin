@@ -21,19 +21,6 @@ import { aggregateAlerts } from '@/features/alert-management-api/utils/alerts';
 import { defaultAlertSort } from '@/features/alert-management-api/utils/sort-alerts';
 import { DataTestIDs } from '@/shared/constants/data-test';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string | number>) => {
-      if (key === '{{group}}: {{value}} ({{count}} alerts)' && values?.count === 1) {
-        key = '{{group}}: {{value}} ({{count}} alert)';
-      }
-      return key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) =>
-        String(values?.[name] ?? name),
-      );
-    },
-  }),
-}));
-
 vi.mock('@/shared/hooks/agentic-runs/useAgenticRunCheck', () => ({
   useAgenticRunCheck: () => ({
     agenticRuns: [],

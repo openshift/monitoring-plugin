@@ -4,13 +4,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { ScopeFilter } from '@/features/alert-management-api/components/filters/ScopeFilter';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string>) =>
-      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values?.[name] ?? name),
-  }),
-}));
-
 it('selects All when no scope filter is applied', () => {
   render(<ScopeFilter selected={[]} onChange={vi.fn()} />);
 
@@ -61,5 +54,8 @@ it('provides help for the scope filter', async () => {
 
   fireEvent.mouseEnter(screen.getByRole('button', { name: 'Help for Alert scope' }));
 
-  expect((await screen.findByRole('tooltip')).textContent).toBe('Alert scope tooltip');
+  expect(
+    (await screen.findByRole('tooltip')).textContent,
+    'The scope filter explains the difference between cluster and namespace scope',
+  ).toBe('Indicates whether the alert affects the entire cluster or a specific namespace.');
 });

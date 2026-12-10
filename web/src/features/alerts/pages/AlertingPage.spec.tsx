@@ -20,10 +20,6 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   ),
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
 vi.mock('react-redux', () => ({
   useDispatch: () => mocks.dispatch,
 }));

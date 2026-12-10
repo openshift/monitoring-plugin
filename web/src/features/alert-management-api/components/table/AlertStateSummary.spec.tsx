@@ -4,10 +4,6 @@ import { render, screen } from '@testing-library/react';
 
 import { AlertStateSummary } from '@/features/alert-management-api/components/table/AlertStateSummary';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
 it('shows enablement followed by firing, pending and silenced counts', () => {
   const { container } = render(
     <AlertStateSummary

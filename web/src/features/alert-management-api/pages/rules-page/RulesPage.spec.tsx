@@ -25,12 +25,6 @@ vi.mock('@/features/alert-management-api/pages/rules-page/components/RuleActions
   RuleActionsDropdown: vi.fn(() => <button type="button">Actions</button>),
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string | number>) =>
-      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => String(values?.[name] ?? name)),
-  }),
-}));
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),
   ResourceIcon: () => <span>AR</span>,

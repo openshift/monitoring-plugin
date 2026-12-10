@@ -12,3 +12,10 @@ if (typeof window === 'undefined') {
 } else {
   window.SERVER_FLAGS = SERVER_FLAGS;
 }
+
+// DOM suites use the checked-in English catalog unless a test supplies its own provider.
+if (typeof document !== 'undefined') {
+  const { setI18n } = await import('react-i18next');
+  const { createTestI18n } = await import('./src/shared/test-utils/create-test-i18n');
+  setI18n(await createTestI18n());
+}

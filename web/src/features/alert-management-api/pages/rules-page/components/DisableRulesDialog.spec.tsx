@@ -15,15 +15,6 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   useToast: () => ({ addToast }),
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string | number>) =>
-      String(
-        values?.[values.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? key,
-      ).replace(/\{\{(\w+)\}\}/g, (_match, name: string) => String(values?.[name] ?? name)),
-  }),
-}));
-
 const cpu = makeManagedRule({ id: `rid_${'a'.repeat(43)}`, name: 'High CPU' });
 const memory = makeManagedRule({ id: `rid_${'b'.repeat(43)}`, name: 'High Memory' });
 const disk = makeManagedRule({ id: `rid_${'c'.repeat(43)}`, name: 'High Disk' });

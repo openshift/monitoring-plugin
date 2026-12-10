@@ -118,8 +118,6 @@ export function DisableRulesDialog({
             variant: AlertVariant.success,
             title: t('Disabled {{count}} alert rule.', {
               count: result.succeeded.size,
-              defaultValue_one: 'Disabled {{count}} alert rule.',
-              defaultValue_other: 'Disabled {{count}} alert rules.',
             }),
             content: null,
             dismissible: true,

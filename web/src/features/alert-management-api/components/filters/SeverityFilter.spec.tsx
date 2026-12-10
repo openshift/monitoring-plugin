@@ -5,13 +5,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { SeverityFilter } from '@/features/alert-management-api/components/filters/SeverityFilter';
 import { getSeverityColors } from '@/shared/utils/alerts/formatting';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string>) =>
-      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values?.[name] ?? name),
-  }),
-}));
-
 const options = ['critical', 'warning', 'info'].map((value) => ({
   value,
   label: value,

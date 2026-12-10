@@ -24,11 +24,6 @@ vi.mock('@/shared/hooks/useAlerts', () => ({
     throw new Error('Reusable form must not poll legacy alerts');
   },
 }));
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-  Trans: () => null,
-}));
-
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.post.mockResolvedValue({ silenceID: 'saved-id' });

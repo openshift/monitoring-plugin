@@ -37,8 +37,6 @@ vi.mock('@patternfly/react-table', () => {
   };
 });
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();

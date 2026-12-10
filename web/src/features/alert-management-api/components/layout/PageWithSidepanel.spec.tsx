@@ -14,10 +14,6 @@ import { useState } from 'react';
 import { PageWithSidepanel } from '@/features/alert-management-api/components/layout/PageWithSidepanel';
 import { DataTestIDs } from '@/shared/constants/data-test';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
 function StatefulChild() {
   const [count, setCount] = useState(0);
   return <button onClick={() => setCount(count + 1)}>Count: {count}</button>;

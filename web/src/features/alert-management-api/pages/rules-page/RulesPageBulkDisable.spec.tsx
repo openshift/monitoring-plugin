@@ -24,15 +24,6 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   useToast: () => ({ addToast }),
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string | number>) =>
-      String(
-        values?.[values.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? key,
-      ).replace(/\{\{(\w+)\}\}/g, (_match, name: string) => String(values?.[name] ?? name)),
-  }),
-}));
-
 function fixtureRule(name: string) {
   const rule = getMockAlertingRulesResponse().find((candidate) => candidate.name === name);
   if (!rule) {

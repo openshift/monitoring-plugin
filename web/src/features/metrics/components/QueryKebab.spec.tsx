@@ -39,10 +39,6 @@ vi.mock('@patternfly/react-core', () => ({
   Tooltip: ({ children }: PropsWithChildren) => <>{children}</>,
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
 const renderQueryKebab = (text?: string, onCreateAlert = vi.fn()) => {
   render(
     <QueryKebab

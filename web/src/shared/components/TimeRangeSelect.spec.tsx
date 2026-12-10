@@ -12,21 +12,6 @@ import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
 const QUERY_PARAMS_TEST_ID = 'time-range-query-params';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, number>) => {
-      const text = key.replace(/\{\{count\}\}/g, String(values?.count ?? 'count'));
-      return values?.count && values.count !== 1
-        ? text
-            .replace(/ minute$/, ' minutes')
-            .replace(/ hour$/, ' hours')
-            .replace(/ day$/, ' days')
-            .replace(/ week$/, ' weeks')
-        : text;
-    },
-  }),
-}));
-
 const QueryParamsComponent = () => {
   const [params] = useQueryParams({
     [QueryParams.TimeRange]: TimeRangeParam,

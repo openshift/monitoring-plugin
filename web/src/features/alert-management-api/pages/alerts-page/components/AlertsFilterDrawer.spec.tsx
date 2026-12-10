@@ -7,13 +7,6 @@ import { testAlerts } from '@/features/alert-management-api/tests/fixtures/alert
 import { defaultAlertFilters } from '@/features/alert-management-api/utils/alerts';
 import { getSeverityColors } from '@/shared/utils/alerts/formatting';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string>) =>
-      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values?.[name] ?? name),
-  }),
-}));
-
 it('dims only unselected severities while keeping them clickable', () => {
   const onChange = vi.fn();
   const alerts = ['critical', 'warning', 'info'].map((severity) => ({

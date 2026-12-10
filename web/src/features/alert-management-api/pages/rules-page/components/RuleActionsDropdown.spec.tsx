@@ -13,13 +13,6 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),
   useToast: () => ({ addToast: vi.fn() }),
 }));
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string | number>) =>
-      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => String(values?.[name] ?? name)),
-  }),
-}));
-
 const cpuId = `rid_${'a'.repeat(43)}`;
 const memoryId = `rid_${'b'.repeat(43)}`;
 const cpu = makeManagedRule({

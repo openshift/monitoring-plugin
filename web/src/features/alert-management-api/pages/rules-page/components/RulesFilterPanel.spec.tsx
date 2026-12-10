@@ -1,17 +1,13 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { I18nextProvider } from 'react-i18next';
 
 import { RulesFilterPanel } from '@/features/alert-management-api/pages/rules-page/components/RulesFilterPanel';
 import * as ruleFilterOptions from '@/features/alert-management-api/pages/rules-page/utils/rule-filter-options';
 import { defaultRuleFilters } from '@/features/alert-management-api/pages/rules-page/utils/rules';
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
-
-const translation = vi.hoisted(() => ({
-  t: (key: string, values?: Record<string, string>) =>
-    key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values?.[name] ?? name),
-}));
-vi.mock('react-i18next', () => ({ useTranslation: () => translation }));
+import { createTestI18n } from '@/shared/test-utils/create-test-i18n';
 
 it('updates severity using rule-specific controls and preserves other filters', () => {
   const onChange = vi.fn();
@@ -55,7 +51,9 @@ it('keeps a selected scope active until another scope or All is chosen', () => {
   expect(onChange).toHaveBeenLastCalledWith({ ...filters, scope: [] });
 });
 
-it('reuses options for filter changes and recomputes them for rules or translation changes', () => {
+it('reuses options for filter changes and recomputes them for rules or translation changes', async () => {
+  const i18n = await createTestI18n();
+  i18n.addResource('fr', String(i18n.options.defaultNS), 'Filter rules', 'Filtrer les règles');
   const getOptions = vi.spyOn(ruleFilterOptions, 'getRuleFilterOptions');
   const props = {
     rules: [makeManagedRule()],
@@ -63,7 +61,9 @@ it('reuses options for filter changes and recomputes them for rules or translati
     onChange: vi.fn(),
     onClose: vi.fn(),
   };
-  const { rerender } = render(<RulesFilterPanel {...props} />);
+  const { rerender } = render(<RulesFilterPanel {...props} />, {
+    wrapper: ({ children }) => <I18nextProvider i18n={i18n}>{children}</I18nextProvider>,
+  });
   expect(getOptions).toHaveBeenCalledTimes(1);
 
   rerender(
@@ -75,8 +75,15 @@ it('reuses options for filter changes and recomputes them for rules or translati
   rerender(<RulesFilterPanel {...props} rules={rules} />);
   expect(getOptions).toHaveBeenCalledTimes(2);
 
-  translation.t = (key: string) => `translated:${key}`;
-  rerender(<RulesFilterPanel {...props} rules={rules} />);
-  expect(getOptions).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    await i18n.changeLanguage('fr');
+  });
+  expect(
+    screen.queryByRole('heading', { name: 'Filtrer les règles' }),
+    'The heading updates to French',
+  ).not.toBeNull();
+  expect(getOptions, 'Changing the language recomputes the filter options').toHaveBeenCalledTimes(
+    3,
+  );
   getOptions.mockRestore();
 });
