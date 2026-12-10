@@ -17,13 +17,11 @@ import { Link } from 'react-router';
 import { DetailsField } from '@/features/alert-management-api/components/details/DetailsField';
 import { TimelineTab } from '@/features/alert-management-api/components/timeline/TimelineTab';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
+import { ALERTS_PATH, getAlertDetailsSearch } from '@/features/alert-management-api/utils/urls';
 import { AlertState, StateTimestamp } from '@/shared/components/AlertState';
 import { EmptyBox } from '@/shared/console/console-shared/src/components/empty-state/EmptyBox';
-import { QueryParams } from '@/shared/constants/query-params';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 import { alertDescription } from '@/shared/utils/alerts/formatting';
-
-const alertsPath = '/monitoring/v2/alerts';
 
 export function RuleActiveAlertsTab({ rule }: { rule: ManagedRule }) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
@@ -56,9 +54,6 @@ export function RuleActiveAlertsTab({ rule }: { rule: ManagedRule }) {
             const contentId = `${rowId}-content`;
             const description = alertDescription(alert) ?? '';
             const isExpanded = expandedAlerts.has(alertKey);
-            const params = new URLSearchParams();
-            params.set(QueryParams.AlertRuleID, rule.id);
-            params.set(QueryParams.AlertID, computeAlertFingerprint(alert.labels));
 
             return (
               <DataListItem
@@ -109,7 +104,7 @@ export function RuleActiveAlertsTab({ rule }: { rule: ManagedRule }) {
                     )}
                   </DescriptionList>
                   <Link
-                    to={`${alertsPath}?${params}`}
+                    to={`${ALERTS_PATH}${getAlertDetailsSearch('', rule.id, alert.labels)}`}
                     style={{ display: 'inline-block', marginTop: t_global_spacer_md.var }}
                   >
                     {t('View alert details')}

@@ -10,8 +10,8 @@ The Alert Management API (v2) rules page has no alert rule detail surface. Exist
 - Open the panel when `alertRuleID` is present in the rules page URL, and when a rule name is selected in the rules table.
 - **Details tab**: name, description, source, alert scope, component, labels, severity, expression, `for`, summary, runbook, PrometheusRule.
 - **Active alerts tab**: alerts timeline for the rule expression and a list of the rule's active alerts that links to v2 alert details.
-- **YAML tab**: read-only YAML for the rule as an `AlertingRule` (platform rules) or `PrometheusRule` (user rules), including owning resource metadata, rule group, and the alert expression, duration, labels, and annotations.
-- Expose the PrometheusRule name, owning AlertingRule name, rule group name, and display-safe (non-metadata) rule labels from the rule mapping instead of reading internal metadata labels in the UI.
+- **YAML tab**: read-only YAML of the rule's owning `AlertingRule` or `PrometheusRule` as stored in the cluster, fetched under the user's RBAC; the tab is omitted when that resource is unknown or cannot be read.
+- Expose the PrometheusRule name and display-safe (non-metadata) rule labels from the rule mapping instead of reading internal metadata labels in the UI.
 - Note: OU-1672 marks YAML as not needed for MVP; the YAML tab is included here by explicit product decision.
 - Out of scope: edit/duplicate/delete actions, YAML download, changes to the legacy rule details page, and prototype-only multi-cluster fields (target clusters, notifications, receivers, creation history).
 
@@ -29,6 +29,6 @@ None.
 
 - `web/src/features/alert-management-api/pages/rules-page/` — read the selected rule, open the side panel, make the rule name a link.
 - `web/src/features/alert-management-api/pages/rule-details/` — new panel, Details tab, Active alerts tab, YAML tab.
-- `web/src/features/alert-management-api/utils/` and `types/types.ts` — PrometheusRule/AlertingRule identity, rule group, display labels, and YAML generation.
-- `web/src/features/alert-management-api/tests/fixtures/` — PrometheusRule and AlertingRule metadata labels and rule group names in mock responses.
-- Existing URL helpers in `utils/urls.ts` are reused. YAML uses the existing `js-yaml` dependency; no backend or API schema changes.
+- `web/src/features/alert-management-api/utils/` and `types/types.ts` — PrometheusRule identity and display labels.
+- `web/src/features/alert-management-api/tests/fixtures/` — PrometheusRule metadata labels in mock responses.
+- Existing URL helpers in `utils/urls.ts` are reused. YAML uses the console `useK8sWatchResource` hook and the existing `js-yaml` dependency; no backend or API schema changes.

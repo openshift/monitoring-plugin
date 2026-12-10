@@ -8,8 +8,8 @@ Constraints that shape the design:
 
 - `eslint-rules/import-boundary-zones.ts` forbids a page in `pages/**` from importing another `*-page` directory (e.g. `alerts-page`, `rules-page`). Shared helpers must live in feature `utils/`, `components/`, or `shared/`.
 - Rule labels carry metadata (`openshift_io_prometheus_rule_name`, `openshift_io_alerting_rule_name`, `openshift_io_alert_rule_*`) that must not be shown as user labels.
-- YAML must be assembled client-side: the rules API returns normalized rule objects and group metadata, not the resource text. `js-yaml` is already a dependency. The unmerged `OU-1458-yaml-download` branch has a draft-based generator (`create-alert-rule-page/utils/yaml.ts`) that can be used as a reference, not imported directly (different input and page).
-- No backend or API schema changes are needed.
+- The rules API returns normalized rule objects, not the resource text. The YAML tab must show the real owning resource, because users copy, edit, and apply it or use it to adjust GitOps sources. `js-yaml` is already a dependency.
+- No backend or API schema changes are needed. The YAML tab reads the owning CR through the console's Kubernetes proxy under the user's RBAC.
 
 ## Goals / Non-Goals
 
@@ -137,25 +137,20 @@ No existing higher-level alert-rule details component exists: the legacy full-pa
 
 ### YAML tab
 
-Data to preserve:
+Owning resource identity comes from labels the backend sets on every rule (`pkg/k8s/relabeled_rules.go`):
 
-- `combine-management-data.getRules` currently flattens groups through `getAlertsAndRules`, dropping `PrometheusRuleGroup.name` and `file`. Extend it to attach `groupName` to each rule; add `groupName?: string` to `RuleWithEnablement` (and therefore `ManagedRule`).
-- Owning resource identity comes from existing labels:
-  - Platform: `openshift_io_alerting_rule_name` (default `platform-alert-rules`), namespace `openshift-monitoring`.
-  - User: `openshift_io_prometheus_rule_name` / `openshift_io_prometheus_rule_namespace` (already used for the PrometheusRule field).
-- Group fallback: `platform-alert-rules` for platform rules, `user-defined-rules` for user rules, matching backend defaults (`pkg/management/create_*_alert_rule.go`).
+- `openshift_io_alerting_rule_name`: set when the rule's PrometheusRule has a controller owner reference to an AlertingRule. That AlertingRule is the resource to edit; owner references are namespace-local, so it lives in the PrometheusRule's namespace.
+- `openshift_io_prometheus_rule_name` / `openshift_io_prometheus_rule_namespace`: the PrometheusRule containing the rule (already used for the PrometheusRule field).
 
-Generation:
+Fetching and rendering:
 
-- New `pages/rule-details/utils/rule-yaml.ts` exporting `toRuleYaml(rule: ManagedRule)` returning `{ apiVersion, kind, ... }` serialized with `js-yaml` `dump({ noRefs: true, lineWidth: -1, sortKeys: false })`.
-- Resource per source: platform → `monitoring.openshift.io/v1` `AlertingRule`; user → `monitoring.coreos.com/v1` `PrometheusRule`.
-- Rule entry: `alert: rule.name`, `expr: rule.query`, `for` formatted from `duration` when > 0 (omitted at 0), `keep_firing_for` for non-platform rules when the API reports a non-zero value (the AlertingRule rule type has no such field), `labels` from `getRuleDisplayLabels`, `annotations` as returned. Durations below one second are rendered in milliseconds. The SDK `Rule` type omits `keepFiringFor`, so `RuleWithEnablement` declares `keepFiringFor?: number`; the API response already carries it and `getAlertsAndRules` spreads it through.
-- Any source other than `platform` uses the PrometheusRule shape and the `user-defined-rules` group fallback; there is no third resource shape for extension sources.
-- Render read-only in `CodeBlock` (`CodeBlockCode`), consistent with the drawer prototype. No `CodeEditor` (Monaco) inside the drawer.
+- `pages/rule-details/utils/rule-yaml.ts` exports `getRuleResourceWatch(rule)`, which returns a single-resource `WatchK8sResource`: the AlertingRule (`monitoring.openshift.io/v1`) when one owns the rule, otherwise the PrometheusRule (`monitoring.coreos.com/v1`). It returns `null` when the namespace or both names are missing. It also exports `toResourceYaml(resource)`, which serializes with `js-yaml` `dump({ noRefs: true, lineWidth: -1, sortKeys: false })` and drops `metadata.managedFields`, like `oc get -o yaml`.
+- `RuleDetailsPanel` calls `useK8sWatchResource(getRuleResourceWatch(rule))`. The YAML tab is rendered only when the watch has loaded without error and returned a resource. Otherwise it renders two tabs (`useDetailsTabState(2)`), so a `tab=2` URL shows Details until the resource arrives. The watch keeps the YAML live while the panel is open.
+- `RuleYamlTab` takes the fetched resource and renders it read-only in `CodeBlock` (`CodeBlockCode`), consistent with the drawer prototype. No `CodeEditor` (Monaco) inside the drawer.
 - Alternatives considered:
-  - Fetch the PrometheusRule/AlertingRule CR with `useK8sWatchResource` and slice the rule out. Rejected: new RBAC/data path, and platform rules may not expose the raw CR; the v2 feature is API-only.
-  - Import `toAlertRuleYaml` from the unmerged create wizard. Rejected: it takes a draft and assumes a fixed platform resource; the read path needs the source-reported group and owning resource. Its serialization shape is the reference.
-- The generated YAML is a reconstruction of the rule resource, not the literal CR text: normalized labels/annotations and formatting may differ from the source file. Acceptable for a read-only preview; stated in the tab only if the team wants a disclaimer (no spec requirement).
+  - Reconstruct the AlertingRule/PrometheusRule from the API's rule data. Rejected in review: users treat the YAML as truth and copy, change, and apply it. A reconstruction loses fields, other rules in the resource, and GitOps metadata.
+  - Show the YAML tab with an empty body and a warning when the resource is unavailable. Rejected: a tab with no content adds nothing; hiding it is clearer.
+  - Slice only the selected rule out of the fetched resource. Rejected: the copied document would not be an applicable resource.
 
 ### Delivery
 
@@ -164,8 +159,8 @@ Delivered as a single PR: the panel ships with all three tabs and the shared hel
 ## Risks / Trade-offs
 
 - [Alert link may not resolve on the alerts page] → Reuse the same `combineAlertsAndRules` identity and `computeAlertFingerprint`; the alerts page already handles unmatched IDs by warning and clearing selection.
-- [`openshift_io_prometheus_rule_name` / `openshift_io_alerting_rule_name` absent] → Platform rules fall back to the default AlertingRule name; a non-platform rule without an owning PrometheusRule name hides the PrometheusRule field and shows a warning above YAML that omits `metadata.name`.
-- [YAML diverges from the actual CR] → Document that it is a reconstruction; cover platform and user shapes plus labels/annotations in unit tests.
+- [`openshift_io_prometheus_rule_name` / `openshift_io_prometheus_rule_namespace` absent] → No resource is watched and the YAML tab is hidden; the PrometheusRule field is hidden too.
+- [User cannot read the owning AlertingRule/PrometheusRule, or it was deleted] → The watch errors and the YAML tab is hidden; the other tabs are unaffected.
 - [Import boundary violations] → Keep the panel under `pages/rule-details/` and import helpers from feature `utils/`, own panel files, `shared/`, and `alert-details` (not a zone target).
 - [Tab parameter collision with the alerts page] → Both panels use the numeric `tab` parameter but live on different routes; each validates its own tab count.
 - [Backend rule IDs change when a rule definition changes] → Existing behavior; a stale `alertRuleID` falls into the unknown-rule path and is cleared.

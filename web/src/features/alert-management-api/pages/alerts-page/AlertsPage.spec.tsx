@@ -278,7 +278,11 @@ it('shows a warning and keeps the alert list when silences cannot be loaded', ()
 });
 
 it('resolves direct links independently of list filters and supports history navigation', () => {
-  const search = getAlertDetailsSearch('?name=Alert5&aggregate=0', testAlerts[0]);
+  const search = getAlertDetailsSearch(
+    '?name=Alert5&aggregate=0',
+    testAlerts[0].rule.id,
+    testAlerts[0].labels,
+  );
   render(
     <MemoryRouter initialEntries={['/monitoring/v2/alerts' + search]}>
       <AlertsPage />
