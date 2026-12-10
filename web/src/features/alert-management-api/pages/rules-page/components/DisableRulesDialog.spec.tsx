@@ -25,7 +25,7 @@ function renderDialog(rules: readonly ManagedRule[]) {
   });
   const onClose = vi.fn();
   const onRulesDisabled = vi.fn();
-  const onRefreshRequired = vi.fn();
+  const onRefreshAfterDisable = vi.fn().mockResolvedValue(undefined);
   render(
     <QueryClientProvider client={queryClient}>
       <DisableRulesDialog
@@ -33,12 +33,12 @@ function renderDialog(rules: readonly ManagedRule[]) {
         isSelectionCurrent
         onClose={onClose}
         onRulesDisabled={onRulesDisabled}
-        onRefreshRequired={onRefreshRequired}
+        onRefreshAfterDisable={onRefreshAfterDisable}
       />
     </QueryClientProvider>,
   );
   const dialog = within(screen.getByRole('dialog', { name: 'Disable alert rules?' }));
-  return { dialog, queryClient, onClose, onRulesDisabled, onRefreshRequired };
+  return { dialog, onClose, onRulesDisabled, onRefreshAfterDisable };
 }
 
 beforeAll(() => {
@@ -77,17 +77,14 @@ it('reviews the supplied rules and cancels without sending a request', () => {
   expect(onRulesDisabled, 'Cancellation does not report any changed rules').not.toHaveBeenCalled();
 });
 
-it('submits one disable-only PATCH for the reviewed rules and invalidates the rule and alert reads', async () => {
+it('submits one disable-only PATCH for the reviewed rules and requests a background refresh', async () => {
   let resolveResponse!: (response: BulkUpdateAlertRulesResponse) => void;
   alertManagementFetch.mockReturnValue(
     new Promise<BulkUpdateAlertRulesResponse>((resolve) => {
       resolveResponse = resolve;
     }),
   );
-  const { dialog, queryClient, onRulesDisabled, onClose } = renderDialog([cpu, memory]);
-  const cachedRules = { rules: [cpu, memory] };
-  queryClient.setQueryData(['/rules'], cachedRules);
-  queryClient.setQueryData(['/alerts'], { alerts: [] });
+  const { dialog, onRulesDisabled, onClose, onRefreshAfterDisable } = renderDialog([cpu, memory]);
   expect(alertManagementFetch, 'Opening the review is not confirmation').not.toHaveBeenCalled();
 
   const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Disable 2 alert rules' });
@@ -130,16 +127,10 @@ it('submits one disable-only PATCH for the reviewed rules and invalidates the ru
     new Set(ruleIds),
   );
 
-  for (const queryKey of [['/rules'], ['/alerts']]) {
-    expect(
-      queryClient.getQueryState(queryKey)?.isInvalidated,
-      `${queryKey[0]} is invalidated`,
-    ).toBe(true);
-  }
   expect(
-    queryClient.getQueryData(['/rules']),
-    'The dialog does not optimistically rewrite rules',
-  ).toBe(cachedRules);
+    onRefreshAfterDisable,
+    'Confirmed changes request a refresh without a retry block',
+  ).toHaveBeenCalledExactlyOnceWith(false);
 });
 
 it('reports partial results by ID and passes only confirmed successes to the parent', async () => {
@@ -170,12 +161,10 @@ it('reports partial results by ID and passes only confirmed successes to the par
   ).toHaveBeenCalledExactlyOnceWith(new Set([cpu.id]));
 });
 
-it('does not replay a transport failure and requires a refresh if the follow-up reads fail', async () => {
+it('reports a transport failure without replaying it or waiting for reconciliation', async () => {
   alertManagementFetch.mockRejectedValue(new Error('Connection lost'));
-  const { dialog, queryClient, onRulesDisabled, onRefreshRequired } = renderDialog([cpu]);
-  const invalidate = vi
-    .spyOn(queryClient, 'invalidateQueries')
-    .mockRejectedValue(new Error('Refresh failed'));
+  const { dialog, onClose, onRulesDisabled, onRefreshAfterDisable } = renderDialog([cpu]);
+  onRefreshAfterDisable.mockReturnValue(new Promise<void>(() => {}));
   fireEvent.click(dialog.getByRole('button', { name: 'Disable 1 alert rule' }));
 
   await dialog.findByText('Could not confirm alert rule changes');
@@ -183,6 +172,10 @@ it('does not replay a transport failure and requires a refresh if the follow-up 
   expect(dialog.getByText('Connection lost'), 'The transport error is shown').toBeDefined();
   expect(alertManagementFetch, 'A failed mutation is never retried').toHaveBeenCalledTimes(1);
   expect(onRulesDisabled, 'A transport failure confirms no changes').not.toHaveBeenCalled();
-  expect(invalidate, 'An uncertain result refreshes both reads').toHaveBeenCalledTimes(2);
-  expect(onRefreshRequired, 'Failed follow-up reads notify the parent').toHaveBeenCalledTimes(1);
+  expect(
+    onRefreshAfterDisable,
+    'A transport failure requires reconciliation',
+  ).toHaveBeenCalledExactlyOnceWith(true);
+  fireEvent.click(dialog.getByText('Close'));
+  expect(onClose, 'The error can be dismissed while reads are pending').toHaveBeenCalledTimes(1);
 });

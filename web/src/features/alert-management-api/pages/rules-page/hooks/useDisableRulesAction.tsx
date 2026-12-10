@@ -10,10 +10,7 @@ import {
 import type { DisableSelectionReason } from '@/features/alert-management-api/pages/rules-page/utils/disable-selection';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
 
-type DisableReason = DisableSelectionReason | 'refreshRequired';
-
 const disableReasonMessages = {
-  refreshRequired: 'Refresh this page before trying to disable alert rules again.',
   empty: 'Select at least one alert rule.',
   limit: 'Select no more than {{max}} alert rules.',
   unavailable: 'Some selected alert rules are no longer available. Reselect the rules to disable.',
@@ -21,28 +18,35 @@ const disableReasonMessages = {
   nonPlatform: 'Only platform alert rules can be disabled.',
   disabled: 'One or more selected alert rules are already disabled.',
   gitOps: 'GitOps-managed alert rules cannot be disabled here.',
-} as const satisfies Record<DisableReason, string>;
+} as const satisfies Record<DisableSelectionReason, string>;
 
 // Use a hook to allow simple synced state between the menu item and the dialog
-export function useDisableRulesAction(
-  selectedRuleIds: ReadonlySet<string>,
-  filteredRules: readonly ManagedRule[],
-  onRulesDisabled: (ids: ReadonlySet<string>) => void,
-) {
+export function useDisableRulesAction({
+  selectedRuleIds,
+  filteredRules,
+  onRulesDisabled,
+  areActionsBlocked,
+  onRefreshAfterAction,
+}: {
+  selectedRuleIds: ReadonlySet<string>;
+  filteredRules: readonly ManagedRule[];
+  onRulesDisabled: (ids: ReadonlySet<string>) => void;
+  areActionsBlocked: boolean;
+  onRefreshAfterAction: (uncertain: boolean) => Promise<void>;
+}) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const [reviewedRules, setReviewedRules] = useState<ManagedRule[]>();
-  const [refreshRequired, setRefreshRequired] = useState(false);
   const selection = getDisableSelection(selectedRuleIds, filteredRules);
-
-  const disableReason = refreshRequired ? 'refreshRequired' : selection.errorReason;
+  const disableReason = selection.errorReason;
+  const canDisable = !areActionsBlocked && !disableReason;
 
   return {
     DisableMenuItem: (
       <DropdownItem
         description={t('Stop the rule from running and sending alerts.')}
-        isAriaDisabled={!!disableReason}
+        isAriaDisabled={!canDisable}
         onClick={() => {
-          if (!disableReason) {
+          if (canDisable) {
             setReviewedRules(selection.rules);
           }
         }}
@@ -59,12 +63,12 @@ export function useDisableRulesAction(
       <DisableRulesDialog
         rules={reviewedRules}
         isSelectionCurrent={
-          !disableReason &&
+          canDisable &&
           selectedRuleIds.size === reviewedRules.length &&
           reviewedRules.every(({ id }) => selectedRuleIds.has(id))
         }
         onRulesDisabled={onRulesDisabled}
-        onRefreshRequired={() => setRefreshRequired(true)}
+        onRefreshAfterDisable={onRefreshAfterAction}
         onClose={() => setReviewedRules(undefined)}
       />
     ),

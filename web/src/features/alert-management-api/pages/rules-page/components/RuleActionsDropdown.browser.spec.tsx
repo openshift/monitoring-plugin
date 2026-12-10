@@ -15,7 +15,7 @@ vi.mock('@/shared/clients/alert-management-api/transport', () => ({
 
 const ruleIds = ['a', 'b'].map((letter) => `rid_${letter.repeat(43)}`);
 
-function renderActions(source: AlertSource, selectedCount = 1) {
+function renderActions(source: AlertSource, selectedCount = 1, queryClient = new QueryClient()) {
   const rules = ruleIds.map((id, index) =>
     makeManagedRule({
       id,
@@ -25,7 +25,7 @@ function renderActions(source: AlertSource, selectedCount = 1) {
     }),
   );
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <Flex>
         <RuleActionsDropdown
           selectedRuleIds={new Set(ruleIds.slice(0, selectedCount))}
@@ -150,6 +150,48 @@ it('keeps Tab inside the dialog after Escape during a request and allows dismiss
   await expect
     .element(dialog, { message: 'Escape dismisses the dialog after the request settles' })
     .not.toBeInTheDocument();
+});
+
+it('restores focus to Actions after dismissal without allowing activation during reconciliation', async () => {
+  vi.mocked(alertManagementFetch).mockResolvedValueOnce({ rules: [] });
+  const queryClient = new QueryClient();
+  let finishRefresh!: () => void;
+  const refresh = new Promise<void>((resolve) => {
+    finishRefresh = resolve;
+  });
+  vi.spyOn(queryClient, 'invalidateQueries').mockReturnValue(refresh);
+  await renderActions(AlertSource.Platform, 1, queryClient);
+
+  const actions = page.getByRole('button', { name: 'Actions 1' });
+  await actions.click();
+  await page.getByRole('menuitem', { name: /^Disable/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Disable alert rules?' });
+  await dialog.getByRole('button', { name: 'Disable 1 alert rule' }).click();
+  await expect
+    .element(dialog.getByRole('heading', { name: /No alert rules were confirmed disabled/ }), {
+      message: 'The result is available before reconciliation completes',
+    })
+    .toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect
+    .element(actions, { message: 'Focus returns to Actions while it is blocked' })
+    .toHaveFocus();
+  await expect
+    .element(actions, { message: 'Actions is announced as unavailable while refreshing' })
+    .toHaveAttribute('aria-disabled', 'true');
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .element(page.getByRole('menu'), { message: 'Enter does not open Actions while refreshing' })
+    .not.toBeInTheDocument();
+
+  finishRefresh();
+  await expect
+    .element(actions, { message: 'Actions is available after reconciliation' })
+    .not.toHaveAttribute('aria-disabled');
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .element(page.getByRole('menu'), { message: 'Enter opens Actions after reconciliation' })
+    .toBeVisible();
 });
 
 it('disables the Actions toggle when nothing is selected', async () => {

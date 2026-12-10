@@ -138,25 +138,87 @@ it('blocks confirmation rather than silently narrowing the review when a rule di
   expect(alertManagementFetch, 'A stale review cannot send a PATCH').not.toHaveBeenCalled();
 });
 
-it('leaves Disable unavailable after closing an unconfirmed result if refresh fails', async () => {
-  alertManagementFetch.mockResolvedValue({ rules: [] });
-  const { queryClient } = renderActions({
-    selectedRuleIds: new Set([cpuId]),
-    filteredRules: [cpu],
-    onRulesDisabled: vi.fn(),
-  });
-  vi.spyOn(queryClient, 'invalidateQueries').mockRejectedValue(new Error('Refresh failed'));
-  fireEvent.click(await openActions());
-  fireEvent.click(screen.getByRole('button', { name: 'Disable 1 alert rule' }));
-  fireEvent.click(await screen.findByText('Close'));
-  expect(screen.queryByRole('dialog'), 'The result dialog is dismissed').toBeNull();
+it.each(['succeeds', 'fails'])(
+  'blocks the Actions menu until an uncertain-result refresh %s',
+  async (outcome) => {
+    alertManagementFetch.mockResolvedValue({ rules: [] });
+    const { queryClient } = renderActions({
+      selectedRuleIds: new Set([cpuId]),
+      filteredRules: [cpu],
+      onRulesDisabled: vi.fn(),
+    });
+    let resolveRules!: () => void;
+    let settleAlerts!: () => void;
+    const rulesRefresh = new Promise<void>((resolve) => {
+      resolveRules = resolve;
+    });
+    const alertsRefresh = new Promise<void>((resolve, reject) => {
+      settleAlerts = () => {
+        if (outcome === 'fails') {
+          reject(new Error('Alerts refresh failed'));
+        } else {
+          resolve();
+        }
+      };
+    });
+    const invalidate = vi
+      .spyOn(queryClient, 'invalidateQueries')
+      .mockReturnValueOnce(rulesRefresh)
+      .mockReturnValueOnce(alertsRefresh);
 
-  const disable = await openActions();
-  expect(
-    disable.getAttribute('aria-disabled'),
-    'The refresh requirement survives closing the dialog',
-  ).toBe('true');
-  expect((await screen.findByRole('tooltip')).textContent, 'The menu explains how to proceed').toBe(
-    'Refresh this page before trying to disable alert rules again.',
-  );
-});
+    fireEvent.click(await openActions());
+    fireEvent.click(screen.getByRole('button', { name: 'Disable 1 alert rule' }));
+    await screen.findByText('No alert rules were confirmed disabled');
+    fireEvent.click(screen.getByText('Close'));
+    expect(
+      screen.queryByRole('dialog'),
+      'The result can be dismissed while reads are pending',
+    ).toBeNull();
+    expect(invalidate, 'An uncertain result refreshes both reads').toHaveBeenCalledTimes(2);
+
+    const actions = screen.getByRole<HTMLButtonElement>('button', { name: /^Actions/ });
+    expect(actions.getAttribute('aria-disabled'), 'Actions is blocked while refreshing').toBe(
+      'true',
+    );
+    const pendingMessage = 'Wait for alert rules to refresh.';
+    expect(screen.getByText(pendingMessage), 'The refresh message is rendered').toBeDefined();
+    expect(
+      screen.queryByRole('button', { name: /^Actions/, description: pendingMessage }),
+      'The refresh message also describes the toggle',
+    ).toBe(actions);
+    fireEvent.click(actions);
+    expect(screen.queryByRole('menu'), 'The Actions menu cannot open during refresh').toBeNull();
+    expect(alertManagementFetch, 'No second PATCH is sent during refresh').toHaveBeenCalledTimes(1);
+
+    await act(async () => resolveRules());
+    expect(
+      actions.getAttribute('aria-disabled'),
+      'A single successful read does not unblock Actions',
+    ).toBe('true');
+
+    await act(async () => settleAlerts());
+    if (outcome === 'fails') {
+      expect(actions.getAttribute('aria-disabled'), 'Actions stays blocked when a read fails').toBe(
+        'true',
+      );
+      expect(
+        screen.getByText('Refresh this page before using alert rule actions again.'),
+        'The failure message explains how to proceed',
+      ).toBeDefined();
+    } else {
+      expect(
+        actions.getAttribute('aria-disabled'),
+        'Actions is available after both reads succeed',
+      ).toBeNull();
+      expect(
+        actions.getAttribute('aria-describedby'),
+        'The refresh description is gone',
+      ).toBeNull();
+      fireEvent.click(await openActions());
+      expect(
+        screen.getByRole('dialog', { name: dialogName }),
+        'The current selection can be reviewed again',
+      ).toBeDefined();
+    }
+  },
+);

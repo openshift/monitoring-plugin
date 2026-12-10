@@ -9,6 +9,12 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     setupFiles: ['./vitest.setup.ts'],
+    server: {
+      deps: {
+        // Let Vite handle the CSS imported by PatternFly's MenuToggle style module.
+        inline: [/@patternfly\/react-styles\/css\/components\/MenuToggle\//],
+      },
+    },
     include: ['src/**/*.spec.{ts,tsx}', 'eslint-rules/**/*.spec.ts'],
     exclude: [...configDefaults.exclude, 'src/**/*.browser.spec.tsx'],
     coverage: {

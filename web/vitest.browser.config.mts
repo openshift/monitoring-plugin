@@ -9,6 +9,7 @@ export default defineConfig({
       '@openshift-console/dynamic-plugin-sdk/lib/api/common-types',
       '@patternfly/react-core',
       '@patternfly/react-icons',
+      '@patternfly/react-styles/css/components/MenuToggle/menu-toggle',
       '@perses-dev/spec',
       'react-router',
       'react-i18next',

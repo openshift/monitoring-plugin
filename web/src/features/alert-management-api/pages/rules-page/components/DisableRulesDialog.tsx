@@ -1,6 +1,5 @@
 import { useToast } from '@openshift-console/dynamic-plugin-sdk';
 import { AlertVariant, Button, Content } from '@patternfly/react-core';
-import { useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import type { ComponentProps } from 'react';
 import { useRef, useState } from 'react';
@@ -12,17 +11,13 @@ import { DisableRuleReviewItem } from '@/features/alert-management-api/pages/rul
 import type { AggregateDisableResult } from '@/features/alert-management-api/pages/rules-page/utils/disable-outcome';
 import { aggregateDisableResult } from '@/features/alert-management-api/pages/rules-page/utils/disable-outcome';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
-import {
-  getGetAlertsQueryKey,
-  getGetRulesQueryKey,
-  useBulkUpdateAlertRules,
-} from '@/shared/clients/alert-management-api/generated/api';
+import { useBulkUpdateAlertRules } from '@/shared/clients/alert-management-api/generated/api';
 
 type DisableRulesDialogProps = {
   rules: readonly ManagedRule[];
   isSelectionCurrent: boolean;
   onRulesDisabled: (ids: ReadonlySet<string>) => void;
-  onRefreshRequired: () => void;
+  onRefreshAfterDisable: (uncertain: boolean) => Promise<void>;
   onClose: () => void;
 };
 
@@ -85,29 +80,17 @@ export function DisableRulesDialog({
   rules,
   isSelectionCurrent,
   onRulesDisabled,
-  onRefreshRequired,
+  onRefreshAfterDisable,
   onClose,
 }: DisableRulesDialogProps) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
-  const queryClient = useQueryClient();
   const { addToast } = useToast();
   const hasSubmitted = useRef(false);
   const [outcome, setOutcome] = useState<AggregateDisableResult>();
 
-  const refreshAfterDisable = async (uncertain: boolean) => {
-    const refreshed = await Promise.allSettled(
-      [getGetRulesQueryKey(), getGetAlertsQueryKey()].map((queryKey) =>
-        queryClient.invalidateQueries({ queryKey }, { throwOnError: true }),
-      ),
-    );
-    if (uncertain && refreshed.some(({ status }) => status === 'rejected')) {
-      onRefreshRequired();
-    }
-  };
-
   const disableRules = useBulkUpdateAlertRules({
     mutation: {
-      onSuccess: async (response, { data: { ruleIds } }) => {
+      onSuccess: (response, { data: { ruleIds } }) => {
         const result = aggregateDisableResult(ruleIds, response?.rules ?? []);
         if (result.succeeded.size > 0) {
           onRulesDisabled(result.succeeded);
@@ -128,10 +111,12 @@ export function DisableRulesDialog({
         }
         const uncertain = result.unconfirmed.length > 0;
         if (result.succeeded.size > 0 || uncertain) {
-          await refreshAfterDisable(uncertain);
+          void onRefreshAfterDisable(uncertain);
         }
       },
-      onError: () => refreshAfterDisable(true),
+      onError: () => {
+        void onRefreshAfterDisable(true);
+      },
     },
   });
 
