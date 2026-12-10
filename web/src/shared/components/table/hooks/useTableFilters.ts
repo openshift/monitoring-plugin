@@ -34,15 +34,26 @@ export const useTableFilters = <T extends object>({
   });
 
   useEffect(() => {
-    setSearchParams?.((prev) => {
-      const params = new URLSearchParams(prev);
-      Object.entries(filters).forEach(([key, value]) => {
-        params.delete(key);
-        (Array.isArray(value) ? value : [value]).forEach((val) => val && params.append(key, val));
-      });
-      return params;
+    const next = new URLSearchParams(searchParams);
+    Object.entries(filters).forEach(([key, value]) => {
+      next.delete(key);
+      (Array.isArray(value) ? value : [value]).forEach((val) => val && next.append(key, val));
     });
-  }, [filters, setSearchParams]);
+    if (next.toString() === searchParams.toString()) {
+      return;
+    }
+    setSearchParams?.(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        Object.entries(filters).forEach(([key, value]) => {
+          params.delete(key);
+          (Array.isArray(value) ? value : [value]).forEach((val) => val && params.append(key, val));
+        });
+        return params;
+      },
+      { replace: true },
+    );
+  }, [filters, searchParams, setSearchParams]);
 
   const onSetFilters = useCallback((newFilters: Partial<T>) => {
     setFilters((prevFilters) => ({ ...prevFilters, ...newFilters }));

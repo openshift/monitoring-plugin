@@ -25,16 +25,19 @@ export const useTablePagination = ({
 
   const updateSearchParams = useCallback(
     (page: number, perPage: number, options?: NavigateOptions) => {
-      setSearchParams?.((prev) => {
-        const prevParams = new URLSearchParams(prev);
-        prevParams.set(pageParam, `${page}`);
-        prevParams.set(perPageParam, `${perPage}`);
-        // Only update if there is a change in parameters to avoid unnecessary re-renders
-        if (prev.toString() !== prevParams.toString()) {
-          return prevParams;
-        }
-        return prev;
-      }, options);
+      setSearchParams?.(
+        (prev) => {
+          const prevParams = new URLSearchParams(prev);
+          prevParams.set(pageParam, `${page}`);
+          prevParams.set(perPageParam, `${perPage}`);
+          // Only update if there is a change in parameters to avoid unnecessary re-renders
+          if (prev.toString() !== prevParams.toString()) {
+            return prevParams;
+          }
+          return prev;
+        },
+        { replace: true, ...options },
+      );
     },
     [setSearchParams, pageParam, perPageParam],
   );

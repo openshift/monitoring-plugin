@@ -30,6 +30,36 @@ it('renders both action slots and preserves pagination callbacks', () => {
   expect(onSetPage.mock.calls[0][1]).toBe(2);
 });
 
+it('calls setPage via the fallback handler when no onSetPage prop is provided', () => {
+  const setPage = vi.fn();
+  render(<TablePagination itemCount={30} page={1} perPage={10} setPage={setPage} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
+
+  expect(setPage).toHaveBeenCalledWith(2);
+});
+
+it('recalculates page to keep the same start row when per-page changes via the fallback handler', () => {
+  const setPage = vi.fn();
+  const setPerPage = vi.fn();
+  render(
+    <TablePagination
+      itemCount={100}
+      page={3}
+      perPage={10}
+      setPage={setPage}
+      setPerPage={setPerPage}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Items per page' }));
+  fireEvent.click(screen.getAllByRole('menuitem', { name: /^20/ })[0]);
+
+  // firstRow = (3-1) * 10 = 20 → Math.floor(20/20) + 1 = 2
+  expect(setPage).toHaveBeenCalledWith(2);
+  expect(setPerPage).toHaveBeenCalledWith(20);
+});
+
 it.each(['leftActions', 'rightActions'] as const)('keeps %s available with no results', (slot) => {
   render(
     <TablePagination
