@@ -11,74 +11,35 @@ import {
 import { InfoCircleIcon } from '@patternfly/react-icons';
 import { useTranslation } from 'react-i18next';
 
-import { useSilenceAlertNavigation } from '@/features/alert-management-api/hooks/useSilenceAlertNavigation';
-import { AlertActionItem } from '@/features/alert-management-api/pages/alerts-page/alerts-table/AlertActionItem';
+import { AlertActionItem } from '@/features/alert-management-api/components/table/action-items/AlertActionItem';
+import { SilenceActionItem } from '@/features/alert-management-api/components/table/action-items/SilenceActionItem';
 import type { ManagedAlert } from '@/features/alert-management-api/types/types';
-import {
-  getAlertRuleDetailsUrl,
-  getCreateSilenceUrl,
-} from '@/features/alert-management-api/utils/urls';
+import { getAlertRuleDetailsUrl } from '@/features/alert-management-api/utils/urls';
 import CustomIcon from '@/shared/components/CustomIcon';
 import KebabDropdown from '@/shared/components/KebabDropdown';
 import { DataTestIDs } from '@/shared/constants/data-test';
 import { useAgenticRunCheck } from '@/shared/hooks/agentic-runs/useAgenticRunCheck';
-import { useMonitoring } from '@/shared/hooks/useMonitoring';
 import { getAgenticRunUrl, getQueryBrowserUrl } from '@/shared/hooks/usePerspective';
 
 export function AlertActions({ alert }: { alert: ManagedAlert }) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
-  const { useAlertsTenancy, accessCheckLoading } = useMonitoring();
-  const { namespace } = alert.labels;
-
   const name = alert.labels.alertname ?? alert.rule.name;
 
   const { agenticRuns, hasAgenticRun, prefetch, isFetching } = useAgenticRunCheck(alert);
   const run = hasAgenticRun ? agenticRuns[0] : undefined;
-  const { navigateToSilence } = useSilenceAlertNavigation();
 
   const dropdownItems = [];
 
   if (alert.state !== AlertStates.Silenced) {
     dropdownItems.push(
-      <AlertActionItem
+      <SilenceActionItem
         key="silence-alert"
-        accessReview={
-          useAlertsTenancy && namespace
-            ? {
-                group: 'monitoring.coreos.com',
-                resource: 'prometheusrules',
-                verb: 'create',
-                namespace,
-              }
-            : {
-                group: 'monitoring.coreos.com',
-                resource: 'alertmanagers',
-                subresource: 'api',
-                verb: 'create',
-                name: 'main',
-                namespace: 'openshift-monitoring',
-              }
-        }
-        isDisabled={accessCheckLoading}
+        labels={alert.labels}
         description={t('Temporarily stop notifications for this alert.')}
-        to={getCreateSilenceUrl(alert.labels)}
-        onClick={(event) => {
-          if (
-            event.ctrlKey ||
-            event.metaKey ||
-            event.shiftKey ||
-            event.altKey ||
-            event.button !== 0
-          ) {
-            return;
-          }
-          event.preventDefault();
-          navigateToSilence(alert.labels);
-        }}
         data-test={DataTestIDs.SilenceAlertDropdownItem}
       >
         {t('Silence alert')}
-      </AlertActionItem>,
+      </SilenceActionItem>,
       <Divider component="li" key="silence-separator" />,
     );
   }

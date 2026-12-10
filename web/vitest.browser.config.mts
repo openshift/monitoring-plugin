@@ -7,9 +7,13 @@ export default defineConfig({
     include: [
       '@openshift-console/dynamic-plugin-sdk',
       '@openshift-console/dynamic-plugin-sdk/lib/api/common-types',
+      '@patternfly/react-component-groups/dist/dynamic/ColumnManagementModal',
       '@patternfly/react-core',
+      '@patternfly/react-data-view/dist/dynamic/Hooks',
       '@patternfly/react-icons',
+      '@patternfly/react-table',
       '@perses-dev/spec',
+      'fuzzysearch',
       'react-router',
       'react-i18next',
       'vitest-browser-react',

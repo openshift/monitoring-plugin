@@ -337,8 +337,15 @@ it('waits for the tenancy decision only before enabling silencing', async () => 
   });
   await renderActions();
   const silenceItem = screen.getByRole('menuitem', { name: /^Silence alert/ });
-  expect(silenceItem.getAttribute('aria-disabled')).toBe('true');
-  expect(fireEvent.click(silenceItem)).toBe(false);
+  expect(silenceItem.getAttribute('aria-disabled'), 'Silencing should be disabled').toBe('true');
+  expect(silenceItem.hasAttribute('href'), 'A disabled action should not expose a link').toBe(
+    false,
+  );
+  fireEvent.click(silenceItem);
+  expect(
+    setNamespace,
+    'A disabled action should not start silence navigation',
+  ).not.toHaveBeenCalled();
   for (const name of ['View alert rule', 'View metrics']) {
     expect(screen.getByRole('menuitem', { name }).getAttribute('aria-disabled')).not.toBe('true');
   }

@@ -8,7 +8,9 @@ import {
   getMockAlertsResponse,
   getMockRulesResponse,
 } from '@/features/alert-management-api/tests/fixtures/mock-responses';
+import { makeAlert, makeRule } from '@/features/alert-management-api/tests/utils/object-factories';
 import { RuleWithEnablement } from '@/features/alert-management-api/types/types';
+import { ALERT_RULES_PATH, SILENCES_PATH } from '@/features/alert-management-api/utils/urls';
 
 const state = vi.hoisted(() => ({
   rules: [] as RuleWithEnablement[],
@@ -19,6 +21,9 @@ const state = vi.hoisted(() => ({
   silencesLoading: false,
   silencesError: false,
   hasCachedData: false,
+  useAlertsTenancy: false,
+  accessCheckLoading: false,
+  accessReview: vi.fn<() => [boolean, boolean]>(),
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -29,6 +34,14 @@ vi.mock('react-i18next', () => ({
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),
   ResourceIcon: () => <span>AR</span>,
+  useAccessReview: state.accessReview,
+  useActiveNamespace: () => ['other-project', vi.fn()],
+}));
+vi.mock('@/shared/hooks/useMonitoring', () => ({
+  useMonitoring: () => ({
+    useAlertsTenancy: state.useAlertsTenancy,
+    accessCheckLoading: state.accessCheckLoading,
+  }),
 }));
 vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', async (importOriginal) => ({
   ...(await importOriginal<
@@ -76,7 +89,16 @@ function fixtureRule(name: string): RuleWithEnablement {
 }
 
 function Location() {
-  return <output data-testid="query">{useLocation().search}</output>;
+  const { pathname, search, state: locationState } = useLocation();
+  return (
+    <output
+      data-testid="query"
+      data-path={pathname}
+      data-can-go-back={locationState?.silenceCanGoBack}
+    >
+      {search}
+    </output>
+  );
 }
 
 function renderPage(search = '') {
@@ -119,6 +141,9 @@ beforeEach(() => {
   state.silencesLoading = false;
   state.silencesError = false;
   state.hasCachedData = false;
+  state.useAlertsTenancy = false;
+  state.accessCheckLoading = false;
+  state.accessReview.mockReset().mockReturnValue([true, false]);
 });
 
 it('lists inactive rules, paginates, and does not add cluster fields or a details sidebar', () => {
@@ -505,7 +530,7 @@ it('restores State when URL columns omit it', () => {
   expect(screen.getByRole('columnheader', { name: 'State' })).toBeDefined();
 });
 
-it('logs each rule menu action without changing the rule', () => {
+it('logs the placeholder rule menu actions without changing the rule', () => {
   const rule = fixtureRule('AlertmanagerReceiversNotConfigured');
   const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
 
@@ -515,7 +540,6 @@ it('logs each rule menu action without changing the rule', () => {
     ['Edit alert rule', 'edit'],
     ['Disable', 'disable'],
     ['Duplicate', 'duplicate'],
-    ['Silence alert rule', 'silence'],
     ['Delete', 'delete'],
   ];
   for (const [label, key] of actions) {
@@ -531,6 +555,154 @@ it('logs each rule menu action without changing the rule', () => {
 
   debug.mockRestore();
 });
+
+function openSilenceAction(ruleName: string) {
+  fireEvent.click(screen.getByRole('button', { name: `Actions for ${ruleName}` }));
+  return screen.getByRole('menuitem', { name: 'Silence alert rule' });
+}
+
+it('navigates from the invoked inactive rule rather than the selected row', () => {
+  const rule = makeRule({ name: 'InactiveRule', labels: { alertname: '' } });
+  const otherRule = makeRule({ id: 'other', name: 'OtherRule', labels: { severity: 'critical' } });
+  state.rules = [rule, otherRule];
+  renderPage('?name=rule');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select OtherRule' }));
+  fireEvent.click(openSilenceAction(rule.name));
+
+  const location = screen.getByTestId('query');
+  expect(location.dataset.path, 'The router should open the v2 silence form').toBe(
+    `${SILENCES_PATH}/~new`,
+  );
+  expect(location.dataset.canGoBack, 'In-app navigation should enable Cancel to go back').toBe(
+    'true',
+  );
+  expect(
+    Object.fromEntries(new URLSearchParams(location.textContent)),
+    'The only matcher should be the invoked rule name',
+  ).toEqual({
+    alertname: rule.name,
+  });
+  expect(
+    state.accessReview,
+    'Cluster access should be reviewed for creating silences',
+  ).toHaveBeenCalledWith({
+    group: 'monitoring.coreos.com',
+    resource: 'alertmanagers',
+    subresource: 'api',
+    verb: 'create',
+    name: 'main',
+    namespace: 'openshift-monitoring',
+  });
+});
+
+it('uses the rule name and static labels and reviews access in the explicit alert namespace', () => {
+  const literalValue = 'api & worker+=?';
+  const ruleName = 'Example';
+  const rule = makeRule({
+    name: ruleName,
+    labels: {
+      alertname: 'ConfiguredName',
+      namespace: 'team-b',
+      service: literalValue,
+      region: '',
+      severity: '{{ $labels.priority }}',
+      team: 'oncall-{{ $labels.team }}',
+      openshift_io_prometheus_rule_namespace: 'owner-project',
+      openshift_io_custom: 'rule-identity',
+    },
+    alerts: [
+      makeAlert({
+        labels: {
+          alertname: ruleName,
+          pod: 'api-1',
+          namespace: 'instance-project',
+          severity: 'critical',
+          team: 'oncall-api',
+        },
+      }),
+    ],
+  });
+  state.rules = [rule];
+  state.useAlertsTenancy = true;
+  renderPage();
+  const action = openSilenceAction(rule.name);
+  const url = new URL(action.getAttribute('href')!, window.location.href);
+  expect(
+    Object.fromEntries(url.searchParams),
+    'The link should retain custom labels and omit empty values, templates, metadata, and instance labels',
+  ).toEqual({
+    alertname: ruleName,
+    namespace: 'team-b',
+    service: literalValue,
+    openshift_io_custom: 'rule-identity',
+  });
+  expect(
+    state.accessReview,
+    'The review should use the alert namespace, not the rule owner',
+  ).toHaveBeenCalledWith({
+    group: 'monitoring.coreos.com',
+    resource: 'prometheusrules',
+    verb: 'create',
+    namespace: 'team-b',
+  });
+});
+
+it.each([
+  { reason: 'the tenancy check is pending', loading: true, allowed: true, reviewing: false },
+  { reason: 'the permission review is pending', loading: false, allowed: false, reviewing: true },
+  {
+    reason: 'the permission review denied access',
+    loading: false,
+    allowed: false,
+    reviewing: false,
+  },
+])('blocks the silence action when $reason', ({ loading, allowed, reviewing }) => {
+  const rule = makeRule();
+  state.rules = [rule];
+  state.accessCheckLoading = loading;
+  state.accessReview.mockReturnValue([allowed, reviewing]);
+  renderPage();
+  const action = openSilenceAction(rule.name);
+  expect(action.getAttribute('aria-disabled'), 'The action should announce it is disabled').toBe(
+    'true',
+  );
+  expect(action.hasAttribute('href'), 'A disabled action should not expose a navigable link').toBe(
+    false,
+  );
+  fireEvent.click(action);
+  expect(screen.getByTestId('query').dataset.path, 'Activation should stay on the rules page').toBe(
+    ALERT_RULES_PATH,
+  );
+});
+
+it.each([undefined, '', '{{ $labels.namespace }}'])(
+  'disables the silence action for namespace-only access when the alert namespace is not concrete: %s',
+  (namespace) => {
+    const rule = makeRule({
+      labels: {
+        openshift_io_prometheus_rule_namespace: 'owner-project',
+        ...(namespace === undefined ? {} : { namespace }),
+      },
+    });
+    state.rules = [rule];
+    state.useAlertsTenancy = true;
+    renderPage();
+    const action = openSilenceAction(rule.name);
+    expect(
+      action.getAttribute('aria-disabled'),
+      'Silencing should be disabled without an explicit alert namespace',
+    ).toBe('true');
+    expect(
+      state.accessReview,
+      'Do not review access against an inferred namespace',
+    ).not.toHaveBeenCalled();
+    fireEvent.click(action);
+    expect(
+      screen.getByTestId('query').dataset.path,
+      'Activating a disabled action should stay on the rules page',
+    ).toBe(ALERT_RULES_PATH);
+  },
+);
 
 it('shows state icons and orders the State filter as Enabled, Disabled, then Unknown', async () => {
   state.rules = [

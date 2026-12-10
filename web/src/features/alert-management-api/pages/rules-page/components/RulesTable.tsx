@@ -3,6 +3,7 @@ import { Checkbox, DropdownItem, Flex, FlexItem } from '@patternfly/react-core';
 import { Table, Tbody, Td, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
 
+import { SilenceActionItem } from '@/features/alert-management-api/components/table/action-items/SilenceActionItem';
 import { AlertStateSummary } from '@/features/alert-management-api/components/table/AlertStateSummary';
 import { SortedColumnCells } from '@/features/alert-management-api/components/table/SortedColumnCells';
 import { RulesTableHeader } from '@/features/alert-management-api/pages/rules-page/components/RulesTableHeader';
@@ -12,6 +13,7 @@ import {
   ruleLabel,
 } from '@/features/alert-management-api/pages/rules-page/utils/rules';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
+import { nonMetadataLabelEntries } from '@/features/alert-management-api/utils/combine-management-data';
 import type { RuleSort } from '@/features/alert-management-api/utils/sort-rules';
 import KebabDropdown from '@/shared/components/KebabDropdown';
 import { SeverityBadge } from '@/shared/components/SeverityBadge';
@@ -140,20 +142,39 @@ function RuleActions({ rule }: { rule: ManagedRule }) {
     { key: 'delete', label: t('Delete') },
   ];
 
+  const labels = Object.fromEntries(
+    nonMetadataLabelEntries(rule.labels ?? {}).filter(
+      ([, value]) => value !== '' && !value.includes('{{'),
+    ),
+  );
+
   return (
     <KebabDropdown
       ariaLabel={t('Actions for {{name}}', { name: rule.name })}
-      dropdownItems={actions.map(({ key, label }) => (
-        <DropdownItem
-          key={key}
-          isDanger={key === 'delete'}
-          // Placeholder actions: no management API mutations until the editors are implemented.
-          // eslint-disable-next-line no-console
-          onClick={() => console.debug(`Alert rule ${key}: ${rule.name}, id: ${rule.id}`)}
-        >
-          {label}
-        </DropdownItem>
-      ))}
+      dropdownItems={actions.map(({ key, label }) => {
+        if (key === 'silence') {
+          return (
+            <SilenceActionItem
+              key={key}
+              labels={{ ...labels, alertname: rule.name }}
+              requireNamespace
+            >
+              {label}
+            </SilenceActionItem>
+          );
+        }
+        return (
+          <DropdownItem
+            key={key}
+            isDanger={key === 'delete'}
+            // Placeholder actions: no management API mutations until the editors are implemented.
+            // eslint-disable-next-line no-console
+            onClick={() => console.debug(`Alert rule ${key}: ${rule.name}, id: ${rule.id}`)}
+          >
+            {label}
+          </DropdownItem>
+        );
+      })}
     />
   );
 }
