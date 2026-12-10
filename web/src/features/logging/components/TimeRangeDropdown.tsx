@@ -15,14 +15,13 @@ import { TimeRange } from '@/features/logging/utils/logs-types';
 import { TestIds } from '@/features/logging/utils/test-ids';
 import {
   CUSTOM_TIME_RANGE_KEY,
+  DEFAULT_TIME_RANGE_DURATION,
   formatTimeRange,
+  STORED_TIME_RANGE_KEY,
   timeOptionKeyFromRange,
   timeRangeFromDuration,
   timeRangeOptions,
 } from '@/features/logging/utils/time-range';
-
-const DEFAULT_DURATION_KEY = '1h';
-const STORED_TIME_RANGE_KEY = 'logging-view-plugin.time-range';
 
 interface TimeRangeDropdownProps {
   value?: TimeRange;
@@ -42,17 +41,19 @@ const getSelectedOptionIndex = ({
 
   if (timeRangeValue) {
     durationKey = timeOptionKeyFromRange(timeRangeValue);
-  }
-
-  if (storedTimeRange) {
+  } else if (storedTimeRange) {
     durationKey = timeOptionKeyFromRange(storedTimeRange);
   }
 
   if (!durationKey) {
-    durationKey = DEFAULT_DURATION_KEY;
+    durationKey = DEFAULT_TIME_RANGE_DURATION;
   }
 
-  return timeRangeOptions.findIndex((option) => option.key === durationKey) ?? 1;
+  // Explicit ranges outside the preset list must use the custom-range option.
+  const optionIndex = timeRangeOptions.findIndex((option) => option.key === durationKey);
+  return optionIndex >= 0
+    ? optionIndex
+    : timeRangeOptions.findIndex((option) => option.key === CUSTOM_TIME_RANGE_KEY);
 };
 
 export const TimeRangeDropdown: FC<TimeRangeDropdownProps> = ({
@@ -73,8 +74,8 @@ export const TimeRangeDropdown: FC<TimeRangeDropdownProps> = ({
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Imported control sync.
-    setSelectedIndex(getSelectedOptionIndex({ timeRangeValue: value }));
-  }, [value]);
+    setSelectedIndex(getSelectedOptionIndex({ storedTimeRange, timeRangeValue: value }));
+  }, [storedTimeRange, value]);
 
   const handleSelectedValue = (index: number) => () => {
     setIsOpen(false);

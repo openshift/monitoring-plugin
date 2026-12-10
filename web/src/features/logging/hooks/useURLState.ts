@@ -9,6 +9,7 @@ import {
   ResourceToStreamLabels,
 } from '@/features/logging/components/ParseResources';
 import { useLogsConfig } from '@/features/logging/hooks/LogsConfigProvider';
+import { useTimeRange } from '@/features/logging/hooks/useTimeRange';
 import { getBrowserTimezone } from '@/features/logging/utils/date-utils';
 import {
   Config,
@@ -114,7 +115,7 @@ export const useURLState = ({
   const [areStatsShown, setAreStatsShown] = useState<boolean>(intitalStatsShown);
   const [direction, setDirection] = useState<Direction>(getDirectionValue(initialDirection));
   const [timezone, setTimezone] = useState<string>(initialTimezone);
-  const [timeRange, setTimeRange] = useState<TimeRange | undefined>(
+  const [urlTimeRange, setUrlTimeRange] = useState<TimeRange | undefined>(
     initialTimeRangeStart && initialTimeRangeEnd
       ? {
           start: initialTimeRangeStart,
@@ -122,6 +123,7 @@ export const useURLState = ({
         }
       : undefined,
   );
+  const timeRange = useTimeRange({ urlTimeRange });
 
   const setQueryInURL = (newQuery: string, replace?: boolean) => {
     const trimmedQuery = newQuery.trim();
@@ -253,7 +255,7 @@ export const useURLState = ({
     setFilters(
       filtersFromQuery({ query: queryValue, attributes: attributes, schema: schemaValue }),
     );
-    setTimeRange((prevTimeRange) => {
+    setUrlTimeRange((prevTimeRange) => {
       if (!timeRangeStartValue || !timeRangeEndValue) {
         return undefined;
       }
@@ -293,6 +295,6 @@ export const useURLState = ({
     setTimezoneInURL,
     attributes,
     direction,
-    interval: timeRange ? intervalFromTimeRange(timeRange) : undefined,
+    interval: intervalFromTimeRange(timeRange),
   };
 };

@@ -5,6 +5,7 @@ import { LogsMetrics } from '@/features/logging/components/LogsMetrics';
 import { TimeRangeDropdown } from '@/features/logging/components/TimeRangeDropdown';
 import { LogsConfigProvider, useLogsConfig } from '@/features/logging/hooks/LogsConfigProvider';
 import { useLogs } from '@/features/logging/hooks/useLogs';
+import { useTimeRange } from '@/features/logging/hooks/useTimeRange';
 import { Rule, TimeRange } from '@/features/logging/utils/logs-types';
 import { getSchema } from '@/features/logging/utils/value-utils';
 
@@ -21,6 +22,7 @@ const LogsAlertMetrics: FC<LogsAlertMetricsProps> = ({ rule }) => {
 
   const tenant = rule?.labels?.[config.alertingRuleTenantLabelKey ?? LOKI_TENANT_LABEL_KEY];
   const [timeRange, setTimeRange] = useState<TimeRange | undefined>();
+  const effectiveTimeRange = useTimeRange({ selectedTimeRange: timeRange });
 
   useEffect(() => {
     if (!configLoaded) {
@@ -28,10 +30,15 @@ const LogsAlertMetrics: FC<LogsAlertMetricsProps> = ({ rule }) => {
     }
 
     if (rule?.query && tenant) {
-      getLogs({ query: rule.query, timeRange, tenant, schema: getSchema(config.schema) });
+      getLogs({
+        query: rule.query,
+        timeRange: effectiveTimeRange,
+        tenant,
+        schema: getSchema(config.schema),
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rule?.query, timeRange, configLoaded, tenant, config.schema]);
+  }, [rule?.query, effectiveTimeRange, configLoaded, tenant, config.schema]);
 
   const tenantError = !tenant
     ? new Error(
@@ -44,13 +51,13 @@ const LogsAlertMetrics: FC<LogsAlertMetricsProps> = ({ rule }) => {
   return (
     <div className="lv-plugin__alert-metrics__container">
       <div className="lv-plugin__metrics__header">
-        <TimeRangeDropdown value={timeRange} onChange={setTimeRange} />
+        <TimeRangeDropdown value={effectiveTimeRange} onChange={setTimeRange} />
       </div>
       <LogsMetrics
         logsData={logsData}
         error={logsError || tenantError}
         isLoading={isLoadingLogsData}
-        timeRange={timeRange}
+        timeRange={effectiveTimeRange}
       />
     </div>
   );

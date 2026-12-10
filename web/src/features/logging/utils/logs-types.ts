@@ -17,6 +17,7 @@ export type Config = {
   alertingRuleNamespaceLabelKey?: string;
   timeout?: number;
   logsLimit: number;
+  defaultTimeRange?: string;
   schema: SchemaConfig;
   showTimezoneSelector?: boolean;
 };

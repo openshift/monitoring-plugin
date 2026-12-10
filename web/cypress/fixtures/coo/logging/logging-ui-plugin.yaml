@@ -8,5 +8,6 @@ spec:
     lokiStack:
       name: logging-loki
     logsLimit: 50
+    defaultTimeRange: 15m
     timeout: 30s
     schema: select
