@@ -1,14 +1,19 @@
 /** @vitest-environment jsdom */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from 'react-router';
+import { QueryParamProvider } from 'use-query-params';
 
 import { processAlertManagementData } from '@/features/alert-management-api/hooks/useAlertManagementData';
 import { AlertRulesManagementPage } from '@/features/alert-management-api/pages/rules-page/RulesPage';
 import {
+  getMockAlertingRulesResponse,
   getMockAlertsResponse,
   getMockRulesResponse,
 } from '@/features/alert-management-api/tests/fixtures/mock-responses';
+import { testRules } from '@/features/alert-management-api/tests/fixtures/rules-test-data';
 import { RuleWithEnablement } from '@/features/alert-management-api/types/types';
+import { DataTestIDs } from '@/shared/constants/data-test';
+import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
 const state = vi.hoisted(() => ({
   rules: [] as RuleWithEnablement[],
@@ -20,6 +25,7 @@ const state = vi.hoisted(() => ({
   silencesError: false,
   hasCachedData: false,
 }));
+const addToast = vi.hoisted(() => vi.fn());
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: Record<string, string | number>) =>
@@ -28,7 +34,10 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),
+  useToast: () => ({ addToast }),
+  Timestamp: () => null,
   ResourceIcon: () => <span>AR</span>,
+  useK8sWatchResource: () => [undefined, true, undefined],
 }));
 vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', async (importOriginal) => ({
   ...(await importOriginal<
@@ -61,14 +70,8 @@ vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', async (i
   }),
 }));
 
-const rules: RuleWithEnablement[] = processAlertManagementData(
-  getMockRulesResponse(),
-  getMockAlertsResponse(),
-  { data: [], isLoading: false },
-)!.rules;
-
 function fixtureRule(name: string): RuleWithEnablement {
-  const rule = rules.find((rule) => rule.name === name);
+  const rule = testRules.find((rule) => rule.name === name);
   if (!rule) {
     throw new Error(`Missing rule fixture: ${name}`);
   }
@@ -82,8 +85,10 @@ function Location() {
 function renderPage(search = '') {
   return render(
     <MemoryRouter initialEntries={[`/monitoring/v2/management/alertrules${search}`]}>
-      <AlertRulesManagementPage />
-      <Location />
+      <QueryParamProvider adapter={ReactRouter7Adapter}>
+        <AlertRulesManagementPage />
+        <Location />
+      </QueryParamProvider>
     </MemoryRouter>,
   );
 }
@@ -95,10 +100,10 @@ function renderPageWithHistory(search: string) {
       {
         path,
         element: (
-          <>
+          <QueryParamProvider adapter={ReactRouter7Adapter}>
             <AlertRulesManagementPage />
             <Location />
-          </>
+          </QueryParamProvider>
         ),
       },
     ],
@@ -111,7 +116,8 @@ function renderPageWithHistory(search: string) {
 const tableRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
 
 beforeEach(() => {
-  state.rules = structuredClone(rules);
+  addToast.mockReset();
+  state.rules = structuredClone(testRules);
   state.loading = false;
   state.error = false;
   state.alertsLoading = false;
@@ -800,9 +806,7 @@ it('displays the classification received from the Alerts API for a rule without 
   const rulesResponse = getMockRulesResponse();
   const alertsResponse = getMockAlertsResponse();
   const ruleName = 'AlertmanagerReceiversNotConfigured';
-  const rule = rulesResponse.data.groups
-    .flatMap((group) => group.rules)
-    .find(({ name }) => name === ruleName)!;
+  const rule = getMockAlertingRulesResponse(rulesResponse).find(({ name }) => name === ruleName)!;
   delete rule.labels.openshift_io_alert_rule_component;
   for (const alert of alertsResponse.data.alerts) {
     if (alert.labels.alertname === ruleName) {
@@ -917,3 +921,52 @@ it.each(['loading', 'alertsLoading', 'silencesLoading'] as const)(
     expect(router.state.location.search).toBe('?page=2');
   },
 );
+
+it('links rule names to the details panel and keeps the list query state', () => {
+  const rule = fixtureRule('WorkloadAvailability');
+  renderPage('?name=WorkloadAvailability&sort=name&sortDirection=asc&severity=warning');
+
+  const href = screen.getByRole('link', { name: rule.name }).getAttribute('href')!;
+  const params = new URL(href, 'http://localhost').searchParams;
+  expect(params.get('alertRuleID')).toBe(rule.id);
+  expect(params.get('name')).toBe('WorkloadAvailability');
+  expect(params.get('sort')).toBe('name');
+  expect(params.get('sortDirection')).toBe('asc');
+  expect(params.get('severity')).toBe('warning');
+});
+
+it('opens rule details from the URL and clears the selection on close', () => {
+  const rule = fixtureRule('WorkloadAvailability');
+  renderPage(`?alertRuleID=${rule.id}&severity=warning&sort=name&sortDirection=asc`);
+
+  const panel = screen.getByTestId(DataTestIDs.PageWithSidepanel.Panel);
+  expect(within(panel).getByRole('heading', { name: 'Alert rule details' })).toBeDefined();
+  expect(within(panel).getByRole('tab', { name: 'Details' }).getAttribute('aria-selected')).toBe(
+    'true',
+  );
+  expect(within(panel).getByText(rule.name)).toBeDefined();
+  expect(within(panel).getByText('Alert scope')).toBeDefined();
+
+  fireEvent.click(within(panel).getByRole('button', { name: 'Close panel' }));
+
+  expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull();
+  const params = new URLSearchParams(screen.getByTestId('query').textContent!);
+  expect(params.has('alertRuleID')).toBe(false);
+  expect(params.has('alertID')).toBe(false);
+  expect(params.has('tab')).toBe(false);
+  expect(params.get('severity')).toBe('warning');
+  expect(params.get('sort')).toBe('name');
+  expect(params.get('sortDirection')).toBe('asc');
+});
+
+it('warns and clears an unknown rule selection after rules load', () => {
+  renderPage('?alertRuleID=missing&alertID=abc&tab=1&severity=warning');
+
+  expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Alert rule not found' }));
+  expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull();
+  const params = new URLSearchParams(screen.getByTestId('query').textContent!);
+  expect(params.has('alertRuleID')).toBe(false);
+  expect(params.has('alertID')).toBe(false);
+  expect(params.has('tab')).toBe(false);
+  expect(params.get('severity')).toBe('warning');
+});

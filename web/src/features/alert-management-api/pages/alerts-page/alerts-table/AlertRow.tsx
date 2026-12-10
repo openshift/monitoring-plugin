@@ -64,7 +64,13 @@ export function AlertRow({
       component: (
         <Td {...startColumns.nameColumn}>
           <AlertName name={name}>
-            <Link to={{ pathname, search: getAlertDetailsSearch(search, alert), hash }}>
+            <Link
+              to={{
+                pathname,
+                search: getAlertDetailsSearch(search, alert.rule.id, alert.labels),
+                hash,
+              }}
+            >
               {name}
             </Link>
           </AlertName>

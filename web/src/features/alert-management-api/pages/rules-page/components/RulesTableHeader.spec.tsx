@@ -3,16 +3,12 @@ import { Table } from '@patternfly/react-table';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 
-import { processAlertManagementData } from '@/features/alert-management-api/hooks/useAlertManagementData';
 import { RulesTableHeader } from '@/features/alert-management-api/pages/rules-page/components/RulesTableHeader';
 import {
   defaultRuleColumns,
   toManagedRule,
 } from '@/features/alert-management-api/pages/rules-page/utils/rules';
-import {
-  getMockAlertsResponse,
-  getMockRulesResponse,
-} from '@/features/alert-management-api/tests/fixtures/mock-responses';
+import { testRules } from '@/features/alert-management-api/tests/fixtures/rules-test-data';
 import { defaultRuleSort } from '@/features/alert-management-api/utils/sort-rules';
 
 vi.mock('react-i18next', () => ({
@@ -22,10 +18,7 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
-const rules = processAlertManagementData(getMockRulesResponse(), getMockAlertsResponse(), {
-  data: [],
-  isLoading: false,
-})!.rules.map(toManagedRule);
+const rules = testRules.map(toManagedRule);
 
 function renderHeader(props: Partial<ComponentProps<typeof RulesTableHeader>> = {}) {
   return render(

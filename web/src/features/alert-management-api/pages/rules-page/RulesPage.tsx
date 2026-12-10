@@ -22,12 +22,17 @@ import { Link, useSearchParams } from 'react-router';
 
 import { SelectedFilters } from '@/features/alert-management-api/components/filters/SelectedFilters';
 import { PageWithFilters } from '@/features/alert-management-api/components/layout/PageWithFilters';
+import { PageWithSidepanel } from '@/features/alert-management-api/components/layout/PageWithSidepanel';
 import { ManageColumnsButton } from '@/features/alert-management-api/components/table/ManageColumnsButton';
 import { TableColumnsModal } from '@/features/alert-management-api/components/table/TableColumnsModal';
 import { useAlertManagementData } from '@/features/alert-management-api/hooks/useAlertManagementData';
 import { useAlertManagementSort } from '@/features/alert-management-api/hooks/useAlertManagementSort';
+// The rules page hosts the rule details panel rather than navigating to a separate page.
+// eslint-disable-next-line import/no-restricted-paths
+import { RuleDetailsPanel } from '@/features/alert-management-api/pages/rule-details/RuleDetailsPanel';
 import { RulesFilterPanel } from '@/features/alert-management-api/pages/rules-page/components/RulesFilterPanel';
 import { RulesTable } from '@/features/alert-management-api/pages/rules-page/components/RulesTable';
+import { useRuleDetailsSidebar } from '@/features/alert-management-api/pages/rules-page/hooks/useRuleDetailsSidebar';
 import {
   defaultRuleColumns,
   defaultRuleFilters,
@@ -90,6 +95,8 @@ export function AlertRulesManagementPage() {
 
   const managedRules = useMemo(() => (data?.rules ?? []).map(toManagedRule), [data?.rules]);
 
+  const { selectedRule, closeRuleDetails } = useRuleDetailsSidebar(data ? managedRules : undefined);
+
   const filteredRules = useMemo(
     () => sortRules(filterRules(managedRules, filters), { column, direction }),
     [managedRules, filters, column, direction],
@@ -124,174 +131,183 @@ export function AlertRulesManagementPage() {
   }
 
   return (
-    <PageSection hasBodyWrapper={false} isFilled>
-      {rulesQuery.isError && (
-        <Alert isInline variant="warning" title={t('Alert rules could not be refreshed')}>
-          {rulesQuery.error?.message}
-        </Alert>
-      )}
-      {alertsQuery.isError && (
-        <Alert isInline variant="warning" title={t('Alerts could not be refreshed')}>
-          {alertsQuery.error?.message}
-        </Alert>
-      )}
-      {silencesQuery.isError && (
-        <Alert isInline variant="warning" title={t('Silences could not be loaded')} />
-      )}
-      <PageWithFilters
-        filtersId={filtersId}
-        filters={
-          filtersOpen && (
-            <RulesFilterPanel
-              rules={managedRules}
-              filters={filters}
-              onChange={setFilters}
-              onClose={() => setFiltersOpen(false)}
-            />
-          )
-        }
-      >
-        <Panel variant="bordered">
-          <PanelHeader>
-            <Title headingLevel="h2" size="lg">
-              {t('Alert rules')}
-            </Title>
-          </PanelHeader>
-          <Divider />
-          <PanelMain>
-            <PanelMainBody style={{ paddingBlock: 'var(--pf-t--global--spacer--sm)' }}>
-              <Flex alignItems={{ default: 'alignItemsCenter' }}>
-                <Button
-                  variant="control"
-                  icon={<RhUiFilterFillIcon />}
-                  aria-expanded={filtersOpen}
-                  aria-controls={filtersId}
-                  aria-label={t('Open rule filters')}
-                  onClick={() => setFiltersOpen((open) => !open)}
-                >
-                  {t('Filters')}
-                </Button>
-                <FlexItem grow={{ default: 'grow' }}>
-                  <SearchInput
-                    aria-label={t('Search by rule name')}
-                    placeholder={t('Search by rule name')}
-                    resetButtonLabel={t('Reset')}
-                    value={filters.name}
-                    onChange={(_event, name) => setFilters({ ...filters, name }, { replace: true })}
-                    onClear={() => setFilters({ ...filters, name: '' }, { replace: true })}
-                  />
-                </FlexItem>
-                <FlexItem>
-                  {/* TODO, keeping t & tooltip for later use */}
-                  <Tooltip content={t('Rule editing is not available yet')}>
-                    <Button variant="secondary" isAriaDisabled>
-                      {t('Actions')}
-                    </Button>
-                  </Tooltip>
-                </FlexItem>
-                <FlexItem>
-                  <Button
-                    variant="primary"
-                    component={CreateAlertRuleLink}
-                    data-test={DataTestIDs.CreateAlertRuleButton}
-                  >
-                    {t('Create a new alert rule')}
-                  </Button>
-                </FlexItem>
-              </Flex>
-              <SelectedFilters<RuleFilters, RuleFilterKey>
+    <PageWithSidepanel
+      isOpen={Boolean(selectedRule)}
+      onClose={closeRuleDetails}
+      title={t('Alert rule details')}
+      panel={selectedRule ? <RuleDetailsPanel rule={selectedRule} /> : null}
+    >
+      <PageSection hasBodyWrapper={false} isFilled>
+        {rulesQuery.isError && (
+          <Alert isInline variant="warning" title={t('Alert rules could not be refreshed')}>
+            {rulesQuery.error?.message}
+          </Alert>
+        )}
+        {alertsQuery.isError && (
+          <Alert isInline variant="warning" title={t('Alerts could not be refreshed')}>
+            {alertsQuery.error?.message}
+          </Alert>
+        )}
+        {silencesQuery.isError && (
+          <Alert isInline variant="warning" title={t('Silences could not be loaded')} />
+        )}
+        <PageWithFilters
+          filtersId={filtersId}
+          filters={
+            filtersOpen && (
+              <RulesFilterPanel
+                rules={managedRules}
                 filters={filters}
-                defaults={defaultRuleFilters}
-                labels={ruleFilterLabels}
                 onChange={setFilters}
-                formatLabelText={(key, value) => {
-                  if (key === 'labels' || key === 'namespace' || key === 'component') {
-                    return value;
-                  }
-                  if (key === 'managedBy') {
-                    return ruleLabel(value, t);
-                  }
-                  if (key === 'source' || key === 'severity') {
-                    return t(startCase(value));
-                  }
-                  return t(value);
-                }}
-                getLabelStatus={(key, value) =>
-                  key === 'severity' ? getSeverityColors(value).labelStatus : undefined
-                }
+                onClose={() => setFiltersOpen(false)}
               />
-            </PanelMainBody>
-          </PanelMain>
-          <Divider />
-          <PanelMain>
-            <PanelMainBody style={{ paddingBlock: 'var(--pf-t--global--spacer--sm)' }}>
-              <TablePagination
-                itemCount={filteredRules.length}
-                {...pagination}
-                variant="top"
-                isCompact
-                rightActions={<ManageColumnsButton onClick={() => setColumnsOpen(true)} />}
-              />
-              <Divider style={{ marginBlockStart: 'var(--pf-t--global--spacer--sm)' }} />
-              <InnerScrollContainer
-                tabIndex={0}
-                role="region"
-                aria-label={t('Alert rules table scroll area')}
-              >
-                <RulesTable
-                  rules={pageRules}
-                  columns={columns}
-                  sort={sort}
-                  onSort={(column, direction) => setSort({ column, direction })}
-                  selected={selected}
-                  onSelect={(ids, checked) => {
-                    setSelected((current) => {
-                      const next = new Set(current);
-                      ids.forEach((id) => {
-                        if (checked) {
-                          next.add(id);
-                        } else {
-                          next.delete(id);
-                        }
-                      });
-                      return next;
-                    });
+            )
+          }
+        >
+          <Panel variant="bordered">
+            <PanelHeader>
+              <Title headingLevel="h2" size="lg">
+                {t('Alert rules')}
+              </Title>
+            </PanelHeader>
+            <Divider />
+            <PanelMain>
+              <PanelMainBody style={{ paddingBlock: 'var(--pf-t--global--spacer--sm)' }}>
+                <Flex alignItems={{ default: 'alignItemsCenter' }}>
+                  <Button
+                    variant="control"
+                    icon={<RhUiFilterFillIcon />}
+                    aria-expanded={filtersOpen}
+                    aria-controls={filtersId}
+                    aria-label={t('Open rule filters')}
+                    onClick={() => setFiltersOpen((open) => !open)}
+                  >
+                    {t('Filters')}
+                  </Button>
+                  <FlexItem grow={{ default: 'grow' }}>
+                    <SearchInput
+                      aria-label={t('Search by rule name')}
+                      placeholder={t('Search by rule name')}
+                      resetButtonLabel={t('Reset')}
+                      value={filters.name}
+                      onChange={(_event, name) =>
+                        setFilters({ ...filters, name }, { replace: true })
+                      }
+                      onClear={() => setFilters({ ...filters, name: '' }, { replace: true })}
+                    />
+                  </FlexItem>
+                  <FlexItem>
+                    {/* TODO, keeping t & tooltip for later use */}
+                    <Tooltip content={t('Rule editing is not available yet')}>
+                      <Button variant="secondary" isAriaDisabled>
+                        {t('Actions')}
+                      </Button>
+                    </Tooltip>
+                  </FlexItem>
+                  <FlexItem>
+                    <Button
+                      variant="primary"
+                      component={CreateAlertRuleLink}
+                      data-test={DataTestIDs.CreateAlertRuleButton}
+                    >
+                      {t('Create a new alert rule')}
+                    </Button>
+                  </FlexItem>
+                </Flex>
+                <SelectedFilters<RuleFilters, RuleFilterKey>
+                  filters={filters}
+                  defaults={defaultRuleFilters}
+                  labels={ruleFilterLabels}
+                  onChange={setFilters}
+                  formatLabelText={(key, value) => {
+                    if (key === 'labels' || key === 'namespace' || key === 'component') {
+                      return value;
+                    }
+                    if (key === 'managedBy') {
+                      return ruleLabel(value, t);
+                    }
+                    if (key === 'source' || key === 'severity') {
+                      return t(startCase(value));
+                    }
+                    return t(value);
                   }}
+                  getLabelStatus={(key, value) =>
+                    key === 'severity' ? getSeverityColors(value).labelStatus : undefined
+                  }
                 />
-              </InnerScrollContainer>
-              {filteredRules.length > 0 && (
+              </PanelMainBody>
+            </PanelMain>
+            <Divider />
+            <PanelMain>
+              <PanelMainBody style={{ paddingBlock: 'var(--pf-t--global--spacer--sm)' }}>
                 <TablePagination
                   itemCount={filteredRules.length}
                   {...pagination}
-                  variant="bottom"
+                  variant="top"
+                  isCompact
+                  rightActions={<ManageColumnsButton onClick={() => setColumnsOpen(true)} />}
                 />
-              )}
-            </PanelMainBody>
-          </PanelMain>
-        </Panel>
-      </PageWithFilters>
-      {columnsOpen && (
-        <TableColumnsModal
-          isOpen
-          definitions={ruleColumns}
-          columns={columns}
-          defaults={defaultRuleColumns}
-          required={requiredRuleColumns}
-          onClose={() => setColumnsOpen(false)}
-          onSave={(columns) => {
-            setParams((current) => {
-              const next = new URLSearchParams(current);
-              next.set(QueryParams.Columns, JSON.stringify(columns));
-              if (!columns.includes(column)) {
-                next.delete(QueryParams.Sort);
-                next.delete(QueryParams.SortDirection);
-              }
-              return next;
-            });
-            setColumnsOpen(false);
-          }}
-        />
-      )}
-    </PageSection>
+                <Divider style={{ marginBlockStart: 'var(--pf-t--global--spacer--sm)' }} />
+                <InnerScrollContainer
+                  tabIndex={0}
+                  role="region"
+                  aria-label={t('Alert rules table scroll area')}
+                >
+                  <RulesTable
+                    rules={pageRules}
+                    columns={columns}
+                    sort={sort}
+                    onSort={(column, direction) => setSort({ column, direction })}
+                    selected={selected}
+                    onSelect={(ids, checked) => {
+                      setSelected((current) => {
+                        const next = new Set(current);
+                        ids.forEach((id) => {
+                          if (checked) {
+                            next.add(id);
+                          } else {
+                            next.delete(id);
+                          }
+                        });
+                        return next;
+                      });
+                    }}
+                  />
+                </InnerScrollContainer>
+                {filteredRules.length > 0 && (
+                  <TablePagination
+                    itemCount={filteredRules.length}
+                    {...pagination}
+                    variant="bottom"
+                  />
+                )}
+              </PanelMainBody>
+            </PanelMain>
+          </Panel>
+        </PageWithFilters>
+        {columnsOpen && (
+          <TableColumnsModal
+            isOpen
+            definitions={ruleColumns}
+            columns={columns}
+            defaults={defaultRuleColumns}
+            required={requiredRuleColumns}
+            onClose={() => setColumnsOpen(false)}
+            onSave={(columns) => {
+              setParams((current) => {
+                const next = new URLSearchParams(current);
+                next.set(QueryParams.Columns, JSON.stringify(columns));
+                if (!columns.includes(column)) {
+                  next.delete(QueryParams.Sort);
+                  next.delete(QueryParams.SortDirection);
+                }
+                return next;
+              });
+              setColumnsOpen(false);
+            }}
+          />
+        )}
+      </PageSection>
+    </PageWithSidepanel>
   );
 }

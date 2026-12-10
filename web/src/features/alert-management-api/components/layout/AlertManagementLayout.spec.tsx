@@ -55,6 +55,7 @@ vi.mock('@/shared/hooks/useFeatures', () => ({
 }));
 
 vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
+  useToast: () => ({ addToast: vi.fn() }),
   AlertSeverity: { Critical: 'critical', Warning: 'warning', Info: 'info', None: 'none' },
   AlertStates: { Firing: 'firing', Pending: 'pending', Silenced: 'silenced' },
   DocumentTitle: () => null,
