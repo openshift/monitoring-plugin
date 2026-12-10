@@ -1,6 +1,5 @@
 import type { PrometheusLabels, Rule } from '@openshift-console/dynamic-plugin-sdk';
 
-import type { ManagedAlert } from '@/features/alert-management-api/types/types';
 import { QueryParams } from '@/shared/constants/query-params';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 import { labelsToParams } from '@/shared/utils/utils';
@@ -32,9 +31,13 @@ export const getCreateSilenceUrl = (labels?: PrometheusLabels): string => {
   return `${SILENCES_PATH}/~new${search ? `?${search}` : ''}`;
 };
 
-export function getAlertDetailsSearch(search: string, alert: ManagedAlert) {
+export function getAlertDetailsSearch(
+  search: string,
+  ruleId: string,
+  alertLabels: PrometheusLabels,
+) {
   const params = new URLSearchParams(search);
-  params.set(QueryParams.AlertRuleID, alert.rule.id);
-  params.set(QueryParams.AlertID, computeAlertFingerprint(alert.labels));
+  params.set(QueryParams.AlertRuleID, ruleId);
+  params.set(QueryParams.AlertID, computeAlertFingerprint(alertLabels));
   return `?${params}`;
 }

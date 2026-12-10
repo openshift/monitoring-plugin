@@ -7,9 +7,11 @@ import { processAlertManagementData } from '@/features/alert-management-api/hook
 import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
 import { AlertRulesManagementPage } from '@/features/alert-management-api/pages/rules-page/RulesPage';
 import {
+  getMockAlertingRulesResponse,
   getMockAlertsResponse,
   getMockRulesResponse,
 } from '@/features/alert-management-api/tests/fixtures/mock-responses';
+import { testRules } from '@/features/alert-management-api/tests/fixtures/rules-test-data';
 import { RuleWithEnablement } from '@/features/alert-management-api/types/types';
 import { DataTestIDs } from '@/shared/constants/data-test';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
@@ -35,6 +37,7 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   useToast: () => ({ addToast }),
   Timestamp: () => null,
   ResourceIcon: () => <span>AR</span>,
+  useK8sWatchResource: () => [undefined, true, undefined],
 }));
 vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', async (importOriginal) => ({
   ...(await importOriginal<
@@ -67,14 +70,8 @@ vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', async (i
   }),
 }));
 
-const rules: RuleWithEnablement[] = processAlertManagementData(
-  getMockRulesResponse(),
-  getMockAlertsResponse(),
-  { data: [], isLoading: false },
-)!.rules;
-
 function fixtureRule(name: string): RuleWithEnablement {
-  const rule = rules.find((rule) => rule.name === name);
+  const rule = testRules.find((rule) => rule.name === name);
   if (!rule) {
     throw new Error(`Missing rule fixture: ${name}`);
   }
@@ -121,7 +118,7 @@ const tableRows = () => within(screen.getByRole('table')).getAllByRole('row').sl
 beforeEach(() => {
   vi.mocked(RuleActionsDropdown).mockClear();
   addToast.mockReset();
-  state.rules = structuredClone(rules);
+  state.rules = structuredClone(testRules);
   state.loading = false;
   state.error = false;
   state.alertsLoading = false;
@@ -849,9 +846,7 @@ it('displays the classification received from the Alerts API for a rule without 
   const rulesResponse = getMockRulesResponse();
   const alertsResponse = getMockAlertsResponse();
   const ruleName = 'AlertmanagerReceiversNotConfigured';
-  const rule = rulesResponse.data.groups
-    .flatMap((group) => group.rules)
-    .find(({ name }) => name === ruleName)!;
+  const rule = getMockAlertingRulesResponse(rulesResponse).find(({ name }) => name === ruleName)!;
   delete rule.labels.openshift_io_alert_rule_component;
   for (const alert of alertsResponse.data.alerts) {
     if (alert.labels.alertname === ruleName) {

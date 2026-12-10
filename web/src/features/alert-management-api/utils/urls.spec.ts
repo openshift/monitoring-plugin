@@ -25,7 +25,11 @@ it('carries the saved silence ID on the v2 silences page', () => {
 
 it('preserves table state and replaces the selected alert', () => {
   const params = new URLSearchParams(
-    getAlertDetailsSearch('?name=Test&aggregate=0&alertRuleID=old&alertID=old', alert),
+    getAlertDetailsSearch(
+      '?name=Test&aggregate=0&alertRuleID=old&alertID=old',
+      alert.rule.id,
+      alert.labels,
+    ),
   );
   expect(params.get('name')).toBe('Test');
   expect(params.get('aggregate')).toBe('0');
