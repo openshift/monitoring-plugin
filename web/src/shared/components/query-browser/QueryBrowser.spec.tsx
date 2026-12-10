@@ -11,7 +11,6 @@ import { queryBrowserSetTimespan } from '@/shared/store/actions';
 import { defaultObserveState } from '@/shared/store/store';
 
 const fetchJSON = vi.hoisted(() => vi.fn<(url: string) => Promise<unknown>>());
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@openshift-console/dynamic-plugin-sdk/lib/api/common-types')),
   useActiveNamespace: () => ['test'],

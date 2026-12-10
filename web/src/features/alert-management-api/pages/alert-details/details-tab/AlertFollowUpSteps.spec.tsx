@@ -7,8 +7,6 @@ import { testAlerts } from '@/features/alert-management-api/tests/fixtures/alert
 
 const { check, prefetch } = vi.hoisted(() => ({ check: vi.fn(), prefetch: vi.fn() }));
 vi.mock('@/shared/hooks/agentic-runs/useAgenticRunCheck', () => ({ useAgenticRunCheck: check }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-
 beforeEach(() => {
   prefetch.mockClear();
   check.mockReturnValue({ agenticRuns: [], hasAgenticRun: false, prefetch, isFetching: false });

@@ -83,27 +83,6 @@ vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', () => ({
   }),
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string | number>) => {
-      if (key === '{{group}}: {{value}} ({{count}} alerts)' && values?.count === 1) {
-        key = '{{group}}: {{value}} ({{count}} alert)';
-      }
-      const text = key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) =>
-        String(values?.[name] ?? name),
-      );
-      return values?.count && Number(values.count) !== 1
-        ? text
-            .replace(/ second$/, ' seconds')
-            .replace(/ minute$/, ' minutes')
-            .replace(/ hour$/, ' hours')
-            .replace(/ day$/, ' days')
-            .replace(/ week$/, ' weeks')
-        : text;
-    },
-  }),
-}));
-
 const Query = () => {
   const { search } = useLocation();
   return <output data-testid={DataTestIDs.AlertManagementAPI.QueryOutput}>{search}</output>;

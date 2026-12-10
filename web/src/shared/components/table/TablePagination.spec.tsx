@@ -4,10 +4,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { TablePagination } from '@/shared/components/table/TablePagination';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
 it('renders pagination without an action wrapper by default', () => {
   const { container } = render(<TablePagination itemCount={30} page={1} perPage={10} />);
 

@@ -15,13 +15,6 @@ import {
 } from '@/features/alert-management-api/tests/fixtures/mock-responses';
 import { defaultRuleSort } from '@/features/alert-management-api/utils/sort-rules';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string | number>) =>
-      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => String(values?.[name] ?? name)),
-  }),
-}));
-
 const rules = processAlertManagementData(getMockRulesResponse(), getMockAlertsResponse(), {
   data: [],
   isLoading: false,
@@ -46,16 +39,22 @@ function renderHeader(props: Partial<ComponentProps<typeof RulesTableHeader>> = 
 }
 
 it.each([
-  ['Severity', 'Severity column tooltip'],
-  ['Alert scope', 'Alert scope tooltip'],
-  ['Affected component', 'Affected components tooltip'],
+  ['Severity', 'The impact level of the alert, categorized as Critical, Warning, Info, or None.'],
+  [
+    'Alert scope',
+    'Indicates whether the alert affects the entire cluster or a specific namespace.',
+  ],
+  ['Affected component', 'The specific services, operators, or nodes affected by this alert.'],
   ['Source', 'Origin of the alert rule (User or Platform)'],
 ])('provides an accessible tooltip for %s', async (column, tooltip) => {
   renderHeader();
 
   fireEvent.mouseEnter(screen.getByRole('button', { name: `More about ${column}` }));
 
-  expect((await screen.findByRole('tooltip')).textContent).toBe(tooltip);
+  expect(
+    (await screen.findByRole('tooltip')).textContent,
+    `The ${column} column shows its translated help text`,
+  ).toBe(tooltip);
 });
 
 it('keeps reordered column headers and sorting aligned', () => {

@@ -7,14 +7,14 @@ import {
   Stack,
   StackItem,
 } from '@patternfly/react-core';
-import type { AlertProps } from '@patternfly/react-core';
+import type { AlertProps, ModalProps } from '@patternfly/react-core';
 import { t_global_spacer_md } from '@patternfly/react-tokens';
 import { useId } from 'react';
 import type { ReactNode } from 'react';
 
 type BulkActionDialogProps = {
   isOpen: boolean;
-  onClose: () => void;
+  onClose: NonNullable<ModalProps['onClose']>;
   title: string;
   description?: string;
   body?: ReactNode;

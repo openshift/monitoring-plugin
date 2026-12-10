@@ -34,8 +34,6 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   ),
   Timestamp: ({ timestamp }: { timestamp: string }) => <span>{timestamp}</span>,
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-
 const alert = testAlerts[0];
 
 function MemoryRouter({ children, ...props }: ComponentProps<typeof BaseMemoryRouter>) {

@@ -83,8 +83,6 @@ vi.mock('@/features/alert-management-api/pages/alerts-page/AlertsPage', () => ({
   },
 }));
 vi.mock('@/features/incidents/pages/IncidentsPage', () => ({ McpCmoAlertingPage: () => null }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-
 function Location() {
   const { pathname, search, hash } = useLocation();
   const navigationType = useNavigationType();

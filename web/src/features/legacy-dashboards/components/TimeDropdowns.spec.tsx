@@ -10,20 +10,6 @@ import {
 } from '@/features/legacy-dashboards/components/TimeDropdowns';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, number>) => {
-      const text = key.replace(/\{\{count\}\}/g, String(values?.count ?? 'count'));
-      return values?.count && values.count !== 1
-        ? text
-            .replace(/ second$/, ' seconds')
-            .replace(/ minute$/, ' minutes')
-            .replace(/ hour$/, ' hours')
-        : text;
-    },
-  }),
-}));
-
 const Query = () => {
   const { search } = useLocation();
   return <output data-testid="time-range-query-output">{search}</output>;

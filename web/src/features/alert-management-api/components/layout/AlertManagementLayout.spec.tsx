@@ -66,22 +66,6 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   ),
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string | number>) => {
-      const text = key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) =>
-        String(values?.[name] ?? name),
-      );
-      return values?.count && Number(values.count) !== 1
-        ? text
-            .replace(/ second$/, ' seconds')
-            .replace(/ minute$/, ' minutes')
-            .replace(/ hour$/, ' hours')
-        : text;
-    },
-  }),
-}));
-
 vi.mock('@patternfly/react-core', async () => {
   const actual =
     await vi.importActual<typeof import('@patternfly/react-core')>('@patternfly/react-core');

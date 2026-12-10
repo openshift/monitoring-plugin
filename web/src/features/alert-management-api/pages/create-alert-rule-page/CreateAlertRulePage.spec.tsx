@@ -86,16 +86,6 @@ const renderPage = () => {
   );
 };
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string | number>) =>
-      Object.entries(values ?? {}).reduce(
-        (text, [name, value]) => text.replaceAll(`{{${name}}}`, String(value)),
-        key,
-      ),
-  }),
-}));
-
 const byTestId = (testId: string): HTMLElement =>
   document.querySelector(`[data-test="${testId}"]`) as HTMLElement;
 

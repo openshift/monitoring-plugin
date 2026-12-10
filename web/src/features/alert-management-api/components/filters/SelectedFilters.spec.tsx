@@ -3,8 +3,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { SelectedFilters } from '@/features/alert-management-api/components/filters/SelectedFilters';
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-
 it('renders nothing for empty selections with non-alert keys', () => {
   const { container } = render(
     <SelectedFilters<{ creator: string[]; search: string }, 'creator'>

@@ -41,13 +41,6 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   useActiveNamespace: () => ['#ALL_NS#', setNamespace],
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string>) =>
-      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values?.[name] ?? name),
-  }),
-}));
-
 beforeEach(() => {
   vi.clearAllMocks();
   k8sListItems.mockReset();

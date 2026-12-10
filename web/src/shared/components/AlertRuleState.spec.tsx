@@ -5,10 +5,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { AlertRuleState, AlertRuleStateValue } from '@/shared/components/AlertRuleState';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
 it.each([
   [AlertStates.Firing, 'Firing'],
   [AlertStates.Pending, 'Pending'],

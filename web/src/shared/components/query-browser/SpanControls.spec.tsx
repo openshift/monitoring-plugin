@@ -5,10 +5,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { SpanControls } from '@/shared/components/query-browser/QueryBrowser';
 import { MAX_TIMESPAN_MS } from '@/shared/constants/timespan';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (text: string) => text }),
-}));
-
 describe('SpanControls', () => {
   afterEach(() => {
     vi.useRealTimers();

@@ -6,10 +6,6 @@ import { TFunction } from 'i18next';
 
 import { AlertState, getAlertStateKey } from '@/shared/components/AlertState';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
 const translate = ((key: string) => key) as TFunction;
 
 describe('AlertState', () => {
