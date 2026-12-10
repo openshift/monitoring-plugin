@@ -22,7 +22,6 @@ const LogsAlertMetrics: FC<LogsAlertMetricsProps> = ({ rule }) => {
 
   const tenant = rule?.labels?.[config.alertingRuleTenantLabelKey ?? LOKI_TENANT_LABEL_KEY];
   const [timeRange, setTimeRange] = useState<TimeRange | undefined>();
-  // Keep the dropdown and Loki query on the same effective range.
   const effectiveTimeRange = useTimeRange({ selectedTimeRange: timeRange });
 
   useEffect(() => {
