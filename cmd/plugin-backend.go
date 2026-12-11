@@ -3,10 +3,15 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
+	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/sirupsen/logrus"
 
@@ -18,7 +23,7 @@ var (
 	certArg             = flag.String("cert", "", "cert file path to enable TLS (disabled by default)")
 	clientCAFileArg     = flag.String("client-ca-file", "", "client CA bundle file for metrics certificate authentication (it requires TLS to be enabled)")
 	keyArg              = flag.String("key", "", "private key file path to enable TLS (disabled by default)")
-	featuresArg         = flag.String("features", "", "enabled features, comma separated.\noptions: ['logging', 'acm-alerting', 'alerting', 'alert-management-api', 'legacy-dashboards', 'metrics', 'targets', 'overview', 'perses-dashboards', 'cluster-health-analyzer', 'troubleshooting', 'agent-navigation', 'tracing']")
+	featuresArg         = flag.String("features", "", "enabled features, comma separated.\noptions: ['logging', 'acm-alerting', 'alerting', 'alert-management-api', 'alert-metrics', 'legacy-dashboards', 'metrics', 'targets', 'overview', 'perses-dashboards', 'cluster-health-analyzer', 'troubleshooting', 'agent-navigation', 'tracing']")
 	staticPathArg       = flag.String("static-path", "/opt/app-root/web/dist", "static files path to serve frontend")
 	configPathArg       = flag.String("config-path", "/opt/app-root/config", "config files path")
 	pluginConfigArg     = flag.String("plugin-config-path", "/etc/plugin/config.yaml", "plugin yaml configuration")
@@ -89,7 +94,13 @@ func main() {
 		log.Infof("TLS curves: %q", tlsCurvePrefs)
 	}
 
-	srv, err := server.CreateServer(context.Background(), &server.Config{
+	// Cancel the server context on SIGINT/SIGTERM so the alert-metrics
+	// leader election stops and releases its lease on shutdown, after the
+	// collector is fenced, instead of holding the lease until it expires.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	srv, err := server.CreateServer(ctx, &server.Config{
 		Port:                port,
 		CertFile:            cert,
 		PrivateKeyFile:      key,
@@ -110,9 +121,35 @@ func main() {
 		panic(err)
 	}
 
-	if err = srv.StartHTTPServer(); err != nil {
+	// Closed once the shutdown goroutine has finished draining requests.
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+		<-ctx.Done()
+		// Shutdown makes StartHTTPServer return with ErrServerClosed so
+		// main can wait for the leader elector below.
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.WithError(err).Error("HTTP server shutdown failed")
+		}
+	}()
+
+	// http.ErrServerClosed is the expected exit path once Shutdown runs.
+	if err = srv.StartHTTPServer(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}
+
+	// StartHTTPServer returns once Shutdown begins, not once it finishes,
+	// so wait for the drain to complete before giving up leadership. The
+	// context check keeps the wait from blocking when the server exited
+	// for another reason and no shutdown is running.
+	if ctx.Err() != nil {
+		<-shutdownDone
+	}
+
+	// Give up the alert metrics leadership (and its lease) before exiting.
+	srv.WaitForLeaderElection()
 }
 
 func mergeEnvValue(key string, arg string) string {

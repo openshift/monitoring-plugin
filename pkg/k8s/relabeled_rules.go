@@ -16,8 +16,8 @@ import (
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/model/relabel"
 	"gopkg.in/yaml.v2"
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
@@ -31,8 +31,19 @@ const (
 	queueBaseDelay = 50 * time.Millisecond
 	queueMaxDelay  = 3 * time.Minute
 
+	// alertRelabelConfigPollInterval is how often the alert relabel
+	// config secret is re-read. The plugin holds a get on this secret
+	// name only, so changes are picked up by polling.
+	alertRelabelConfigPollInterval = time.Minute
+
+	alertRelabelConfigRequestTimeout = 5 * time.Second
+
 	AlertRelabelConfigSecretName = "alert-relabel-configs"
 	AlertRelabelConfigSecretKey  = "config.yaml"
+
+	// MetricsLeaderLeaseName is the Lease used by the alert-management
+	// metrics collector to elect the replica that emits alert metrics.
+	MetricsLeaderLeaseName = "monitoring-plugin-metrics"
 
 	PrometheusRuleLabelNamespace = "openshift_io_prometheus_rule_namespace"
 	PrometheusRuleLabelName      = "openshift_io_prometheus_rule_name"
@@ -58,29 +69,31 @@ type relabeledRulesManager struct {
 	namespaceManager        NamespaceInterface
 	alertRelabelConfigs     AlertRelabelConfigInterface
 	prometheusRulesInformer cache.SharedIndexInformer
-	secretInformer          cache.SharedIndexInformer
+	clientset               kubernetes.Interface
+	// orphanedARCCleanup controls whether orphaned AlertRelabelConfigs are
+	// garbage-collected. Cleanup writes AlertRelabelConfigs, which the
+	// alert-metrics-only service account may not do.
+	orphanedARCCleanup bool
 
 	// relabeledRules stores the relabeled rules in memory
-	relabeledRules map[string]monitoringv1.Rule
-	relabelConfigs []*relabel.Config
-	mu             sync.RWMutex
+	relabeledRules     map[string]monitoringv1.Rule
+	relabelConfigs     []*relabel.Config
+	relabelConfigHash  [sha256.Size]byte
+	relabelConfigReady bool
+	mu                 sync.RWMutex
 }
 
-func newRelabeledRulesManager(ctx context.Context, namespaceManager NamespaceInterface, alertRelabelConfigs AlertRelabelConfigInterface, monitoringv1clientset *monitoringv1client.Clientset, clientset *kubernetes.Clientset) (*relabeledRulesManager, error) {
+func newRelabeledRulesManager(ctx context.Context, namespaceManager NamespaceInterface, alertRelabelConfigs AlertRelabelConfigInterface, monitoringv1clientset *monitoringv1client.Clientset, clientset *kubernetes.Clientset, orphanedARCCleanup bool) (*relabeledRulesManager, error) {
 	prometheusRulesInformer := cache.NewSharedIndexInformer(
 		prometheusRuleListWatchForAllNamespaces(monitoringv1clientset),
 		&monitoringv1.PrometheusRule{},
 		resyncPeriod,
 		cache.Indexers{},
 	)
+	return startRelabeledRulesManager(ctx, namespaceManager, alertRelabelConfigs, prometheusRulesInformer, clientset, orphanedARCCleanup)
+}
 
-	secretInformer := cache.NewSharedIndexInformer(
-		alertRelabelConfigSecretListWatch(clientset, ClusterMonitoringNamespace),
-		&corev1.Secret{},
-		resyncPeriod,
-		cache.Indexers{},
-	)
-
+func startRelabeledRulesManager(ctx context.Context, namespaceManager NamespaceInterface, alertRelabelConfigs AlertRelabelConfigInterface, prometheusRulesInformer cache.SharedIndexInformer, clientset kubernetes.Interface, orphanedARCCleanup bool) (*relabeledRulesManager, error) {
 	queue := workqueue.NewTypedRateLimitingQueueWithConfig(
 		workqueue.NewTypedItemExponentialFailureRateLimiter[string](queueBaseDelay, queueMaxDelay),
 		workqueue.TypedRateLimitingQueueConfig[string]{Name: "relabeled-rules"},
@@ -91,7 +104,8 @@ func newRelabeledRulesManager(ctx context.Context, namespaceManager NamespaceInt
 		namespaceManager:        namespaceManager,
 		alertRelabelConfigs:     alertRelabelConfigs,
 		prometheusRulesInformer: prometheusRulesInformer,
-		secretInformer:          secretInformer,
+		clientset:               clientset,
+		orphanedARCCleanup:      orphanedARCCleanup,
 	}
 
 	_, err := rrm.prometheusRulesInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
@@ -128,47 +142,34 @@ func newRelabeledRulesManager(ctx context.Context, namespaceManager NamespaceInt
 		return nil, fmt.Errorf("failed to add event handler to prometheus rules informer: %w", err)
 	}
 
-	_, err = rrm.secretInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
-		AddFunc: func(obj interface{}) {
-			rrm.queue.Add(relabeledRulesSyncKeySecret)
-		},
-		UpdateFunc: func(oldObj interface{}, newObj interface{}) {
-			rrm.queue.Add(relabeledRulesSyncKeySecret)
-		},
-		DeleteFunc: func(obj interface{}) {
-			rrm.queue.Add(relabeledRulesSyncKeySecret)
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to add event handler to secret informer: %w", err)
-	}
-
 	go rrm.prometheusRulesInformer.Run(ctx.Done())
-	go rrm.secretInformer.Run(ctx.Done())
 
-	if !cache.WaitForNamedCacheSync("RelabeledRulesConfig informer", ctx.Done(),
+	if err := waitForCacheSync(ctx, "RelabeledRulesConfig informer",
 		rrm.prometheusRulesInformer.HasSynced,
-		rrm.secretInformer.HasSynced,
-	) {
-		return nil, fmt.Errorf("failed to sync RelabeledRulesConfig informer")
+	); err != nil {
+		return nil, err
 	}
 
-	if err := rrm.sync(ctx, relabeledRulesSyncKeyInitial); err != nil {
-		return nil, fmt.Errorf("initial relabeled rules sync failed: %w", err)
-	}
-
+	rrm.rebuildRules(ctx, relabeledRulesSyncKeyInitial, nil, rrm.relabelConfigHash, false)
+	rrm.queue.Add(relabeledRulesSyncKeySecret)
 	go rrm.worker(ctx)
 
-	return rrm, nil
-}
+	// Poll the named Secret independently of PrometheusRule refreshes.
+	go func() {
+		ticker := time.NewTicker(alertRelabelConfigPollInterval)
+		defer ticker.Stop()
+		defer rrm.queue.ShutDown()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				rrm.queue.Add(relabeledRulesSyncKeySecret)
+			}
+		}
+	}()
 
-func alertRelabelConfigSecretListWatch(clientset *kubernetes.Clientset, namespace string) *cache.ListWatch {
-	return cache.NewListWatchFromClient(
-		clientset.CoreV1().RESTClient(),
-		"secrets",
-		namespace,
-		fields.OneTermEqualSelector("metadata.name", AlertRelabelConfigSecretName),
-	)
+	return rrm, nil
 }
 
 func (rrm *relabeledRulesManager) worker(ctx context.Context) {
@@ -196,46 +197,66 @@ func (rrm *relabeledRulesManager) processNextWorkItem(ctx context.Context) bool 
 }
 
 func (rrm *relabeledRulesManager) sync(ctx context.Context, key string) error {
-	relabelConfigs, err := rrm.loadRelabelConfigs()
-	if err != nil {
-		return fmt.Errorf("failed to load relabel configs: %w", err)
+	rrm.mu.RLock()
+	configs, hash, ready := rrm.relabelConfigs, rrm.relabelConfigHash, rrm.relabelConfigReady
+	rrm.mu.RUnlock()
+
+	if key == relabeledRulesSyncKeySecret {
+		data, err := rrm.loadRelabelConfigData(ctx)
+		if err != nil {
+			return err
+		}
+		nextHash := sha256.Sum256(data)
+		if ready && nextHash == hash {
+			return nil
+		}
+		configs, err = parseRelabelConfigs(data)
+		if err != nil {
+			return err
+		}
+		hash, ready = nextHash, true
 	}
 
-	rrm.mu.Lock()
-	rrm.relabelConfigs = relabelConfigs
-	rrm.mu.Unlock()
+	rrm.rebuildRules(ctx, key, configs, hash, ready)
+	return nil
+}
 
-	alerts, allRuleIDs := rrm.collectAlerts(ctx, relabelConfigs)
+func (rrm *relabeledRulesManager) rebuildRules(ctx context.Context, key string, configs []*relabel.Config, hash [sha256.Size]byte, ready bool) {
+	alerts, allRuleIDs := rrm.collectAlerts(ctx, configs, ready)
 
 	rrm.mu.Lock()
+	rrm.relabelConfigs, rrm.relabelConfigHash, rrm.relabelConfigReady = configs, hash, ready
 	rrm.relabeledRules = alerts
 	rrm.mu.Unlock()
 
 	log.Infof("Synced %d relabeled rules in memory", len(alerts))
 
 	// GC orphaned ARCs only when triggered by PrometheusRule events or
-	// initial sync — secret-only changes cannot create orphans.
-	if key == relabeledRulesSyncKeyPrometheusRule || key == relabeledRulesSyncKeyInitial {
-		rrm.gcOrphanedARCs(ctx, allRuleIDs)
+	// initial sync — secret-only changes cannot create orphans. Cleanup is
+	// bounded so a stalled API call cannot block startup or rule-event
+	// handling; failures are logged and retried on the next sync. It is
+	// also skipped in alert-metrics-only mode, whose service account may
+	// not write AlertRelabelConfigs.
+	if rrm.orphanedARCCleanup && (key == relabeledRulesSyncKeyPrometheusRule || key == relabeledRulesSyncKeyInitial) {
+		gcCtx, cancel := context.WithTimeout(ctx, orphanCleanupTimeout)
+		rrm.gcOrphanedARCs(gcCtx, allRuleIDs)
+		cancel()
 	}
-
-	return nil
 }
 
-func (rrm *relabeledRulesManager) loadRelabelConfigs() ([]*relabel.Config, error) {
-	storeKey := fmt.Sprintf("%s/%s", ClusterMonitoringNamespace, AlertRelabelConfigSecretName)
-	obj, exists, err := rrm.secretInformer.GetStore().GetByKey(storeKey)
+func (rrm *relabeledRulesManager) loadRelabelConfigData(ctx context.Context) ([]byte, error) {
+	// The secret is fetched with a live get instead of an informer: a get
+	// on the named secret keeps the plugin's permissions to a single verb
+	// on a single secret.
+	getCtx, cancel := context.WithTimeout(ctx, alertRelabelConfigRequestTimeout)
+	defer cancel()
+	secret, err := rrm.clientset.CoreV1().Secrets(ClusterMonitoringNamespace).Get(getCtx, AlertRelabelConfigSecretName, metav1.GetOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to get secret from store: %w", err)
-	}
-	if !exists {
-		log.Infof("Alert relabel config secret %q not found", storeKey)
-		return nil, nil
-	}
+		if errors.IsNotFound(err) {
+			return nil, nil
+		}
 
-	secret, ok := obj.(*corev1.Secret)
-	if !ok {
-		return nil, fmt.Errorf("unexpected object type in secret store: %T", obj)
+		return nil, fmt.Errorf("failed to get secret %s/%s: %w", ClusterMonitoringNamespace, AlertRelabelConfigSecretName, err)
 	}
 
 	configData, ok := secret.Data[AlertRelabelConfigSecretKey]
@@ -243,8 +264,12 @@ func (rrm *relabeledRulesManager) loadRelabelConfigs() ([]*relabel.Config, error
 		return nil, fmt.Errorf("no config data found in secret %q", AlertRelabelConfigSecretName)
 	}
 
+	return configData, nil
+}
+
+func parseRelabelConfigs(data []byte) ([]*relabel.Config, error) {
 	var raw []*relabel.Config
-	if err := yaml.Unmarshal(configData, &raw); err != nil {
+	if err := yaml.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal relabel configs: %w", err)
 	}
 
@@ -263,11 +288,10 @@ func (rrm *relabeledRulesManager) loadRelabelConfigs() ([]*relabel.Config, error
 		configs = append(configs, config)
 	}
 
-	log.Infof("Loaded %d relabel configs from secret %s", len(configs), storeKey)
 	return configs, nil
 }
 
-func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConfigs []*relabel.Config) (map[string]monitoringv1.Rule, map[string]struct{}) {
+func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConfigs []*relabel.Config, configReady bool) (map[string]monitoringv1.Rule, map[string]struct{}) {
 	alerts := make(map[string]monitoringv1.Rule)
 	seenIDs := make(map[string]struct{})
 
@@ -315,6 +339,9 @@ func (rrm *relabeledRulesManager) collectAlerts(ctx context.Context, relabelConf
 				rule.Labels[managementlabels.AlertNameLabel] = rule.Alert
 
 				if rrm.namespaceManager.IsClusterMonitoringNamespace(promRule.Namespace) {
+					if !configReady {
+						continue
+					}
 					lb := labels.NewBuilder(labels.FromMap(rule.Labels))
 					keep := relabel.ProcessBuilder(lb, relabelConfigs...)
 					if !keep {
@@ -479,7 +506,10 @@ func DetermineManagedBy(ctx context.Context, alertRelabelConfigs AlertRelabelCon
 func (rrm *relabeledRulesManager) List(ctx context.Context) []monitoringv1.Rule {
 	rrm.mu.RLock()
 	defer rrm.mu.RUnlock()
+	return rrm.copyRules()
+}
 
+func (rrm *relabeledRulesManager) copyRules() []monitoringv1.Rule {
 	result := make([]monitoringv1.Rule, 0, len(rrm.relabeledRules))
 	for _, rule := range rrm.relabeledRules {
 		result = append(result, deepCopyRule(rule))
@@ -517,9 +547,13 @@ func deepCopyRule(r monitoringv1.Rule) monitoringv1.Rule {
 	return cp
 }
 
-func (rrm *relabeledRulesManager) Config() []*relabel.Config {
+func (rrm *relabeledRulesManager) Snapshot(ctx context.Context) ([]monitoringv1.Rule, []*relabel.Config, error) {
 	rrm.mu.RLock()
 	defer rrm.mu.RUnlock()
 
-	return append([]*relabel.Config{}, rrm.relabelConfigs...)
+	rules := rrm.copyRules()
+	if !rrm.relabelConfigReady {
+		return rules, nil, fmt.Errorf("alert relabel configuration has not been read yet")
+	}
+	return rules, append([]*relabel.Config{}, rrm.relabelConfigs...), nil
 }
