@@ -36,6 +36,11 @@ func createRuleViaAPIWithRetry(ctx context.Context, f *framework.Framework, crea
 
 func strPtr(s string) *string { return &s }
 
+// namespaceCacheConvergeTimeout bounds the waits for the server-side
+// namespace cache to converge. It must stay well above namespaceCacheTTL
+// (pkg/k8s/prometheus_alerts.go, currently 30s).
+const namespaceCacheConvergeTimeout = 2 * time.Minute
+
 // findPlatformAlertRuleId discovers an existing platform alert rule from
 // openshift-monitoring and returns its computed alert rule ID.
 func findPlatformAlertRuleId(ctx context.Context, t *testing.T, f *framework.Framework) string {
