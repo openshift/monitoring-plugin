@@ -36,6 +36,7 @@ type Framework struct {
 	PluginURL   string
 	BearerToken string
 	httpClient  *http.Client
+	config      *rest.Config
 }
 
 type CleanupFunc func() error
@@ -112,6 +113,7 @@ func New() (*Framework, error) {
 		Osmv1clientset:        osmv1clientset,
 		PluginURL:             pluginURL,
 		BearerToken:           bearerToken,
+		config:                config,
 	}
 
 	return f, nil

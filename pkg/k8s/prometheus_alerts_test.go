@@ -240,6 +240,32 @@ func TestApplyAlertMetadata_NilLabelsInitialized(t *testing.T) {
 	}
 }
 
+func TestFetchSource_StableAcrossEnrichment(t *testing.T) {
+	alerts := []PrometheusAlert{{Labels: map[string]string{"alertname": "A"}}}
+	applyAlertMetadata(alerts, AlertSourcePlatform, AlertBackendAM)
+	alert := &alerts[0]
+	if got := alert.FetchSource(); got != AlertSourcePlatform {
+		t.Fatalf("FetchSource() = %q, want %q", got, AlertSourcePlatform)
+	}
+
+	// Enrichment relabels the source from the matched rule and relabel
+	// configs copy the alert; the fetch source must survive both.
+	alert.Labels[AlertSourceLabel] = AlertSourceUser
+	enriched, keep := alert.ApplyRelabelConfigs()
+	if !keep {
+		t.Fatal("expected alert to survive relabeling")
+	}
+	if got := enriched.FetchSource(); got != AlertSourcePlatform {
+		t.Errorf("enriched FetchSource() = %q, want %q", got, AlertSourcePlatform)
+	}
+
+	// Hand-built alerts without a recorded source fall back to the label.
+	handBuilt := PrometheusAlert{Labels: map[string]string{AlertSourceLabel: AlertSourceUser}}
+	if got := handBuilt.FetchSource(); got != AlertSourceUser {
+		t.Errorf("hand-built FetchSource() = %q, want %q", got, AlertSourceUser)
+	}
+}
+
 // --- shouldPreferUserAlertmanager ---
 
 func TestShouldPreferUserAlertmanager(t *testing.T) {
