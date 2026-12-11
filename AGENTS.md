@@ -12,9 +12,9 @@
 ### Adding a New Feature
 
 1. Check if it belongs in `monitoring-plugin` (core) or `monitoring-console-plugin` (extended)
-2. Add or update the relevant patch file in `config/` (e.g. `config/alerting.patch.json`)
-3. Add React components in `web/src/features/` (feature-specific) or `web/src/shared/` (shared)
-4. Add translations in `public/locales/`
+2. For a new feature flag, see [Feature Flags](README.md#feature-flags). If it adds Console extensions, register the `config/` patch in `pkg/server/plugin_handler.go` (`patchManifest`).
+3. Add React components in `web/src/features/` (feature-specific) or `web/src/shared/` (shared). Include an `OWNERS` file at the root of any new feature directory.
+4. Mark user-facing strings for translation and run `make i18n-frontend` from the repo root to regenerate the English catalog in `web/locales/en/`.
 5. Test with `make lint-frontend && make test-backend`
 
 ### Debugging Issues
@@ -34,9 +34,9 @@
 
 ### When working on Alerts
 
-- Files: `web/src/features/alerts/`
-- Integration: Alertmanager API
-- Testing: Cypress tests in `web/cypress/`
+- **Legacy**: `web/src/features/alerts/` (uses Alertmanager silences and Prometheus rules)
+- **Alert Management**: `web/src/features/alert-management-api/` (uses Alert Management API backend)
+- Testing: Cypress tests in `web/cypress/`, component and unit tests
 
 ### When working on Dashboards
 
@@ -65,8 +65,8 @@ their schema/mock support code, read
 
 ### Choosing Between Plugins
 
-- **monitoring-plugin**: Core observability (always available)
-- **monitoring-console-plugin**: Optional features (COO required)
+- **monitoring-plugin**: Core observability in a CMO-managed deployment.
+- **monitoring-console-plugin**: Optional features in a COO-managed deployment
 
 ### Adding Dependencies
 
@@ -81,28 +81,31 @@ The `web/src/` directory is organized into two top-level areas:
 - **`web/src/features/`** — Feature-specific code, one subdirectory per feature. Each feature directory contains sub-folders as needed: `components/`, `pages/`, `hooks/`, `utils/`, `types/`, `assets/`.
 - **`web/src/shared/`** — Code used by more than one feature, organized by kind.
 
-| Feature                                  | Directory                     |
-| ---------------------------------------- | ----------------------------- |
-| Alerting (alerts, silences, alert rules) | `features/alerts/`            |
-| Incidents                                | `features/incidents/`         |
-| Legacy Dashboards                        | `features/legacy-dashboards/` |
-| Metrics / PromQL                         | `features/metrics/`           |
-| Perses Dashboards                        | `features/perses-dashboards/` |
-| Targets                                  | `features/targets/`           |
-| Troubleshooting panel (Korrel8r)         | `features/troubleshooting/`   |
-| Tracing                                  | `features/tracing/`           |
+| Feature                                  | Directory                        |
+| ---------------------------------------- | -------------------------------- |
+| Alert Management API                     | `features/alert-management-api/` |
+| Alerting (alerts, silences, alert rules) | `features/alerts/`               |
+| Incidents                                | `features/incidents/`            |
+| Legacy Dashboards                        | `features/legacy-dashboards/`    |
+| Logging                                  | `features/logging/`              |
+| Metrics / PromQL                         | `features/metrics/`              |
+| Overview                                 | `features/overview/`             |
+| Perses Dashboards                        | `features/perses-dashboards/`    |
+| Targets                                  | `features/targets/`              |
+| Tracing                                  | `features/tracing/`              |
+| Troubleshooting panel (Korrel8r)         | `features/troubleshooting/`      |
 
-| Shared Directory     | Contents                                                              |
-| -------------------- | --------------------------------------------------------------------- |
-| `shared/components/` | Reusable UI components (`labels.tsx`, `format.tsx`, `query-browser/`) |
-| `shared/hooks/`      | Shared React hooks (`useAlerts.ts`, `usePerspective.tsx`)             |
-| `shared/store/`      | Redux store, actions, reducers, thunks, alert fetching                |
-| `shared/contexts/`   | React contexts (`MonitoringContext.tsx`)                              |
-| `shared/constants/`  | Shared constants (`data-test.ts`, `query-params.ts`)                  |
-| `shared/types/`      | Shared TypeScript types (`types.ts`)                                  |
-| `shared/utils/`      | Shared pure utility functions (`utils.ts`)                            |
-| `shared/assets/`     | Static assets such as fonts (`codicon.ttf`)                           |
-| `shared/console/`    | Vendored/adapted OpenShift Console internals                          |
+| Shared Directory     | Contents                                                                                     |
+| -------------------- | -------------------------------------------------------------------------------------------- |
+| `shared/components/` | Reusable UI components (`Labels.tsx`, `SeverityBadge.tsx`, `query-browser/QueryBrowser.tsx`) |
+| `shared/hooks/`      | Shared React hooks (`useAlerts.ts`, `usePerspective.tsx`)                                    |
+| `shared/store/`      | Redux store, actions, reducers, thunks, alert fetching                                       |
+| `shared/contexts/`   | React contexts (`MonitoringContext.tsx`)                                                     |
+| `shared/constants/`  | Shared constants (`data-test.ts`, `query-params.ts`)                                         |
+| `shared/types/`      | Shared TypeScript types (`types.ts`)                                                         |
+| `shared/utils/`      | Shared pure utility functions (`utils.ts`)                                                   |
+| `shared/assets/`     | Static assets such as fonts (`codicon.ttf`)                                                  |
+| `shared/console/`    | Vendored/adapted OpenShift Console internals                                                 |
 
 **Placement rules:**
 
@@ -209,14 +212,13 @@ Unit tests focus on isolated function testing and run quickly in CI/CD pipelines
 
 **Frontend Tests:**
 
-- **Location**: Co-located with source files in `web/src/`
-- **Naming**: `*.spec.ts` (e.g., `format.spec.ts`, `utils.spec.ts`)
-- **Framework**: Vitest 4.1.11
-- **Configuration**: `web/vitest.config.mts`
+- **Unit tests** (`web/vitest.config.mts`): Co-located `*.spec.ts` and `*.spec.tsx` in `web/`.
+- **Browser component tests** (`web/vitest.browser.config.mts`): Co-located `*.browser.spec.tsx` in `web/src/`.
+- **Framework**: Vitest (version in `web/package.json`)
 
 **Backend Tests:**
 
-- **Location**: Co-located with source files in `pkg/` (sub-packages: `pkg/server/`, `pkg/monitoring/`)
+- **Location**: Co-located with source files in `pkg/` and `internal/`
 - **Naming**: `*_test.go` (e.g., `server_test.go`)
 - **Framework**: Go testing package + testify/require
 - **Configuration**: Standard Go test conventions
@@ -228,14 +230,12 @@ Unit tests focus on isolated function testing and run quickly in CI/CD pipelines
 make test-backend
 make test-frontend
 
-# Run individually from web directory
-cd web && npm run test:unit
+# Run frontend unit tests directly, or with coverage
+(cd web && npm run test:unit)
+(cd web && npm run test:unit:coverage)
 
-# Run with coverage
-cd web && npm run test:unit:coverage
-
-# Run Go tests directly
-go test ./pkg/... -v
+# Run Go unit tests
+go test ./pkg/... ./internal/... -v
 ```
 
 #### When to Create Unit Tests
@@ -251,13 +251,13 @@ Create unit tests when:
 
 **Frontend:**
 
-- `vitest` (v4.1.11) - Test runner and assertions
-- `@vitest/coverage-v8` (v4.1.11) - Code coverage (v8 provider)
+- `vitest` - Test runner and assertions
+- `@vitest/coverage-v8` - Code coverage (v8 provider)
 
 **Backend:**
 
 - `testing` (stdlib) - Go testing framework
-- `github.com/stretchr/testify` (v1.9.0) - Assertions and test utilities
+- `github.com/stretchr/testify` - Assertions and test utilities
 
 #### Frontend Unit Testing Structure
 
@@ -266,7 +266,7 @@ Test Framework: Vitest
 Configuration File: web/vitest.config.mts
 
 **Test File Location & Naming Convention**
-Pattern: \*.spec.ts files co-located with source code
+Pattern: \*.spec.ts(x) and \*.browser.spec.ts(x) files co-located with source code
 
 ##### Test Coverage Areas
 
@@ -280,7 +280,7 @@ Pattern: \*.spec.ts files co-located with source code
 
 **Testing Framework & Configuration**
 Test Framework: Go's built-in testing package
-Assertion Library: github.com/stretchr/testify v1.9.0
+Assertion Library: `github.com/stretchr/testify/require`
 
 **Test File Location & Naming Convention**
 Pattern: \*\_test.go files in the same directory as source code
@@ -311,7 +311,7 @@ The Monitoring Plugin uses Cypress for comprehensive End-to-End (E2E) testing to
 
 - **Setup & Configuration**: `web/cypress/README.md` - Environment variables, installation, troubleshooting
 - **Testing Guide**: `web/cypress/CYPRESS_TESTING_GUIDE.md` - Test architecture, creating tests, workflows
-- **Test Catalog**: `web/cypress/E2E_TEST_SCENARIOS.md` - Complete list of all test scenarios
+- **[Test Catalog](web/cypress/E2E_TEST_SCENARIOS.md)** - Cypress E2E scenarios by workflow
 
 #### When to Create New Cypress Tests
 
@@ -324,16 +324,16 @@ You should create new Cypress tests when:
 #### Quick Test Commands
 
 ```bash
-cd web/cypress
+cd web
 
-# Run all regression tests
-npm run cypress:run --spec "cypress/e2e/**/regression/**"
+# Run specs under regression/ directories
+npm run cypress:run -- --spec 'cypress/e2e/**/regression/**'
 
-# Run BVT (Build Verification Tests)
-npm run cypress:run --spec "cypress/e2e/monitoring/bvt_admin.cy.ts"
+# Run the monitoring admin BVT spec
+npm run cypress:run -- --spec 'cypress/e2e/monitoring/bvt_admin.cy.ts'
 
-# Run COO tests
-npm run cypress:run --spec "cypress/e2e/coo/*.cy.ts"
+# Run specs directly under e2e/coo/
+npm run cypress:run -- --spec 'cypress/e2e/coo/*.cy.ts'
 
 # Interactive mode
 npm run cypress:open
@@ -415,6 +415,14 @@ does not discover Agent Skills, ask it to read the corresponding
 | `fixture-schema-reference`   | Explain the incident fixture schema.                                    |
 | `generate-regression-test`   | Generate an Incidents regression test from documented flows.            |
 | `refactor-regression-test`   | Refactor an existing Incidents regression test.                         |
+| `openspec`                   | Check change status and choose the next OpenSpec workflow.              |
+| `openspec-explore`           | Investigate a problem and clarify requirements before implementation.   |
+| `openspec-propose`           | Create a change proposal and its planning artifacts.                    |
+| `openspec-update-change`     | Revise an existing change's planning artifacts without editing code.    |
+| `openspec-apply-change`      | Implement the tasks in an OpenSpec change.                              |
+| `openspec-sync-specs`        | Merge delta specs into the main specs without archiving the change.     |
+| `openspec-archive-change`    | Archive a completed OpenSpec change.                                    |
+| `sync-markdown-guidance`     | Audit repository guides and propose corrections for approval.           |
 
 ### Feature Backporting
 
@@ -432,7 +440,7 @@ $backport release-4.18 [commit-hash]
 The canonical workflow is `.agents/skills/backport/SKILL.md` and handles:
 
 - PatternFly v6 → v5 component transformations
-- React Router v6 → v5 hook adaptations
+- React Router hook adaptations
 - Console SDK API compatibility
 - Dependency version differences between branches
 - Project structure differences (web/ vs root for older releases)

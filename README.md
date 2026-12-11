@@ -4,19 +4,23 @@ This plugin enables frontend UI based on feature flags passed to the backend. Th
 
 ## Feature Flags
 
-Feature flags should be added to the [Feature enum](pkg/server/server.go) and to the [useFeatures hook](web/src/shared/hooks/useFeatures.ts). Whenever a feature is enabled, a set of related feature extension points is included in the plugin-manifest.json served by the backend. These feature extension points are created through the use of [json-patches](https://datatracker.ietf.org/doc/html/rfc6902), such as the [`acm-alerting` patch](config/acm-alerting.patch.json). The server looks for a patch in the format of `{feature-flag-name}.patch.json` to apply. UI-only flags, such as `alert-management-api`, do not need a manifest patch and can be checked directly by frontend components. Some feature flags, such as `acm-alerting` require other flags to be set such as `alertmanager` and `thanos-querier` to instruct the backend how to communicate with the observability signals they utilize
+Define backend feature keys in [server.go](pkg/server/server.go) and frontend flags in [useFeatures.ts](web/src/shared/hooks/useFeatures.ts). For features that add Console extensions, register the JSON patch and its enabling condition in [`patchManifest`](pkg/server/plugin_handler.go).
 
-| Feature              | OCP Version |
-| -------------------- | ----------- |
-| acm-alerting         | 4.14+       |
-| perses-dashboards    | 4.14+       |
-| incidents            | 4.17+       |
-| alerting             | 5.0+        |
-| legacy-dashboards    | 5.0+        |
-| metrics              | 5.0+        |
-| targets              | 5.0+        |
-| overview             | 5.1+        |
-| alert-management-api | 5.1+        |
+For example, `alert-management-api` enables backend routes and [adds Console navigation and a route](config/alert-management-api.patch.json). By contrast, `agent-navigation` has no patch and instead is just checked through the `/api/features` endpoint and the `useFeatures` hook. Other features, like `acm-alerting`, may also look to new feature flags to the [server](cmd/plugin-backend.go).
+
+Selected feature flags:
+
+| Feature                 | OCP Version |
+| ----------------------- | ----------- |
+| acm-alerting            | 4.14+       |
+| perses-dashboards       | 4.14+       |
+| cluster-health-analyzer | 4.17+       |
+| alerting                | 5.0+        |
+| legacy-dashboards       | 5.0+        |
+| metrics                 | 5.0+        |
+| targets                 | 5.0+        |
+| overview                | 5.1+        |
+| alert-management-api    | 5.2+        |
 
 ## monitoring-plugin
 
@@ -29,13 +33,13 @@ Before you can deploy the plugin on a cluster, you must build an image and push 
 1. Build the image:
 
    ```sh
-   docker build -t quay.io/my-repositroy/my-plugin:latest .
+   docker build -t quay.io/my-repository/my-plugin:latest .
    ```
 
 2. Run the image:
 
    ```sh
-   docker run -it --rm -d -p 9001:80 quay.io/my-repository/my-plugin:latest
+   docker run -it --rm -d -p 9001:9443 quay.io/my-repository/my-plugin:latest
    ```
 
 3. Push the image:
@@ -50,15 +54,15 @@ NOTE: If you have a Mac with Apple silicon, you will need to add the flag `--pla
 
 ### Running using Devspace
 
-Install the [devspace](https://www.devspace.sh/docs/getting-started/installation) cli.
+Install the [DevSpace CLI](https://www.devspace.sh/docs/getting-started/installation).
 
-Devspace works by "taking over" a pod. It does this by scaling down the original, forwarding the traffic to its own pod, copying any mounted files and directories (like certs) and then syncing changes you make locally into that pod. Our configuration syncs `web/dist` to `/opt/app-root/web/dist`, where the Go backend serves the frontend files from, and syncs the `cmd`, `pkg`, and `config` directories into the pod. Air watches the Go source files and JSON config patches, rebuilding and restarting the backend when they change.
+Devspace works by "taking over" a pod. It does this by scaling down the original, forwarding the traffic to its own pod, copying any mounted files and directories (like certs) and then syncing changes you make locally into that pod. Our configuration syncs `web/dist` to `/opt/app-root/web/dist`, where the Go backend serves the frontend files from, and syncs `cmd/`, `pkg/`, `internal/`, `config/`, `go.mod`, and `go.sum` into the pod. Air watches the Go source files and JSON config patches, rebuilding and restarting the backend when they change.
 
-By running the webpack dev server locally any changes to your frontend files they will be rebuilt and then copied into the pod. You will need to disable your network cache in your dev tools to allow for overriding the previous webpack chunks and then perform a page refresh to see your changes.
+Run the webpack dev server locally to rebuild frontend assets. Disable the browser's network cache and refresh to pick up changed chunks. If a rebuild changes `plugin-manifest.json`, restart the backend too: it reads the manifest at startup, and Air does not watch `web/dist`.
 
 #### Monitoring Features
 
-When running the `devspace dev` command, the pipeline will run `scale-down-cmo.sh` function to scale down the CMO deployment, which keeps it from fighting over control of the monitoring-plugin pod.
+The MP pipeline scales down CMO so it does not reconcile the monitoring-plugin pod during development.
 
 ```sh
 make start-frontend
@@ -69,7 +73,7 @@ Running `devspace purge` and selecting `mp` will scale the CMO deployment back u
 
 #### COO Features: ACM Alerting, Perses Dashboards, Health analyzer
 
-When running the `devspace dev` command, the pipeline will run `install-coo.sh` which will attempt to install COO if it isn't already installed. It will then create a `Monitoring` type `UIPlugin` with all features enabled. Once the `monitoring-console-plugin` deployment is ready it will scale down COO to prevent it from fighting over the deployment.
+When running the `devspace dev` command, the pipeline will run `install-coo.sh` which will attempt to install COO if it isn't already installed. It then creates a `Monitoring` `UIPlugin` configured for ACM, Perses and Cluster Health Analyzer. The development backend uses the separate `MCP_DEVSPACE_FEATURES` list in the Makefile. Once the `monitoring-console-plugin` deployment is ready it will scale down COO to prevent it from attempting to reconcile the deployment.
 
 ```sh
 make start-mcp-frontend
@@ -94,10 +98,11 @@ We recommend running the following eslint rules when formatting:
 
 #### Dependencies
 
-1. [Node.js 22+](https://nodejs.org/en/) and [npm](https://www.npmjs.com/) are required
+1. [Node.js 22+](https://nodejs.org/en/) and [npm](https://www.npmjs.com/)
 2. [oc](https://mirror.openshift.com/pub/openshift-v4/clients/oc/4.4/)
 3. [podman 3.2.0+](https://podman.io) or [Docker](https://www.docker.com)
-4. An OpenShift cluster
+4. Make and a [Go](https://go.dev/dl/) toolchain supporting the version in [go.mod](go.mod).
+5. An OpenShift cluster and kubectl/oc logged in as an admin user
 
 #### Running Locally
 
@@ -134,13 +139,13 @@ The application will be running at [localhost:9000](http://localhost:9000/).
 
 ### Dependencies
 
-1. [Local Development Dependencies](README#Dependencies)
+1. [Local development dependencies](#dependencies)
 2. [yq](https://github.com/mikefarah/yq) for acm deployment
 3. sed ([gnu-sed](https://formulae.brew.sh/formula/gnu-sed) for mac, with sed being aliased to that gnu-sed)
 
 ### Building an image
 
-Images for the mcp can be built by running the following command. Due to the limitation of linux/amd64 image builds on Apple Silicon Macs's, some of the changes are run locally and not just in the Dockerfiles. If you are on a Mac, it is not suggested to cancel the exection of this scipt part way through
+This target runs `make lint-backend` (including `go mod tidy`) on the host, builds the MCP development image for `linux/amd64`, and pushes the image to quay by default. Set `PUSH=0` to build without pushing.
 
 ```bash
 make build-dev-mcp-image
@@ -148,7 +153,7 @@ make build-dev-mcp-image
 
 ### Redux Store
 
-Since the store for the `monitoring-plugin` is stored in the `openshift/console` codebase and updates to the store that are aren't tied directly to the OCP are needed, when the default extension points are removed due to the presence of a feature flag a duplicate store is created at the `.state.plugins.mcp` path. A combination of the `useFeatures` hook and the `getLegacyObserveState` (which is dependent on the perspective) can be used to retrieve the state from the redux store based on the mode the plugin was deployed in.
+The manifest patches register reducers under `state.plugins.mp` for `monitoring-plugin` and `state.plugins.mcp` for `monitoring-console-plugin`. Use [`getObserveState(plugin, state)`](web/src/shared/hooks/usePerspective.tsx) to select the store by plugin identity.
 
 ### Local Development
 
@@ -163,17 +168,17 @@ podman machine start
 # Install dependencies
 make install
 
-# Run the application
-make start-frontend
-
-# In a separate terminal
-make start-console
+# Run the frontend under the MCP identity
+make start-mcp-frontend
 
 # In a separate terminal
 make start-coo-backend
+
+# In a separate terminal, load MCP in the Console bridge
+make start-coo-console
 ```
 
-`make start-coo-backend` will inject the `alerting,targets,overview,legacy-dashboards,metrics,incidents,perses-dashboards` features.
+`make start-coo-backend` uses `ALL_FEATURES` from the [Makefile](Makefile)
 
 #### Local Development with Perses Proxy
 
@@ -193,7 +198,11 @@ npm run build
 # Lastly navigate to http://localhost:8080/ to see Perses app running
 ```
 
+The bridge connects to the Perses backend on `:8080`. If you run the separate Perses UI dev server, open it on `:3000`.
+
 ##### Install COO && Perses Datasource && Perses Sample Dashboard
+
+These steps install resources for the **cluster** Perses instance, not the local backend.
 
 1. Install COO through the OpenShift UI > OperatorHub > Cluster Observability Operator
 2. Install UIPlugin > monitoring
@@ -204,7 +213,7 @@ npm run build
 
 ##### Port forward Perses Datasource
 
-To use the PERSES_DATASOURCE you deployed above, you'll need to forward it to your local machine then proxy it using the local Perses Instance.
+For **local** Perses, forward the cluster Thanos Querier service.
 
 ```bash
 # Forward cluster Prometheus Instance to localhost:9090
@@ -214,12 +223,12 @@ oc port-forward -n openshift-monitoring service/prometheus-operated 9090:9090
 curl "http://localhost:9090/api/v1/query?query=up"
 ```
 
-Adjust Perses local instance <http://localhost:8080/> to use the a proxy to <http://localhost:9090/> instead of <http://demo.prometheus.io>.
+Configure the datasource in your local Perses instance to proxy to `http://localhost:9090/`.
 
 #### Local Development with the Logging View (LokiStack)
 
-The logging view runs under the `monitoring-console-plugin` identity and is
-not part of any default feature set. To test it locally against a cluster that
+The logging view runs under the `monitoring-console-plugin` identity. `logging`
+is enabled by default for the local COO backend. To test it locally against a cluster that
 runs a LokiStack (for example one set up with
 [development-tools](https://github.com/observability-ui/development-tools/blob/main/logging/setup-logging-stack.sh)):
 
@@ -231,7 +240,7 @@ oc -n openshift-logging port-forward svc/logging-loki-gateway-http 8080:8080
 # Frontend under the console-plugin identity (manifest name + i18n namespace)
 make start-mcp-frontend
 
-# Backend with logging enabled (not in MONITORING_FEATURES by default)
+# Start the backend
 make start-coo-backend
 
 # Console bridge
@@ -242,7 +251,7 @@ make start-coo-console
 the gateway's TLS certificate and registers
 `/api/proxy/plugin/monitoring-console-plugin/loki/` for it. Override
 `LOKI_HOST`, `LOKI_NAME` or `LOKI_NAMESPACE` for non-default LokiStacks, e.g.
-`LOKI_HOST=http://localhost:3100` for a plain-HTTP local Loki.
+`LOKI_HOST=http://localhost:3100` for a plain-HTTP local Loki
 
 #### Local Development with the Troubleshooting Panel (Korrel8r)
 
@@ -261,16 +270,11 @@ make start-mcp-frontend
 # Backend with the monitoring features + troubleshooting; append
 # ,agent-navigation for the agent menu. Start it after the frontend's first
 # compile: it reads web/dist/plugin-manifest.json once at startup.
-KUBECONFIG=$HOME/.kube/config make start-coo-backend 'ALL_FEATURES=$(MONITORING_FEATURES),troubleshooting'
+make start-coo-backend 'ALL_FEATURES=$(MONITORING_FEATURES),troubleshooting'
 
 # Console bridge
 make start-coo-console
 ```
-
-`KUBECONFIG` is required because `alert-management-api` (part of
-`MONITORING_FEATURES`) needs cluster access. If the backend starts before the
-frontend has written `web/dist`, it serves a stale manifest and Console reports
-"Plugin monitoring-plugin is not allowed to be loaded"; restart the backend.
 
 `start-console.sh` registers
 `/api/proxy/plugin/monitoring-console-plugin/korrel8r/` for it and trusts the
@@ -287,10 +291,15 @@ The Korrel8r client in `web/src/features/troubleshooting/korrel8r/client/` is
 generated: after updating `korrel8r-openapi.yaml` next to it, run
 `npm run generate-korrel8r-client` from `web/` instead of editing it by hand.
 
-Cypress smoke: `CYPRESS_TROUBLESHOOTING_ENABLED=true npm run test-cypress-troubleshooting`
-from `web/`. To check the disabled state, restart the backend without
-`troubleshooting` (`'ALL_FEATURES=$(MONITORING_FEATURES)'`) and leave
-`CYPRESS_TROUBLESHOOTING_ENABLED` unset.
+For the running cypress tests, configure the [Cypress environment](web/cypress/README.md#required-variables), then run against the local bridge:
+
+```sh
+cd web/
+
+CYPRESS_BASE_URL=http://localhost:9000 CYPRESS_TROUBLESHOOTING_ENABLED=true npm run test-cypress-troubleshooting
+```
+
+To check the disabled state, restart the backend without `troubleshooting` (`'ALL_FEATURES=$(MONITORING_FEATURES)'`) and rerun with the same base URL but without `CYPRESS_TROUBLESHOOTING_ENABLED`.
 
 #### Local Development with Distributed Tracing (Tempo)
 
@@ -299,14 +308,11 @@ off by default (`tracing` feature). Unlike the logging view, the bridge does
 not call Tempo itself: the plugin backend proxies trace queries to
 `https://tempo-<name>-gateway.<namespace>.svc:8080`, a cluster service name, and
 verifies the gateway's service-CA certificate. A backend on your machine
-therefore has to resolve that name and trust that CA; deployed in the cluster,
-it does so already and needs no setup.
+therefore has to resolve that name and trust that CA. In-cluster DNS provides service name resolution; TLS verification still depends on the backend's configured trust roots.
 
 Prerequisites:
 
-- A cluster with the Tempo operator and a multi-tenant TempoStack or
-  TempoMonolithic receiving traces. Single-tenant instances are hidden by the
-  plugin (OU-467) and not supported.
+- A cluster with the Tempo operator and a TempoStack or TempoMonolithic receiving traces in `openshift` tenancy mode. Single-tenant instances are not supported.
 - `oc login` as a user who can list `tempostacks` and `tempomonolithics`
   cluster-wide (cluster-admin on a dev cluster): the local backend lists them
   with your kubeconfig identity instead of the plugin service account.
@@ -351,7 +357,7 @@ make start-coo-console
 `/api/proxy/plugin/monitoring-console-plugin/backend/` so your token reaches
 the backend's Tempo proxy.
 
-Cypress, from `web/`:
+Configure the [Cypress environment](web/cypress/README.md#required-variables), then run from `web/`:
 
 ```bash
 # Merged feature smoke, disabled run (backend without the tracing feature)
