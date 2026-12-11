@@ -3,11 +3,15 @@ package management_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
+	"github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/model/relabel"
+	"github.com/stretchr/testify/require"
 
 	alertrule "github.com/openshift/monitoring-plugin/pkg/alert_rule"
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
@@ -27,6 +31,7 @@ func TestGetAlerts_ErrorPropagated(t *testing.T) {
 			}
 		},
 	}
+
 	client := management.New(ctx, mockK8s)
 
 	_, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
@@ -48,6 +53,7 @@ func TestGetAlerts_ReturnsAllWithoutRelabelConfigs(t *testing.T) {
 		Labels: map[string]string{managementlabels.AlertNameLabel: "Alert2", "severity": "critical", "namespace": "kube-system"},
 		State:  "pending",
 	}
+
 	mockK8s := &testutils.MockClient{
 		PrometheusAlertsFunc: func() k8s.PrometheusAlertsInterface {
 			return &testutils.MockPrometheusAlertsInterface{
@@ -62,6 +68,7 @@ func TestGetAlerts_ReturnsAllWithoutRelabelConfigs(t *testing.T) {
 			}
 		},
 	}
+
 	client := management.New(ctx, mockK8s)
 
 	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
@@ -125,6 +132,7 @@ func TestGetAlerts_AppliesStaticClassificationFromRelabeledRule(t *testing.T) {
 			return ns
 		},
 	}
+
 	client := management.New(ctx, mockK8s)
 
 	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
@@ -193,6 +201,7 @@ func TestGetAlerts_DerivesComponentFromAlertLabel(t *testing.T) {
 			return ns
 		},
 	}
+
 	client := management.New(ctx, mockK8s)
 
 	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
@@ -261,6 +270,7 @@ func TestGetAlerts_DerivesLayerFromAlertLabel(t *testing.T) {
 			return ns
 		},
 	}
+
 	client := management.New(ctx, mockK8s)
 
 	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
@@ -326,6 +336,7 @@ func TestGetAlerts_UsesRuleLabelsAsDefaults(t *testing.T) {
 			}
 		},
 	}
+
 	client := management.New(ctx, mockK8s)
 
 	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
@@ -349,6 +360,7 @@ func TestGetAlerts_FallsBackToDefaultWhenNoMatchingRule(t *testing.T) {
 		Labels: map[string]string{managementlabels.AlertNameLabel: "Alert1", "severity": "warning", "namespace": "default"},
 		State:  "firing",
 	}
+
 	mockK8s := &testutils.MockClient{
 		PrometheusAlertsFunc: func() k8s.PrometheusAlertsInterface {
 			return &testutils.MockPrometheusAlertsInterface{
@@ -364,6 +376,7 @@ func TestGetAlerts_FallsBackToDefaultWhenNoMatchingRule(t *testing.T) {
 			}
 		},
 	}
+
 	client := management.New(ctx, mockK8s)
 
 	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
@@ -420,6 +433,7 @@ func TestGetAlerts_FallsBackToDefaultWithMatchingRuleNoLabels(t *testing.T) {
 			}
 		},
 	}
+
 	client := management.New(ctx, mockK8s)
 
 	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
@@ -455,6 +469,7 @@ func TestGetAlerts_ReturnsEmptyList(t *testing.T) {
 			}
 		},
 	}
+
 	client := management.New(ctx, mockK8s)
 
 	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{})
@@ -630,5 +645,127 @@ func TestGetAlerts_LinkedRuleClassificationUsesAlertNamespace(t *testing.T) {
 	}
 	if alerts[0].AlertComponent != "openshift-virtualization-operator" || alerts[0].AlertLayer != "cluster" {
 		t.Errorf("unlinked classification = (%q, %q), want (openshift-virtualization-operator, cluster)", alerts[0].AlertComponent, alerts[0].AlertLayer)
+	}
+}
+
+func TestEnrichAlerts_PlatformTenancyCopyIsNotCollected(t *testing.T) {
+	ctx := context.Background()
+	ns := &testutils.MockNamespaceInterface{}
+	ns.SetMonitoringNamespaces(map[string]bool{"platform": true})
+	mock := &testutils.MockClient{
+		NamespaceFunc: func() k8s.NamespaceInterface { return ns },
+		RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+			return &testutils.MockRelabeledRulesInterface{
+				ListFunc: func(context.Context) []monitoringv1.Rule {
+					return []monitoringv1.Rule{
+						{Alert: "Rewritten", Labels: map[string]string{k8s.PrometheusRuleLabelNamespace: "platform", k8s.PrometheusRuleLabelName: "rewritten-rule", "severity": "info"}},
+					}
+				},
+				ListBeforeARCFunc: func() []monitoringv1.Rule {
+					return []monitoringv1.Rule{
+						{Alert: "SharedAlert", Labels: map[string]string{k8s.PrometheusRuleLabelNamespace: "platform", k8s.PrometheusRuleLabelName: "platform-rule", "severity": "warning"}},
+						{Alert: "SharedAlert", Labels: map[string]string{k8s.PrometheusRuleLabelNamespace: "user", k8s.PrometheusRuleLabelName: "user-rule", "severity": "critical"}},
+						{Alert: "Rewritten", Labels: map[string]string{k8s.PrometheusRuleLabelNamespace: "platform", k8s.PrometheusRuleLabelName: "rewritten-rule", "severity": "warning"}},
+						{Alert: "Ambiguous", Labels: map[string]string{k8s.PrometheusRuleLabelNamespace: "platform", k8s.PrometheusRuleLabelName: "platform-rule", "severity": "warning"}},
+						{Alert: "Ambiguous", Labels: map[string]string{k8s.PrometheusRuleLabelNamespace: "user", k8s.PrometheusRuleLabelName: "user-rule"}},
+						{Alert: "Templated", Labels: map[string]string{k8s.PrometheusRuleLabelNamespace: "platform", k8s.PrometheusRuleLabelName: "platform-rule", "severity": "warning", "team": "{{ $labels.team }}"}},
+						{Alert: "TemplatedAmbiguous", Labels: map[string]string{k8s.PrometheusRuleLabelNamespace: "platform", k8s.PrometheusRuleLabelName: "platform-rule", "severity": "warning"}},
+						{Alert: "TemplatedAmbiguous", Labels: map[string]string{k8s.PrometheusRuleLabelNamespace: "user", k8s.PrometheusRuleLabelName: "user-rule", "team": "{{ $labels.team }}"}},
+					}
+				},
+			}
+		},
+		PrometheusAlertsFunc: func() k8s.PrometheusAlertsInterface {
+			return &testutils.MockPrometheusAlertsInterface{FetchAlertsFunc: func(context.Context, k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+				return []k8s.PrometheusAlert{
+					{Labels: map[string]string{"alertname": "SharedAlert", "severity": "warning", k8s.AlertSourceLabel: k8s.AlertSourceUser, k8s.AlertBackendLabel: k8s.AlertBackendThanos}},
+					{Labels: map[string]string{"alertname": "SharedAlert", "severity": "critical", k8s.AlertSourceLabel: k8s.AlertSourceUser, k8s.AlertBackendLabel: k8s.AlertBackendThanos}},
+					{Labels: map[string]string{"alertname": "Rewritten", "severity": "warning", k8s.AlertSourceLabel: k8s.AlertSourceUser, k8s.AlertBackendLabel: k8s.AlertBackendThanos}},
+					{Labels: map[string]string{"alertname": "Ambiguous", "severity": "warning", k8s.AlertSourceLabel: k8s.AlertSourceUser, k8s.AlertBackendLabel: k8s.AlertBackendThanos}},
+					{Labels: map[string]string{"alertname": "Templated", "severity": "warning", "team": "ops", k8s.AlertSourceLabel: k8s.AlertSourceUser, k8s.AlertBackendLabel: k8s.AlertBackendThanos}},
+					{Labels: map[string]string{"alertname": "TemplatedAmbiguous", "severity": "warning", "team": "ops", k8s.AlertSourceLabel: k8s.AlertSourceUser, k8s.AlertBackendLabel: k8s.AlertBackendThanos}},
+				}, nil, nil
+			}}
+		},
+	}
+	client := management.New(ctx, mock)
+	metrics, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{IncludeDropped: true})
+	require.NoError(t, err)
+	// SharedAlert warning, Rewritten and Templated are platform tenancy
+	// copies: Templated's platform rule matches through its templated team
+	// label. TemplatedAmbiguous is kept: its user rule's only extra label
+	// is templated, which cannot rule the rule out.
+	require.Len(t, metrics, 3)
+	require.Equal(t, "critical", metrics[0].Labels["severity"])
+	require.Equal(t, "Ambiguous", metrics[1].Labels["alertname"])
+	require.Equal(t, "TemplatedAmbiguous", metrics[2].Labels["alertname"])
+	alerts, _, err := client.EnrichAlerts(ctx, k8s.GetAlertsRequest{Labels: map[string]string{"namespace": "platform"}})
+	require.NoError(t, err)
+	require.Len(t, alerts, 6)
+	require.Equal(t, "warning", alerts[0].Labels["severity"])
+}
+
+func TestEnrichAlerts_DroppedInstancesAreOptIn(t *testing.T) {
+	activeAt := time.Now().Add(-time.Hour)
+	stamp := relabel.DefaultRelabelConfig
+	stamp.NameValidationScheme = model.UTF8Validation
+	stamp.SourceLabels = model.LabelNames{"alertname"}
+	stamp.Regex = relabel.MustNewRegexp("Dropped.*")
+	stamp.TargetLabel = k8s.AlertRuleLabelId
+	stamp.Replacement = "dropped-rule-id"
+	classify := relabel.DefaultRelabelConfig
+	classify.NameValidationScheme = model.UTF8Validation
+	classify.SourceLabels = model.LabelNames{"alertname"}
+	classify.Regex = stamp.Regex
+	classify.TargetLabel = k8s.AlertRuleClassificationComponentKey
+	classify.Replacement = "networking"
+	drop := relabel.DefaultRelabelConfig
+	drop.Action = relabel.Drop
+	drop.SourceLabels = model.LabelNames{k8s.AlertRuleLabelId}
+	drop.Regex = relabel.MustNewRegexp("dropped-rule-id")
+	configs := []*relabel.Config{&stamp, &classify, &drop}
+	for _, includeDropped := range []bool{false, true} {
+		t.Run(fmt.Sprintf("includeDropped=%t", includeDropped), func(t *testing.T) {
+			mockK8s := &testutils.MockClient{
+				PrometheusAlertsFunc: func() k8s.PrometheusAlertsInterface {
+					return &testutils.MockPrometheusAlertsInterface{FetchAlertsFunc: func(_ context.Context, req k8s.GetAlertsRequest) ([]k8s.PrometheusAlert, []string, error) {
+						require.Equal(t, includeDropped, req.IncludeDropped)
+						require.Equal(t, configs, req.DroppedAlertRelabelConfigs)
+						return []k8s.PrometheusAlert{
+							{Labels: map[string]string{"alertname": "DroppedFiring", k8s.AlertSourceLabel: k8s.AlertSourcePlatform}, State: "firing", ActiveAt: activeAt},
+							{Labels: map[string]string{"alertname": "DroppedPending", k8s.AlertSourceLabel: k8s.AlertSourcePlatform}, State: "pending", ActiveAt: activeAt},
+							{Labels: map[string]string{"alertname": "Visible", k8s.AlertSourceLabel: k8s.AlertSourcePlatform}, State: "firing", ActiveAt: activeAt},
+							{Labels: map[string]string{"alertname": "DroppedUser", k8s.AlertSourceLabel: k8s.AlertSourceUser}, State: "firing", ActiveAt: activeAt},
+						}, nil, nil
+					}}
+				},
+				RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+					return &testutils.MockRelabeledRulesInterface{ConfigFunc: func() []*relabel.Config { return configs }}
+				},
+			}
+			alerts, _, err := management.New(context.Background(), mockK8s).EnrichAlerts(context.Background(), k8s.GetAlertsRequest{IncludeDropped: includeDropped})
+			require.NoError(t, err)
+			wantCount := 2
+			if includeDropped {
+				wantCount = 4
+			}
+			require.Len(t, alerts, wantCount)
+			for _, alert := range alerts {
+				require.Equal(t, activeAt, alert.ActiveAt)
+				if alert.Labels["alertname"] == "DroppedFiring" || alert.Labels["alertname"] == "DroppedPending" {
+					require.True(t, alert.Dropped)
+					state := "firing"
+					if alert.Labels["alertname"] == "DroppedPending" {
+						state = "pending"
+					}
+					require.Equal(t, state, alert.State)
+					require.Equal(t, "dropped-rule-id", alert.Labels[k8s.AlertRuleLabelId])
+					require.Equal(t, "networking", alert.AlertComponent)
+				} else {
+					require.False(t, alert.Dropped)
+					require.Equal(t, "firing", alert.State)
+				}
+			}
+		})
 	}
 }

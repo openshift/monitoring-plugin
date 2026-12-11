@@ -1,6 +1,7 @@
 package k8s
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -15,9 +16,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	routev1 "github.com/openshift/api/route/v1"
+	routefake "github.com/openshift/client-go/route/clientset/versioned/fake"
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 )
 
@@ -579,11 +585,12 @@ func TestFanOutThanosTenancySkipsDeniedNamespaces(t *testing.T) {
 	denied := &upstreamHTTPError{statusCode: http.StatusForbidden, body: "Forbidden"}
 	outage := errors.New("tenancy unavailable")
 	for _, tc := range []struct {
-		name    string
-		results map[string][]string
-		errors  map[string]error
-		want    []string
-		wantErr error
+		name         string
+		results      map[string][]string
+		errors       map[string]error
+		want         []string
+		wantComplete bool
+		wantErr      error
 	}{
 		{
 			name:   "all namespaces denied",
@@ -596,17 +603,32 @@ func TestFanOutThanosTenancySkipsDeniedNamespaces(t *testing.T) {
 			want:    []string{"visible"},
 		},
 		{
-			name:    "upstream outage remains an error",
+			name:    "upstream outage remains an error when nothing was fetched",
 			errors:  map[string]error{"a": denied, "b": outage},
 			wantErr: outage,
 		},
+		{
+			name:    "upstream outage with partial results is incomplete, not an error",
+			results: map[string][]string{"a": {"visible"}},
+			errors:  map[string]error{"b": outage},
+			want:    []string{"visible"},
+		},
+		{
+			name:         "all namespaces fetched",
+			results:      map[string][]string{"a": {"x"}, "b": {"y"}},
+			want:         []string{"x", "y"},
+			wantComplete: true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := fanOutThanosTenancy([]string{"a", "b"}, func(namespace string) ([]string, error) {
+			got, complete, err := fanOutThanosTenancy([]string{"a", "b"}, func(namespace string) ([]string, error) {
 				return tc.results[namespace], tc.errors[namespace]
 			})
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tc.wantErr)
+			}
+			if complete != tc.wantComplete {
+				t.Fatalf("complete = %v, want %v", complete, tc.wantComplete)
 			}
 			if len(got) != len(tc.want) {
 				t.Fatalf("results = %v, want %v", got, tc.want)
@@ -718,4 +740,220 @@ func mustLeafSignedBy(t *testing.T, commonName string) signedLeaf {
 		caPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}),
 		leaf:  leaf,
 	}
+}
+
+// A caller denied by both platform backends gets an empty result, but the
+// collector must see the source as unavailable so it keeps the previous
+// snapshot instead of recording an empty refresh.
+func TestFetchAlerts_BothBackendsDeniedReportsPlatformUnavailable(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+	}))
+	defer server.Close()
+
+	routes := routefake.NewSimpleClientset(&routev1.Route{
+		ObjectMeta: metav1.ObjectMeta{Name: PlatformRouteName, Namespace: ClusterMonitoringNamespace},
+		Spec:       routev1.RouteSpec{Host: strings.TrimPrefix(server.URL, "https://"), Path: "/api"},
+	}, &routev1.Route{
+		ObjectMeta: metav1.ObjectMeta{Name: PlatformAlertmanagerRouteName, Namespace: ClusterMonitoringNamespace},
+		Spec:       routev1.RouteSpec{Host: strings.TrimPrefix(server.URL, "https://"), Path: "/api"},
+	})
+	pa := &prometheusAlerts{routeClient: routes, config: &rest.Config{
+		BearerToken:     "test-token",
+		TLSClientConfig: rest.TLSClientConfig{CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})},
+	}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	status := AlertFetchStatus{}
+	alerts, err := pa.getAlertsForSource(ctx, ClusterMonitoringNamespace, PlatformRouteName, PlatformAlertmanagerRouteName, AlertSourcePlatform, GetAlertsRequest{FetchStatus: &status})
+	require.NoError(t, err)
+	require.Empty(t, alerts)
+	require.True(t, status.PlatformUnavailable)
+}
+
+// A caller denied by both user-workload backends gets an empty result, but
+// the collector must see the source as unavailable so it keeps the previous
+// snapshot instead of recording an empty refresh.
+func TestFetchAlerts_BothBackendsDeniedReportsUserUnavailable(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+	}))
+	defer server.Close()
+
+	routes := routefake.NewSimpleClientset(&routev1.Route{
+		ObjectMeta: metav1.ObjectMeta{Name: UserWorkloadRouteName, Namespace: UserWorkloadMonitoringNamespace},
+		Spec:       routev1.RouteSpec{Host: strings.TrimPrefix(server.URL, "https://"), Path: "/api"},
+	}, &routev1.Route{
+		ObjectMeta: metav1.ObjectMeta{Name: UserWorkloadAlertmanagerRouteName, Namespace: UserWorkloadMonitoringNamespace},
+		Spec:       routev1.RouteSpec{Host: strings.TrimPrefix(server.URL, "https://"), Path: "/api"},
+	})
+	// A prometheusAlerts without Kubernetes clients has no rule namespaces
+	// to fan out over, so the user fetch runs the same route fallback a
+	// caller without tenancy visibility takes.
+	pa := &prometheusAlerts{routeClient: routes, config: &rest.Config{
+		BearerToken:     "test-token",
+		TLSClientConfig: rest.TLSClientConfig{CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})},
+	}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	status := AlertFetchStatus{}
+	alerts, _, err := pa.FetchAlerts(ctx, GetAlertsRequest{
+		FetchSources: []string{AlertSourceUser},
+		FetchStatus:  &status,
+	})
+	require.NoError(t, err)
+	require.Empty(t, alerts)
+	require.True(t, status.UserUnavailable)
+}
+
+// A fetch scoped to user-workload alerts must not touch the platform routes
+// at all, and a fetch scoped to the platform must not touch user routes:
+// the collector relies on this to refresh each source independently.
+func TestFetchAlerts_FetchSourcesScopesUpstreamRequests(t *testing.T) {
+	var userHits, platformHits atomic.Int32
+	userServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		userHits.Add(1)
+		switch r.URL.Path {
+		case AlertmanagerAlertsPath:
+			w.Header().Set("Content-Type", "application/json")
+			writeAlertFixture(t, w, `[{"labels":{"alertname":"UserFiring"},"status":{"state":"active"},"startsAt":"2026-12-07T20:00:00Z"}]`)
+		case PrometheusAlertsPath:
+			w.Header().Set("Content-Type", "application/json")
+			writeAlertFixture(t, w, `{"status":"success","data":{"alerts":[{"labels":{"alertname":"UserPending"},"state":"pending","activeAt":"2026-12-07T20:00:00Z"}]}}`)
+		case PrometheusConfigPath:
+			w.Header().Set("Content-Type", "application/json")
+			writeAlertFixture(t, w, `{"status":"success","data":{"yaml":"global:\n  external_labels: {}\n"}}`)
+		default:
+			http.Error(w, "not found", http.StatusNotFound)
+		}
+	}))
+	defer userServer.Close()
+	platformServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		platformHits.Add(1)
+		http.Error(w, "Forbidden", http.StatusForbidden)
+	}))
+	defer platformServer.Close()
+
+	caData := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: userServer.Certificate().Raw}),
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: platformServer.Certificate().Raw})...)
+
+	routes := routefake.NewSimpleClientset(&routev1.Route{
+		ObjectMeta: metav1.ObjectMeta{Name: PlatformRouteName, Namespace: ClusterMonitoringNamespace},
+		Spec:       routev1.RouteSpec{Host: strings.TrimPrefix(platformServer.URL, "https://"), Path: "/api"},
+	}, &routev1.Route{
+		ObjectMeta: metav1.ObjectMeta{Name: PlatformAlertmanagerRouteName, Namespace: ClusterMonitoringNamespace},
+		Spec:       routev1.RouteSpec{Host: strings.TrimPrefix(platformServer.URL, "https://"), Path: "/api"},
+	}, &routev1.Route{
+		ObjectMeta: metav1.ObjectMeta{Name: UserWorkloadRouteName, Namespace: UserWorkloadMonitoringNamespace},
+		Spec:       routev1.RouteSpec{Host: strings.TrimPrefix(userServer.URL, "https://"), Path: "/api"},
+	}, &routev1.Route{
+		ObjectMeta: metav1.ObjectMeta{Name: UserWorkloadAlertmanagerRouteName, Namespace: UserWorkloadMonitoringNamespace},
+		Spec:       routev1.RouteSpec{Host: strings.TrimPrefix(userServer.URL, "https://"), Path: "/api"},
+	})
+	pa := &prometheusAlerts{routeClient: routes, config: &rest.Config{
+		BearerToken:     "test-token",
+		TLSClientConfig: rest.TLSClientConfig{CAData: caData},
+	}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	alerts, _, err := pa.FetchAlerts(ctx, GetAlertsRequest{State: "firing", FetchSources: []string{AlertSourceUser}})
+	require.NoError(t, err)
+	require.Equal(t, int32(0), platformHits.Load(), "a user-scoped fetch must not touch platform routes")
+	require.Len(t, alerts, 1)
+	require.Equal(t, "UserFiring", alerts[0].Labels["alertname"])
+	require.Equal(t, AlertSourceUser, alerts[0].FetchSource)
+	require.Equal(t, AlertSourceUser, alerts[0].Labels[AlertSourceLabel])
+
+	alerts, _, err = pa.FetchAlerts(ctx, GetAlertsRequest{State: "firing", FetchSources: []string{AlertSourcePlatform}})
+	require.NoError(t, err)
+	require.Empty(t, alerts, "a platform-scoped fetch against a denied platform returns no alerts")
+	require.Greater(t, platformHits.Load(), int32(0), "a platform-scoped fetch must query the platform routes")
+	require.Equal(t, int32(3), userHits.Load(), "a platform-scoped fetch must not add user route requests")
+}
+
+// Two fetches for the same cache key with different credentials can run
+// concurrently and complete out of order. The write order must follow the
+// fetch start order, so a slower, older fetch never overwrites a newer one.
+func TestLoadAlertDeliveryConfig_NewerFetchWins(t *testing.T) {
+	newConfig := func(name string) []byte {
+		return []byte(`{"status":"success","data":{"yaml":"global:\n  external_labels:\n    cluster: ` + name + `\n"}}`)
+	}
+
+	t.Run("older success cannot overwrite newer success", func(t *testing.T) {
+		pa := &prometheusAlerts{}
+		started := make(chan struct{})
+		release := make(chan struct{})
+		done := make(chan struct{})
+		var olderConfig *alertDeliveryConfig
+		var olderErr error
+		go func() {
+			defer close(done)
+			olderConfig, olderErr = pa.loadAlertDeliveryConfig(context.Background(), "key", true, func(context.Context) ([]byte, error) {
+				close(started)
+				<-release
+				return newConfig("older"), nil
+			})
+		}()
+		<-started
+		newer, err := pa.loadAlertDeliveryConfig(context.Background(), "key", true, func(context.Context) ([]byte, error) {
+			return newConfig("newer"), nil
+		})
+		// Unblock the older fetch before asserting, so a panicking require
+		// cannot leak a goroutine blocked on release.
+		close(release)
+		<-done
+
+		require.NoError(t, err)
+		require.NotNil(t, newer)
+		require.Equal(t, "newer", newer.Global.ExternalLabels["cluster"])
+		require.NoError(t, olderErr)
+		require.NotNil(t, olderConfig)
+		require.Equal(t, "older", olderConfig.Global.ExternalLabels["cluster"])
+
+		entry, ok := pa.lookupAlertDeliveryConfig("key", true)
+		require.True(t, ok)
+		require.Equal(t, "newer", entry.config.Global.ExternalLabels["cluster"])
+	})
+
+	t.Run("older success cannot overwrite newer failure", func(t *testing.T) {
+		pa := &prometheusAlerts{}
+		started := make(chan struct{})
+		release := make(chan struct{})
+		done := make(chan struct{})
+		var olderConfig *alertDeliveryConfig
+		var olderErr error
+		go func() {
+			defer close(done)
+			olderConfig, olderErr = pa.loadAlertDeliveryConfig(context.Background(), "key", true, func(context.Context) ([]byte, error) {
+				close(started)
+				<-release
+				return newConfig("older"), nil
+			})
+		}()
+		<-started
+		newer, err := pa.loadAlertDeliveryConfig(context.Background(), "key", true, func(context.Context) ([]byte, error) {
+			return nil, errors.New("upstream unavailable")
+		})
+		// Unblock the older fetch before asserting, so a panicking require
+		// cannot leak a goroutine blocked on release.
+		close(release)
+		<-done
+
+		require.EqualError(t, err, "upstream unavailable")
+		require.Nil(t, newer)
+		require.NoError(t, olderErr)
+		require.NotNil(t, olderConfig)
+		require.Equal(t, "older", olderConfig.Global.ExternalLabels["cluster"])
+
+		// The newer fetch failed, so a service-account caller sees the
+		// failure rather than the older fetch's config.
+		entry, ok := pa.lookupAlertDeliveryConfig("key", true)
+		require.True(t, ok)
+		require.Error(t, entry.err)
+		require.Nil(t, entry.config)
+	})
 }
