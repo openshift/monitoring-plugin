@@ -6,7 +6,9 @@ import (
 
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 
+	alertrule "github.com/openshift/monitoring-plugin/pkg/alert_rule"
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
+	"github.com/openshift/monitoring-plugin/pkg/managementlabels"
 )
 
 func TestUpdateAlertRuleLabels_IgnoresProtectedLabelsOnUserRule(t *testing.T) {
@@ -42,5 +44,122 @@ func TestUpdateAlertRuleLabels_IgnoresProtectedLabelsOnUserRule(t *testing.T) {
 	}
 	if savedLabels["severity"] != "critical" {
 		t.Errorf("expected severity=critical, got %q", savedLabels["severity"])
+	}
+}
+
+// TestUpdateAlertRuleLabels_UserRuleReadsPrometheusRuleTwice guards the
+// pass-through from plan to UpdateUserDefinedAlertRule: the plan reads the
+// PrometheusRule once and the update reads it once more, without re-deriving
+// the desired rule from a third read.
+func TestUpdateAlertRuleLabels_UserRuleReadsPrometheusRuleTwice(t *testing.T) {
+	client, mockK8s := newUpdateUserDefinedClient(t)
+	mockK8s.RelabeledRulesFunc = mockUDRelabeledGet(originalUserRuleId, udUserRule)
+
+	var savedPR *monitoringv1.PrometheusRule
+	pr := makePRWithRule("user-namespace", "user-rule", originalUserRule)
+	innerGet := pr.GetFunc
+	getCalls := 0
+	pr.GetFunc = func(ctx context.Context, namespace, name string) (*monitoringv1.PrometheusRule, bool, error) {
+		getCalls++
+		return innerGet(ctx, namespace, name)
+	}
+	pr.UpdateFunc = func(_ context.Context, p monitoringv1.PrometheusRule) error {
+		savedPR = &p
+		return nil
+	}
+	mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface { return pr }
+
+	team := "sre"
+	if _, err := client.UpdateAlertRuleLabels(context.Background(), originalUserRuleId, map[string]*string{
+		"team": &team,
+	}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if getCalls != 2 {
+		t.Fatalf("expected exactly 2 PrometheusRule reads (plan + update), got %d", getCalls)
+	}
+	if savedPR == nil {
+		t.Fatal("expected PR to be updated")
+	}
+	savedLabels := savedPR.Spec.Groups[0].Rules[0].Labels
+	if savedLabels["team"] != "sre" {
+		t.Errorf("expected team=sre, got %q", savedLabels["team"])
+	}
+}
+
+// TestUpdateAlertRuleLabels_IgnoresProvenanceLabelsOnUserRule guards against
+// regressions where a labels update request could overwrite the internal
+// provenance labels (PrometheusRule namespace/name, managed-by markers) that
+// isPreviewProvenanceLabel hides from preview diffs but isProtectedLabel does
+// not cover on its own.
+func TestUpdateAlertRuleLabels_IgnoresProvenanceLabelsOnUserRule(t *testing.T) {
+	client, mockK8s := newUpdateUserDefinedClient(t)
+	mockK8s.RelabeledRulesFunc = mockUDRelabeledGet(originalUserRuleId, udUserRule)
+
+	var savedPR *monitoringv1.PrometheusRule
+	pr := makePRWithRule("user-namespace", "user-rule", originalUserRule)
+	pr.UpdateFunc = func(_ context.Context, p monitoringv1.PrometheusRule) error {
+		savedPR = &p
+		return nil
+	}
+	mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface { return pr }
+
+	bogusManagedBy := "operator"
+	critical := "critical"
+	labels := map[string]*string{
+		managementlabels.RuleManagedByLabel: &bogusManagedBy,
+		"severity":                          &critical,
+	}
+
+	_, err := client.UpdateAlertRuleLabels(context.Background(), originalUserRuleId, labels)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if savedPR == nil {
+		t.Fatal("expected PR to be updated")
+	}
+
+	savedLabels := savedPR.Spec.Groups[0].Rules[0].Labels
+	if savedLabels[managementlabels.RuleManagedByLabel] == bogusManagedBy {
+		t.Errorf("provenance label %q must not be overridden by the request", managementlabels.RuleManagedByLabel)
+	}
+	if savedLabels["severity"] != "critical" {
+		t.Errorf("expected severity=critical, got %q", savedLabels["severity"])
+	}
+}
+
+// TestUpdateAlertRuleLabels_DeletesLegacyLabelName covers removing a stored
+// label whose name no longer passes Prometheus label validation (a legacy
+// name such as app.kubernetes.io/team): the deletion must succeed instead
+// of being rejected by the label name check.
+func TestUpdateAlertRuleLabels_DeletesLegacyLabelName(t *testing.T) {
+	legacyKey := "app.kubernetes.io/team"
+	stored := copyRule(originalUserRule)
+	stored.Labels[legacyKey] = "my-team"
+	storedRuleId := alertrule.GetAlertingRuleId(&stored)
+
+	client, mockK8s := newUpdateUserDefinedClient(t)
+	relabeled := copyRule(stored)
+	relabeled.Labels[k8s.PrometheusRuleLabelNamespace] = "user-namespace"
+	relabeled.Labels[k8s.PrometheusRuleLabelName] = "user-rule"
+	mockK8s.RelabeledRulesFunc = mockUDRelabeledGet(storedRuleId, relabeled)
+
+	var savedPR *monitoringv1.PrometheusRule
+	pr := makePRWithRule("user-namespace", "user-rule", stored)
+	pr.UpdateFunc = func(_ context.Context, p monitoringv1.PrometheusRule) error {
+		savedPR = &p
+		return nil
+	}
+	mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface { return pr }
+
+	empty := ""
+	if _, err := client.UpdateAlertRuleLabels(context.Background(), storedRuleId, map[string]*string{legacyKey: &empty}); err != nil {
+		t.Fatalf("unexpected error deleting legacy label: %v", err)
+	}
+	if savedPR == nil {
+		t.Fatal("expected PR to be updated")
+	}
+	if _, ok := savedPR.Spec.Groups[0].Rules[0].Labels[legacyKey]; ok {
+		t.Errorf("expected label %q to be removed", legacyKey)
 	}
 }
