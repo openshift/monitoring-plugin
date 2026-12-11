@@ -913,7 +913,6 @@
   "Total time spent fetching chunk references in seconds": "Total time spent fetching chunk references in seconds",
   "Trace": "Trace",
   "Trace details": "Trace details",
-  "Trace is too large to be analyzed by OpenShift Lightspeed. Max size is {{max}} MB.": "Trace is too large to be analyzed by OpenShift Lightspeed. Max size is {{max}} MB.",
   "TraceQL Query": "TraceQL Query",
   "Traces": "Traces",
   "Tracing": "Tracing",
