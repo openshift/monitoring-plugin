@@ -21,8 +21,8 @@ See proposal.md. These current-state facts shape the design:
 `Makefile.tools` is included from the root `Makefile`.
 
 ```make
-TOOLS_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-LOCALBIN  := $(TOOLS_DIR)/bin   # not ?=: an exported LOCALBIN must not redirect clean-tools
+override TOOLS_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+override LOCALBIN  := $(TOOLS_DIR)/bin   # env, even with make -e, can't redirect clean-tools
 SHELLCHECK_VERSION    ?= v0.11.0   # final versions chosen at implementation, each released ≥2 weeks earlier
 SHFMT_VERSION         ?= v3.12.0
 RUMDL_VERSION         ?= v0.3.4
