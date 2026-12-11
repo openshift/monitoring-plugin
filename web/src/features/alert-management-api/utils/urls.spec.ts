@@ -1,19 +1,32 @@
-import { testAlerts } from '@/features/alert-management-api/tests/fixtures/alerts-test-data';
+import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import {
   getAlertDetailsSearch,
   getAlertRuleDetailsSearch,
   getAlertRuleDetailsUrl,
   getCreateSilenceUrl,
+  getEditSilenceUrl,
   getSilencesPageUrl,
   SILENCES_PATH,
 } from '@/features/alert-management-api/utils/urls';
+import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 
-const alert = testAlerts[0];
+const alert = toManagedAlert(alertFixtures[0]);
 
 it('builds blank silence create links', () => {
   expect(getCreateSilenceUrl()).toBe(`${SILENCES_PATH}/~new`);
   expect(getCreateSilenceUrl({})).toBe(`${SILENCES_PATH}/~new`);
+});
+
+it.each([
+  { silenceID: 'silence-1', encodedID: 'silence-1' },
+  { silenceID: 'silence/with spaces?&=#', encodedID: 'silence%2Fwith%20spaces%3F%26%3D%23' },
+  { silenceID: '', encodedID: '' },
+])('builds a silence edit link with an encoded ID: $silenceID', ({ silenceID, encodedID }) => {
+  expect(
+    getEditSilenceUrl(silenceID),
+    'Silence edit links should encode the ID as a single path segment',
+  ).toBe(`${SILENCES_PATH}/${encodedID}/edit`);
 });
 
 it('carries the saved silence ID on the v2 silences page', () => {

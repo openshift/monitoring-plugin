@@ -82,6 +82,9 @@ vi.mock('@/features/alert-management-api/pages/alerts-page/AlertsPage', () => ({
     );
   },
 }));
+vi.mock('@/features/alert-management-api/pages/silences-page/SilencesManagementPage', () => ({
+  SilencesManagementPage: () => <h1>Silences</h1>,
+}));
 vi.mock('@/features/incidents/pages/IncidentsPage', () => ({ McpCmoAlertingPage: () => null }));
 function Location() {
   const { pathname, search, hash } = useLocation();

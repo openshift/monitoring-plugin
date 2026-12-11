@@ -4,7 +4,7 @@ import { CogIcon, RhUiFilterFillIcon, TimesIcon } from '@patternfly/react-icons'
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { AlertFilterSelect } from '@/features/alert-management-api/components/filters/AlertFilterSelect';
+import { FilterSelect } from '@/features/alert-management-api/components/filters/FilterSelect';
 import { ScopeFilter } from '@/features/alert-management-api/components/filters/ScopeFilter';
 import { SeverityFilter } from '@/features/alert-management-api/components/filters/SeverityFilter';
 import { NamespaceSelector } from '@/features/alert-management-api/components/NamespaceSelector';
@@ -50,7 +50,7 @@ export function AlertsFilterDrawer({ alerts, filters, onChange, onClose }: Props
     });
 
     return (
-      <AlertFilterSelect
+      <FilterSelect
         key={key}
         filterKey={key}
         label={labels[key]}
@@ -119,6 +119,8 @@ export function AlertsFilterDrawer({ alerts, filters, onChange, onClose }: Props
       />
       <Divider />
       <ScopeFilter
+        label={t('Alert scope')}
+        tooltip={t('Alert scope tooltip')}
         selected={filters.scope}
         ariaLabel={t('Scope')}
         onChange={(scope) => onChange({ ...filters, scope })}
