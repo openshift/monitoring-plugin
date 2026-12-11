@@ -21,7 +21,8 @@ See proposal.md. These current-state facts shape the design:
 `Makefile.tools` is included from the root `Makefile`.
 
 ```make
-LOCALBIN ?= $(CURDIR)/bin
+override TOOLS_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+override LOCALBIN  := $(TOOLS_DIR)/bin   # env, even with make -e, can't redirect clean-tools
 SHELLCHECK_VERSION    ?= v0.11.0   # final versions chosen at implementation, each released ≥2 weeks earlier
 SHFMT_VERSION         ?= v3.12.0
 RUMDL_VERSION         ?= v0.3.4
@@ -51,7 +52,7 @@ clean-tools: ; rm -rf $(LOCALBIN)
 - **Versions in file names.** Because the file name includes the version, Make's own file-based rules reinstall on a bump. No version parsing or `validate-tools` target is needed.
 - **Platform.** OS and architecture come from `uname -s` and `uname -m`, not `go env`, so tool installs do not require Go. Architecture names are mapped per tool: shellcheck, rumdl and ripgrep use `x86_64` and `aarch64` (rumdl and ripgrep as Rust target triples: `<arch>-apple-darwin`, `<arch>-unknown-linux-musl`), while shfmt and golangci-lint use `amd64` and `arm64`. golangci-lint asset names drop the `v` (`golangci-lint-2.11.3-linux-amd64.tar.gz`). Other architectures (ppc64le, s390x) are not rejected when the Makefile is parsed, because the full checkout (as in `Dockerfile.art`) contains `Makefile.tools` and multi-arch image builds run unrelated targets there; only a tool install fails, with a clear message.
 - **Build contexts.** The root `Makefile` uses `-include Makefile.tools`, so image Dockerfiles copy only `Makefile` and their builder stages carry no tool definitions; only `Dockerfile.test`, which runs the lint targets, copies `Makefile.tools`.
-- **`make install`** depends on `tools`, so one setup command installs npm and Go dependencies and the tools.
+- **`make install`** runs `tools` after the npm and Go dependencies, so one setup command installs everything. A failed tool download (offline, blocked GitHub, ppc64le/s390x) only warns, because lint targets install their tools on first use.
 - **Downloads.** `curl -fsSL --retry 5` into a temp file, then move into place, so an interrupted download never leaves a partial binary.
 
 *Alternatives considered:*
@@ -68,7 +69,7 @@ clean-tools: ; rm -rf $(LOCALBIN)
   - Permanent: `/.git/`, `node_modules/`, `/bin/`, `/.claude/`, `web/dist/`, and `**/.husky/_/` (generated, dependency or local scripts), plus `web/cypress/`, which is being removed from the repository.
   - Baseline: directories whose existing scripts are not yet lint-clean (`/.agents/`, `web/i18n-scripts/`). Folder entries keep the list short, but new scripts added to those directories are not linted either until the entry is removed. Scripts in `hack/` and `scripts/` were fixed and are linted. The baseline only shrinks.
 - Paths follow one style across `.shellignore`, `.gitignore` and `.dockerignore`: directories end in `/`, paths with a slash have no leading `/` (they are anchored anyway), and a leading `/` is used only to anchor a single name to the root (`/bin/`).
-- `scripts/shell-lint.sh check|format [paths...]` lists the scripts with `rg --files --hidden --glob '*.sh' --ignore-file .shellignore`, run from the repository root. Scripts are identified by the `.sh` suffix, the repository's convention; extensionless scripts (such as the POSIX `sh` husky hooks) are not checked. ripgrep applies gitignore semantics, skips gitignored files in a git checkout, and walks the tree normally in the CI image, which has no `.git`. Paths passed explicitly are listed even when `.shellignore` matches them (ripgrep's behavior); the script still keeps only `*.sh` files, and a path that does not exist is an error. If nothing is left it reports it and exits 0; otherwise `check` runs `$(SHELLCHECK) --severity=style` and `$(SHFMT) -d` and, on failure, points to `make format`, and `format` runs `$(SHFMT) -w`. The Make targets only pass the tool paths and `FILES`, keeping logic out of the `Makefile`.
+- `scripts/shell-lint.sh check|format [paths...]` lists the scripts with `rg --no-config --no-ignore-global --files --hidden --glob '*.sh' --ignore-file .shellignore`, run from the repository root; `--no-config` and `--no-ignore-global` keep a user's ripgreprc and global git excludes from changing the file set. Scripts are identified by the `.sh` suffix, the repository's convention; extensionless scripts (such as the POSIX `sh` husky hooks) are not checked. ripgrep applies gitignore semantics, skips gitignored files in a git checkout, and walks the tree normally in the CI image, which has no `.git`. Paths passed explicitly are listed even when `.shellignore` matches them (ripgrep's behavior); the script still keeps only `*.sh` files, and a path that does not exist is an error. If nothing is left it reports it and exits 0; otherwise `check` runs `$(SHELLCHECK) --severity=style` and `$(SHFMT) -d` and, on failure, points to `make format`, and `format` runs `$(SHFMT) -w`. The Make targets only pass the tool paths and `FILES`, keeping logic out of the `Makefile`.
 
 *Alternative considered:* a bash script translating `.shellignore` to regular expressions. Used first, then replaced by ripgrep, which already implements gitignore matching, to avoid maintaining ~180 lines of pattern code. The trade-offs are that explicitly passed files are no longer filtered and that stale exact-file entries are no longer reported.
 

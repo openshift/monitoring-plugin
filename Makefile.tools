@@ -1,6 +1,8 @@
 # Versioned file names make Make reinstall a tool when its version changes.
 
-LOCALBIN ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST))))/bin
+# override: env (even with make -e) can't redirect clean-tools' rm -rf.
+override TOOLS_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+override LOCALBIN  := $(TOOLS_DIR)/bin
 
 SHELLCHECK_VERSION    ?= v0.11.0
 SHFMT_VERSION         ?= v3.14.1
