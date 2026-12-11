@@ -1,0 +1,164 @@
+# Setup:
+# 1. oc login ...
+# 2. install operators and deploy sample instances: ./hack/devenv/setup.sh [--with-lightspeed]
+# 3. docker compose -f hack/devenv/compose.yaml up
+# 4. Open http://localhost:9000
+#
+# If you run setup.sh after `up`: docker compose -f hack/devenv/compose.yaml up -d --force-recreate cluster-info console
+# Variables: FEATURES, KUBECONFIG (single file), CONSOLE_IMAGE.
+name: monitoring-plugin
+
+services:
+  # Writes credentials and cluster URLs to dev-env; every `up` refreshes them.
+  cluster-info:
+    image: quay.io/openshift/origin-cli:latest
+    network_mode: host
+    environment:
+      KUBECONFIG: /host-kubeconfig
+    volumes:
+      - type: bind
+        source: ${KUBECONFIG:-${HOME}/.kube/config}
+        target: /host-kubeconfig
+        read_only: true
+        bind: {create_host_path: false, selinux: z}  # fail instead of creating a directory
+      - dev-env:/dev-env
+    entrypoint: [sh, -c]
+    command:
+      - |
+        set -eu
+        oc whoami >/dev/null || { echo "Cannot reach the cluster: run 'oc login' on the host." >&2; exit 1; }
+        oc config view --minify --flatten > /dev-env/kubeconfig
+        oc whoami --show-token > /dev-env/token
+        cat > /dev-env/bridge.env <<EOF
+        export BRIDGE_K8S_AUTH_BEARER_TOKEN='$$(cat /dev-env/token)'
+        export BRIDGE_K8S_MODE_OFF_CLUSTER_ENDPOINT='$$(oc whoami --show-server)'
+        export BRIDGE_K8S_MODE_OFF_CLUSTER_THANOS='$$(oc -n openshift-config-managed get cm monitoring-shared-config -o jsonpath='{.data.thanosPublicURL}')'
+        export BRIDGE_K8S_MODE_OFF_CLUSTER_ALERTMANAGER='$$(oc -n openshift-config-managed get cm monitoring-shared-config -o jsonpath='{.data.alertmanagerPublicURL}')'
+        EOF
+        if oc get consoleplugin lightspeed-console-plugin >/dev/null 2>&1; then
+          cat >> /dev-env/bridge.env <<'EOF'
+        export BRIDGE_PLUGINS="$$BRIDGE_PLUGINS,lightspeed-console-plugin=https://lightspeed-console-plugin.openshift-lightspeed.svc:9447/"
+        export BRIDGE_I18N_NAMESPACES="$$BRIDGE_I18N_NAMESPACES,plugin__lightspeed-console-plugin"
+        EOF
+        fi
+        mkdir -p /dev-env/ca
+        oc -n default get cm openshift-service-ca.crt -o jsonpath='{.data.service-ca\.crt}' > /dev-env/ca/service-ca.crt
+        # Seed only: kubefwd owns this file once running.
+        [ -s /dev-env/hosts ] || cat /etc/hosts > /dev-env/hosts
+        chmod -R a+rX /dev-env  # backend and console run as different users
+        echo "Cluster: $$(oc whoami --show-server)"
+
+  # Forwards Tempo and Lightspeed Services and maps their names in the hosts
+  # file (mounted as /etc/hosts). Unlike services/proxy, this keeps the user
+  # token. Lightspeed's 9443 moves to 9447: the backend binds 9443.
+  kubefwd:
+    image: docker.io/txn2/kubefwd:v1.25.18
+    network_mode: host
+    depends_on:
+      cluster-info:
+        condition: service_completed_successfully
+    environment:
+      KUBECONFIG: /dev-env/kubeconfig
+    volumes:
+      - dev-env:/dev-env
+    entrypoint: [sh, -c]
+    command:
+      - |
+        # Reset in place: the mounts follow the inode.
+        cat /etc/hosts > /dev-env/hosts
+        exec /kubefwd svc --hosts-path /dev-env/hosts --auto-reconnect -m 9443:9447 \
+          -n tracing -n openshift-lightspeed \
+          -l 'app.kubernetes.io/managed-by in (tempo-operator,lightspeed-operator),app.kubernetes.io/component in (gateway,query-frontend,tempo,console-plugin,application-server)'
+
+  frontend:
+    image: docker.io/library/node:22
+    working_dir: /opt/app-root/web
+    environment:
+      NODE_OPTIONS: --max_old_space_size=8192
+      CONSOLE_PLUGIN_NAME: monitoring-console-plugin
+      # WATCHPACK_POLLING: "true"  # if changes are not picked up
+    volumes:
+      - ../..:/opt/app-root:z
+      - node-modules:/opt/app-root/web/node_modules
+      - dist:/opt/app-root/web/dist
+    entrypoint: [sh, -c]
+    command:
+      - |
+        npm install --ignore-scripts --no-save
+        exec npm run start
+
+  backend:
+    image: docker.io/library/golang:1.26
+    network_mode: host
+    working_dir: /opt/app-root
+    depends_on:
+      cluster-info:
+        condition: service_completed_successfully
+    environment:
+      KUBECONFIG: /dev-env/kubeconfig
+      SSL_CERT_DIR: /dev-env/ca  # trust the service CA
+      GOCACHE: /go/cache
+    volumes:
+      - ../..:/opt/app-root:z
+      - dist:/opt/app-root/web/dist
+      - /opt/app-root/tmp  # keep build output out of the repo
+      - go:/go
+      - dev-env:/dev-env:ro
+      - &hosts  # see kubefwd
+        type: volume
+        source: dev-env
+        target: /etc/hosts
+        read_only: true
+        volume:
+          subpath: hosts
+    entrypoint: [sh, -c]
+    # air version as in Dockerfile.devspace. The manifest is read at startup only.
+    command:
+      - |
+        if ! air -v 2>/dev/null | grep -q v1.67.4; then
+          go install github.com/air-verse/air@v1.67.4
+        fi
+        until [ -s web/dist/plugin-manifest.json ]; do
+          echo "Waiting for webpack..."
+          sleep 5
+        done
+        exec air -- -features='${FEATURES:-alerting,alert-management-api,overview,targets,legacy-dashboards,metrics,tracing}'
+
+  console:
+    image: ${CONSOLE_IMAGE:-quay.io/openshift/origin-console:latest}
+    network_mode: host
+    depends_on:
+      cluster-info:
+        condition: service_completed_successfully
+    environment:
+      BRIDGE_USER_AUTH: disabled
+      BRIDGE_K8S_MODE: off-cluster
+      BRIDGE_K8S_AUTH: bearer-token
+      BRIDGE_K8S_MODE_OFF_CLUSTER_SKIP_VERIFY_TLS: "true"
+      BRIDGE_K8S_MODE_OFF_CLUSTER_SERVICE_ACCOUNT_BEARER_TOKEN_FILE: /dev-env/token
+      BRIDGE_USER_SETTINGS_LOCATION: localstorage
+      BRIDGE_I18N_NAMESPACES: plugin__monitoring-console-plugin
+      BRIDGE_PLUGINS: monitoring-console-plugin=http://localhost:9443
+      BRIDGE_SERVICE_CA_FILE: /dev-env/ca/service-ca.crt
+      # Perses (host :8080), the backend, and the Lightspeed API.
+      BRIDGE_PLUGIN_PROXY: >-
+        {"services": [
+        {"consoleAPIPath": "/api/proxy/plugin/monitoring-console-plugin/perses/", "endpoint": "http://localhost:8080", "authorize": true},
+        {"consoleAPIPath": "/api/proxy/plugin/monitoring-console-plugin/backend/", "endpoint": "http://localhost:9443", "authorize": true},
+        {"consoleAPIPath": "/api/proxy/plugin/monitoring-plugin/backend/", "endpoint": "http://localhost:9443", "authorize": true},
+        {"consoleAPIPath": "/api/proxy/plugin/lightspeed-console-plugin/ols/", "endpoint": "https://lightspeed-app-server.openshift-lightspeed.svc:8443", "authorize": true}
+        ]}
+    volumes:
+      - dev-env:/dev-env:ro
+      - *hosts
+    entrypoint: [sh, -c]
+    command:
+      - |
+        . /dev-env/bridge.env
+        exec /opt/bridge/bin/bridge --public-dir=/opt/bridge/static
+
+volumes:
+  dev-env:
+  dist:
+  node-modules:
+  go:
