@@ -1,6 +1,7 @@
 # Versioned file names make Make reinstall a tool when its version changes.
 
-LOCALBIN ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST))))/bin
+TOOLS_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+LOCALBIN  := $(TOOLS_DIR)/bin
 
 SHELLCHECK_VERSION    ?= v0.11.0
 SHFMT_VERSION         ?= v3.14.1

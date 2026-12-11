@@ -52,7 +52,7 @@ The shell linter SHALL check every bash script (`*.sh` file) in the repository e
 - **THEN** the shell lint target exits zero, reporting that there was nothing to check
 
 ### Requirement: Markdown lint covers the whole repository
-The Markdown linter SHALL check every Markdown document in the repository, with no baseline of excluded existing docs. Dependency, build, and tool-managed directories SHALL NOT be checked.
+The Markdown linter SHALL check every Markdown document in the repository, with no baseline of excluded existing docs. Dependency, build, and tool-managed directories, and `web/cypress/`, which is being removed, SHALL NOT be checked.
 
 #### Scenario: New doc anywhere
 - **WHEN** a pull request adds a Markdown document in a directory that had none before (for example `tools/README.md`)

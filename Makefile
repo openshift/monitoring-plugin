@@ -148,7 +148,9 @@ build-image:
 	./scripts/build-image.sh
 
 .PHONY: install
-install: require-tools install-frontend install-backend tools
+install: require-tools install-frontend install-backend
+	@$(MAKE) --no-print-directory tools || \
+		echo "install: tool download failed; lint targets will retry it on first use." >&2
 
 .PHONY: lint-backend
 lint-backend: require-tools $(GOLANGCI_LINT)
