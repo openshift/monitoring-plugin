@@ -411,7 +411,7 @@ const DashboardsTable: FC<DashboardsTableProps> = ({
             handleModalClose={handleDeleteModalClose}
           />
           <DataViewTable
-            aria-label="Perses Dashboards List"
+            aria-label={t('Perses Dashboards List')}
             ouiaId={'PersesDashList-DataViewTable'}
             columns={columns}
             rows={pageRows}

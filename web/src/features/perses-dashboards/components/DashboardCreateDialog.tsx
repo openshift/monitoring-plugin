@@ -100,14 +100,16 @@ export const DashboardCreateDialog: FC<DashboardCreateDialogProps> = ({ isOpen, 
 
     createDashboardMutation.mutate(newDashboard, {
       onSuccess: (createdDashboard: DashboardResource) => {
-        const msg = t(`Dashboard "${data.dashboardName}" created successfully`);
+        const msg = t('Dashboard {{name}} has been successfully created', {
+          name: data.dashboardName,
+        });
         addAlert(msg, AlertVariant.success);
 
         handleClose();
         navigateToDashboard(createdDashboard, true);
       },
       onError: (err) => {
-        const msg = t(`Could not create dashboard. ${err}`);
+        const msg = t('Could not create dashboard. {{error}}', { error: err.message });
         addAlert(msg, AlertVariant.danger);
       },
     });

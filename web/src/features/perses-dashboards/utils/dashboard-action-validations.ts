@@ -88,7 +88,7 @@ export function useDashboardValidationSchema(
           code: 'custom',
           path: ['dashboardName'],
           message: t(
-            `Dashboard name '{{dashboardName}}' already exists in '{{projectName}}' project!`,
+            `Dashboard name {{dashboardName}} already exists in {{projectName}} project!`,
             {
               dashboardName: schema.dashboardName,
               projectName: schema.projectName,

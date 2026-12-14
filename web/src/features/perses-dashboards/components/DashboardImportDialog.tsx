@@ -228,7 +228,7 @@ export const DashboardImportDialog: FC<DashboardImportDialogProps> = ({ isOpen, 
       createdDashboard.spec?.display?.name || createdDashboard.metadata.name,
     );
     addAlert(
-      t('Dashboard "{{name}}" imported successfully', { name: displayName }),
+      t('Dashboard {{name}} imported successfully', { name: displayName }),
       AlertVariant.success,
     );
 
