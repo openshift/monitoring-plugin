@@ -106,13 +106,13 @@ start,end,alertname,namespace,severity,silenced,labels
   - Switch to Chinese (if available) and verify format changes
   - Verify `dateTimeFormatter(i18n.language)` respects setting
 
-## 2.3.1 (Not Automated)
+### 2.3.1 (Not Automated)
 - [ ] **Date Format Changed Immediately** (xfail):
   - Change the app language to Spanish
   - Check the "last updated date" field
   - Verify that the format changes without the need to reload the page
 
-## 2.3.2 Incident Bar Trimming on Time Filter Change
+### 2.3.2 Incident Bar Trimming on Time Filter Change
 **BUG**: When "Last N Days" is shorter than an incident's duration, the bar should be visually trimmed to show only the portion within the selected time window.
 **Automation Status**: NOT AUTOMATED
 
@@ -133,12 +133,12 @@ start,end,alertname,namespace,severity,silenced,labels
   - Verify tooltip shows correct End date
   - Verify the displayed duration reflects the full incident, not just the visible portion
 
-## 2.3.3 Mixed Severity Interval Boundary Times
+### 2.3.3 Mixed Severity Interval Boundary Times
 **Automation Status**: NOT AUTOMATED
 
 This section covers two related time display bugs in multi-severity incident tooltips.
 
-### Issue 1: Boundary End Times Not Rounded (OU-1205)
+#### Issue 1: Boundary End Times Not Rounded (OU-1205)
 **BUG**: Consecutive interval end times within the same incident bar are not 5-minute rounded in tooltips.
 
 **Background**:
@@ -153,7 +153,7 @@ This section covers two related time display bugs in multi-severity incident too
   - Verify End time in tooltip shows rounded value (e.g., "23:30") not unrounded (e.g., "23:29:59")
   - Verify all interval boundaries display at 5-minute precision in tooltips
 
-### Issue 2: Start Times 5 Minutes Off (OU-1221)
+#### Issue 2: Start Times 5 Minutes Off (OU-1221)
 **BUG**: Multi-severity incident bar tooltip start times are 5 minutes off from the values shown in alert tooltips and alerts table.
 
 **Background**:

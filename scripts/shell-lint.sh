@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks or formats the repository's *.sh files, minus .shellignore (gitignore syntax).
 # Usage: scripts/shell-lint.sh check|format [paths...]
-# Paths are relative to the repository root. Directories are filtered by .shellignore,
-# files named explicitly are not. Tool paths come from SHELLCHECK, SHFMT and RG.
+# Paths are relative to the repository root; explicit paths bypass .shellignore.
+# Tool paths come from SHELLCHECK, SHFMT and RG.
 set -euo pipefail
 
 mode=${1:-}
@@ -19,7 +19,7 @@ CDPATH='' cd "$(dirname "$0")/.."
 
 # rg exits 1 when nothing matches and 2 on errors such as a missing path.
 rc=0
-list=$("$RG" --files --hidden --glob '*.sh' --ignore-file .shellignore -- "$@") || rc=$?
+list=$("$RG" --no-config --no-ignore-global --files --hidden --glob '*.sh' --ignore-file .shellignore -- "$@") || rc=$?
 ((rc <= 1)) || exit "$rc"
 
 files=()
