@@ -24,7 +24,7 @@ import { getResourceExtendedDisplayName } from '@perses-dev/components';
 import { useEffect, useMemo } from 'react';
 import { Controller, FormProvider, useForm } from 'react-hook-form';
 import type { SubmitHandler } from 'react-hook-form';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import {
@@ -91,16 +91,14 @@ export const RenameActionModal = ({ dashboard, isOpen, onClose }: ActionModalPro
 
     updateDashboardMutation.mutate(dashboard, {
       onSuccess: (updatedDashboard: DashboardResource) => {
-        const msg = t(
-          `Dashboard ${getResourceExtendedDisplayName(
-            updatedDashboard,
-          )} has been successfully updated`,
-        );
+        const msg = t('Dashboard {{name}} has been successfully updated', {
+          name: getResourceExtendedDisplayName(updatedDashboard),
+        });
         addAlert(msg, AlertVariant.success);
         handleClose();
       },
       onError: (err) => {
-        const msg = t(`Could not rename dashboard. ${err}`);
+        const msg = t('Could not rename dashboard. {{error}}', { error: err.message });
         addAlert(msg, AlertVariant.danger);
         throw err;
       },
@@ -317,11 +315,9 @@ export const DuplicateActionModal = ({ dashboard, isOpen, onClose }: ActionModal
 
     createDashboardMutation.mutate(newDashboard, {
       onSuccess: (createdDashboard: DashboardResource) => {
-        const msg = t(
-          `Dashboard ${getResourceExtendedDisplayName(
-            createdDashboard,
-          )} has been successfully created`,
-        );
+        const msg = t('Dashboard {{name}} has been successfully created', {
+          name: getResourceExtendedDisplayName(createdDashboard),
+        });
         addAlert(msg, AlertVariant.success);
 
         handleClose();
@@ -333,7 +329,7 @@ export const DuplicateActionModal = ({ dashboard, isOpen, onClose }: ActionModal
         navigate(`${dashboardUrl}?${dashboardParam}&${projectParam}&${editModeParam}`);
       },
       onError: (err) => {
-        const msg = t(`Could not duplicate dashboard. ${err}`);
+        const msg = t('Could not duplicate dashboard. {{error}}', { error: err.message });
         addAlert(msg, AlertVariant.danger);
       },
     });
@@ -494,16 +490,14 @@ export const DeleteActionModal = ({ dashboard, isOpen, onClose }: ActionModalPro
 
     deleteDashboardMutation.mutate(dashboard, {
       onSuccess: (deletedDashboard: DashboardResource) => {
-        const msg = t(
-          `Dashboard ${getResourceExtendedDisplayName(
-            deletedDashboard,
-          )} has been successfully deleted`,
-        );
+        const msg = t('Dashboard {{name}} has been successfully deleted', {
+          name: getResourceExtendedDisplayName(deletedDashboard),
+        });
         addAlert(msg, AlertVariant.success);
         onClose();
       },
       onError: (err) => {
-        const msg = t(`Could not delete dashboard. ${err}`);
+        const msg = t('Could not delete dashboard. {{error}}', { error: err.message });
         addAlert(msg, AlertVariant.danger);
         throw err;
       },
@@ -524,9 +518,9 @@ export const DeleteActionModal = ({ dashboard, isOpen, onClose }: ActionModalPro
         labelId="delete-modal-title"
       />
       <ModalBody id="delete-modal-box-body">
-        {t('Are you sure you want to delete ')}
-        <strong>{dashboardName}</strong>
-        {t('? This action can not be undone.')}
+        <Trans t={t} components={{ strong: <strong>{dashboardName}</strong> }}>
+          Are you sure you want to delete <strong />? This action can not be undone.
+        </Trans>
         <DashboardDeniedHelperText show={deleteDenied} verb="delete" />
       </ModalBody>
       <ModalFooter>
