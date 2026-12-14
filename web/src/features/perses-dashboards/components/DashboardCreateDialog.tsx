@@ -100,7 +100,7 @@ export const DashboardCreateDialog: FC<DashboardCreateDialogProps> = ({ isOpen, 
 
     createDashboardMutation.mutate(newDashboard, {
       onSuccess: (createdDashboard: DashboardResource) => {
-        const msg = t('Dashboard "{{name}}" created successfully', {
+        const msg = t('Dashboard {{name}} has been successfully created', {
           name: data.dashboardName,
         });
         addAlert(msg, AlertVariant.success);

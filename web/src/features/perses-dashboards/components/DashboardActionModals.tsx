@@ -413,7 +413,7 @@ export const DuplicateActionModal = ({ dashboard, isOpen, onClose }: ActionModal
                           initialOptions={projectOptions}
                           placeholder={t('Select namespace')}
                           noOptionsFoundMessage={(filter) =>
-                            t('No namespace found for "{{filter}}"', { filter })
+                            t('No namespace found for {{filter}}', { filter })
                           }
                           onClearSelection={() => {
                             form.setValue('projectName', '');
@@ -518,6 +518,9 @@ export const DeleteActionModal = ({ dashboard, isOpen, onClose }: ActionModalPro
         labelId="delete-modal-title"
       />
       <ModalBody id="delete-modal-box-body">
+        {/* `strong` must match the literal <strong/> placeholder below - it's a recognized basic
+            HTML tag, so the extracted catalog key and Trans's runtime-derived key stay identical.
+            Inlining the name or renaming this key breaks that match.*/}
         <Trans t={t} components={{ strong: <strong>{dashboardName}</strong> }}>
           Are you sure you want to delete <strong />? This action can not be undone.
         </Trans>

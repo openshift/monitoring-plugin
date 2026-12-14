@@ -15,6 +15,9 @@ const queryClient = new QueryClient({
   },
 });
 
+// t('Dashboards (Perses)')
+// Anchors the nav label declared in config/perses-dashboards.patch.json (console.navigation/href),
+// which the i18next-cli extractor can't see since it only scans src/**.
 const DashboardListPage: FC = () => {
   return (
     <MonitoringProvider monitoringContext={{ plugin: 'monitoring-plugin', prometheus: 'cmo' }}>

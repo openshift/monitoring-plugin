@@ -139,11 +139,9 @@ export const OCPDashboardApp = (props: DashboardAppProps): ReactElement => {
         const result = await updateDashboardMutation.mutateAsync(data, {
           onSuccess: (updatedDashboard: DashboardResource) => {
             addAlert(
-              t(
-                `Dashboard ${getResourceExtendedDisplayName(
-                  updatedDashboard,
-                )} has been successfully updated`,
-              ),
+              t('Dashboard {{name}} has been successfully updated', {
+                name: getResourceExtendedDisplayName(updatedDashboard),
+              }),
               'success',
             );
 

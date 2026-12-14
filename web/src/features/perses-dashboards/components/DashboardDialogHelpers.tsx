@@ -81,7 +81,7 @@ export const useProjectCreation = () => {
       try {
         await createProjectMutation.mutateAsync(projectName);
         addAlert(
-          t('Project "{{project}}" created successfully', { project: projectName }),
+          t('Project {{project}} created successfully', { project: projectName }),
           'success',
         );
       } catch (projectError) {
@@ -97,7 +97,7 @@ export const useProjectCreation = () => {
             }
             return typeof projectError === 'string' ? projectError : undefined;
           })() ||
-          t('Failed to create project "{{project}}". Please try again.', { project: projectName });
+          t('Failed to create project {{project}}. Please try again.', { project: projectName });
 
         addAlert(t('Error creating project: {{error}}', { error: errorMessage }), 'danger');
         throw projectError; // Re-throw to stop the calling operation
@@ -202,9 +202,7 @@ export const ProjectSelectFormGroup: FC<ProjectSelectFormGroupProps> = ({
                 selected: op.value === currentValue,
               }))}
               placeholder={t('Select project')}
-              noOptionsFoundMessage={(filter) =>
-                t('No namespace found for "{{filter}}"', { filter })
-              }
+              noOptionsFoundMessage={(filter) => t('No namespace found for {{filter}}', { filter })}
               onSelect={(_e, project) => {
                 field.onChange(project as string);
               }}

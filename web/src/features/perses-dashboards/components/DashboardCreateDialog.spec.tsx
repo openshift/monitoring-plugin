@@ -92,7 +92,7 @@ describe('DashboardCreateDialog', () => {
   it('interpolates the dashboard name into the create-success toast, using a reordered translation', async () => {
     createMutate.mockImplementation((dashboard, { onSuccess }) => onSuccess(dashboard));
     const i18n = await withTranslation(
-      'Dashboard "{{name}}" created successfully',
+      'Dashboard {{name}} has been successfully created',
       '{{name}} : tableau de bord créé avec succès',
     );
 
