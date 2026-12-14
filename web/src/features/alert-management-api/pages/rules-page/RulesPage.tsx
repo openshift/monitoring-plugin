@@ -26,10 +26,10 @@ import { ManageColumnsButton } from '@/features/alert-management-api/components/
 import { TableColumnsModal } from '@/features/alert-management-api/components/table/TableColumnsModal';
 import { useAlertManagementData } from '@/features/alert-management-api/hooks/useAlertManagementData';
 import { useAlertManagementSort } from '@/features/alert-management-api/hooks/useAlertManagementSort';
-import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
 // The rules page hosts the rule details panel rather than navigating to a separate page.
 // eslint-disable-next-line import/no-restricted-paths
 import { RuleDetailsPanel } from '@/features/alert-management-api/pages/rule-details/RuleDetailsPanel';
+import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
 import { RulesFilterPanel } from '@/features/alert-management-api/pages/rules-page/components/RulesFilterPanel';
 import { RulesTable } from '@/features/alert-management-api/pages/rules-page/components/RulesTable';
 import { useRuleDetailsSidebar } from '@/features/alert-management-api/pages/rules-page/hooks/useRuleDetailsSidebar';

@@ -79,20 +79,20 @@ pages/rule-details/
 - `DetailsField` is shared with the alert panel and lives in `components/details/DetailsField.tsx`.
 - Field order (Figma, with ticket fields slotted next to related content):
 
-| Field | Source | Notes |
-|---|---|---|
-| Name | `rule.name` | `ResourceIcon` + name, like the rules table |
-| Description | `annotations.description` | hidden when absent |
-| Summary | `annotations.summary` | hidden when absent |
-| Source | `rule.source` | `getSourceKey(startCase(...), t)` |
-| Alert scope | `rule.scope` | translated `Cluster` / `Namespace` |
-| Component | `rule.component` | plain value; label text "Component" per Figma |
-| Labels | `getRuleDisplayLabels(rule.labels)` | `Labels` component |
-| Severity | `rule.severity` | `SeverityBadge` |
-| Expression | `rule.query` | `CodeBlock`; no Inspect link in v2 |
-| For | `rule.duration` | `formatPrometheusDuration(duration * 1000)`; `0` → `-` |
-| Runbook | `annotations.runbook_url` | `ExternalLink`; hidden when absent |
-| PrometheusRule | `rule.prometheusRuleName` | hidden when empty |
+| Field          | Source                              | Notes                                                  |
+| -------------- | ----------------------------------- | ------------------------------------------------------ |
+| Name           | `rule.name`                         | `ResourceIcon` + name, like the rules table            |
+| Description    | `annotations.description`           | hidden when absent                                     |
+| Summary        | `annotations.summary`               | hidden when absent                                     |
+| Source         | `rule.source`                       | `getSourceKey(startCase(...), t)`                      |
+| Alert scope    | `rule.scope`                        | translated `Cluster` / `Namespace`                     |
+| Component      | `rule.component`                    | plain value; label text "Component" per Figma          |
+| Labels         | `getRuleDisplayLabels(rule.labels)` | `Labels` component                                     |
+| Severity       | `rule.severity`                     | `SeverityBadge`                                        |
+| Expression     | `rule.query`                        | `CodeBlock`; no Inspect link in v2                     |
+| For            | `rule.duration`                     | `formatPrometheusDuration(duration * 1000)`; `0` → `-` |
+| Runbook        | `annotations.runbook_url`           | `ExternalLink`; hidden when absent                     |
+| PrometheusRule | `rule.prometheusRuleName`           | hidden when empty                                      |
 
 - `For` follows the repository's Prometheus duration formatting (`1m`) rather than the mock's prose (`60 seconds`); the mock value is illustrative and the existing legacy page uses the same formatter.
 
@@ -100,27 +100,27 @@ pages/rule-details/
 
 No existing higher-level alert-rule details component exists: the legacy full-page details and the v2 alert panel are the nearest, and only their primitives transfer. Use these instead of writing new equivalents:
 
-| Existing component / helper | Reused for | Action |
-|---|---|---|
-| `components/layout/PageWithSidepanel` + `DataTestIDs.PageWithSidepanel` | Drawer layout, backdrop, close, resize | Reuse as-is |
-| `hooks/useDetailsTabState` | Tab selection persisted in the URL | Reuse as-is |
-| `DetailsField` (currently under `pages/alert-details/details-tab/`) | Label/value rows | Move to `components/details/DetailsField.tsx`; update the alert panel import |
-| `AlertDetailsPanel` | Tabbed panel structure | Mirror its structure; do not generalize (different content and tab counts) |
-| `AlertGraph` (wraps `QueryBrowser`) | Rule timeline | Reuse as-is; it already owns timespan/poll controls, so do not add `TimeRangeSelect` or `DropdownPollInterval` |
-| `TimelineTab` (currently under `pages/alert-details/timeline-tab/`) | Timeline layout shared by both panels | Generalize and move to `components/timeline/TimelineTab.tsx` |
-| `Labels` | Labels field | Reuse as-is |
-| `SeverityBadge` | Severity field | Reuse as-is |
-| `ExternalLink` / `LinkifyExternal` | Runbook link and linkified description/summary | Reuse; do not use legacy `PrometheusTemplate` (cross-feature import and legacy template semantics) |
-| `ResourceIcon` | Rule kind badge next to the name | Reuse as-is |
-| `CodeBlock` / `CodeBlockCode` | Expression and YAML | Reuse as-is |
-| `AlertState` | State field in the expanded alert row | Reuse as-is |
-| `StateTimestamp` | "Active since" field (subtle label + `Timestamp`) | Reuse as-is |
-| `alertDescription` (shared utils) | Active alert description and sort key | Reuse as-is |
-| `EmptyBox` | Empty active alerts state | Reuse as-is |
-| `computeAlertFingerprint`, `getAlertDetailsSearch` | Active alert detail links | Reuse as-is |
-| `ResourceLink` (SDK) | Namespace / PrometheusRule links | Optional; keep PrometheusRule as plain text per Figma |
-| `AlertRuleState` | Rule enablement/state badge | Not required by the spec; do not add |
-| Legacy `ActiveAlerts`, `PrometheusTemplate` | — | Not reusable: cross-feature import boundary and legacy route/template coupling |
+| Existing component / helper                                             | Reused for                                        | Action                                                                                                         |
+| ----------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `components/layout/PageWithSidepanel` + `DataTestIDs.PageWithSidepanel` | Drawer layout, backdrop, close, resize            | Reuse as-is                                                                                                    |
+| `hooks/useDetailsTabState`                                              | Tab selection persisted in the URL                | Reuse as-is                                                                                                    |
+| `DetailsField` (currently under `pages/alert-details/details-tab/`)     | Label/value rows                                  | Move to `components/details/DetailsField.tsx`; update the alert panel import                                   |
+| `AlertDetailsPanel`                                                     | Tabbed panel structure                            | Mirror its structure; do not generalize (different content and tab counts)                                     |
+| `AlertGraph` (wraps `QueryBrowser`)                                     | Rule timeline                                     | Reuse as-is; it already owns timespan/poll controls, so do not add `TimeRangeSelect` or `DropdownPollInterval` |
+| `TimelineTab` (currently under `pages/alert-details/timeline-tab/`)     | Timeline layout shared by both panels             | Generalize and move to `components/timeline/TimelineTab.tsx`                                                   |
+| `Labels`                                                                | Labels field                                      | Reuse as-is                                                                                                    |
+| `SeverityBadge`                                                         | Severity field                                    | Reuse as-is                                                                                                    |
+| `ExternalLink` / `LinkifyExternal`                                      | Runbook link and linkified description/summary    | Reuse; do not use legacy `PrometheusTemplate` (cross-feature import and legacy template semantics)             |
+| `ResourceIcon`                                                          | Rule kind badge next to the name                  | Reuse as-is                                                                                                    |
+| `CodeBlock` / `CodeBlockCode`                                           | Expression and YAML                               | Reuse as-is                                                                                                    |
+| `AlertState`                                                            | State field in the expanded alert row             | Reuse as-is                                                                                                    |
+| `StateTimestamp`                                                        | "Active since" field (subtle label + `Timestamp`) | Reuse as-is                                                                                                    |
+| `alertDescription` (shared utils)                                       | Active alert description and sort key             | Reuse as-is                                                                                                    |
+| `EmptyBox`                                                              | Empty active alerts state                         | Reuse as-is                                                                                                    |
+| `computeAlertFingerprint`, `getAlertDetailsSearch`                      | Active alert detail links                         | Reuse as-is                                                                                                    |
+| `ResourceLink` (SDK)                                                    | Namespace / PrometheusRule links                  | Optional; keep PrometheusRule as plain text per Figma                                                          |
+| `AlertRuleState`                                                        | Rule enablement/state badge                       | Not required by the spec; do not add                                                                           |
+| Legacy `ActiveAlerts`, `PrometheusTemplate`                             | —                                                 | Not reusable: cross-feature import boundary and legacy route/template coupling                                 |
 
 - Shared presentational pieces move out of the alert page when they gain a second consumer: `DetailsField` and the generalized `TimelineTab`. Importing across pages is technically allowed today (neither directory is a `*-page` zone), but coupling two page directories is avoidable.
 - The alert `DetailsTab` is not a field-set template for rules: alert values come from instance labels, rule values from rule metadata. Reuse its primitives, not its composition.
