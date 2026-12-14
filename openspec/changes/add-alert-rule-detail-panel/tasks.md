@@ -29,7 +29,7 @@
 
 - [x] 4.1 Run `make lint-frontend`, `make test-translations`, and the alert-management unit suite; confirm no import-boundary violations from the new `pages/rule-details` files.
 - [x] 4.2 Verify on a cluster with the v2 UI: open via `?alertRuleID=`, open from the rules table, close and confirm filters/sort/page persist, unknown ID warns and clears, both tab switches persist, an active alert row opens the alert detail panel on `/monitoring/v2/alerts`, and the YAML tab renders the expected resource for one platform and one user rule.
-- [x] 4.3 Add a Cypress regression spec for opening the rule panel from the rules table, switching tabs, and closing it; run it against the Cypress environment. If that environment does not expose `/monitoring/v2/management/alertrules`, record the blocker and keep the manual cluster verification from 4.2 as evidence.
+- [x] 4.3 Attempted a Cypress regression spec (`reg_alert_rule_details_panel.cy.ts`); it cannot pass in the `e2e-monitoring` presubmit because that job never registers the v2 `/monitoring/v2/management/alertrules` route (it installs the plugin without the `alert-management-api` feature flag). The spec was removed; keep the manual cluster verification from 4.2 as evidence and re-add Cypress coverage in an environment with the feature enabled.
 
 ## Workflow follow-up
 
