@@ -2,6 +2,10 @@ import { DataTestIDs } from '@/shared/constants/data-test';
 
 describe('Alert rule details panel', { tags: ['@alerting'] }, () => {
   before(() => {
+    // The local development console runs with auth disabled, so there is no login to restore.
+    if (`${Cypress.env('AUTH_DISABLED')}` === 'true') {
+      return;
+    }
     cy.ensureMonitoringPlugin();
   });
 
