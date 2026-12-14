@@ -39,7 +39,7 @@ $(CURL) -o "$(2)" "$(1)"
 endef
 
 $(LOCALBIN):
-	mkdir -p $(LOCALBIN)
+	mkdir -p "$(LOCALBIN)"
 
 $(SHELLCHECK): | $(LOCALBIN)
 	@set -e; tmp=$$(mktemp -d "$(LOCALBIN)/.tmp.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
@@ -93,4 +93,4 @@ rg: $(RG)
 tools: shellcheck shfmt rumdl golangci-lint rg
 
 clean-tools:
-	rm -rf $(LOCALBIN)
+	rm -rf "$(LOCALBIN)"
