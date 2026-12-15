@@ -14,7 +14,7 @@ const filterKeys = [
   'scope',
   'component',
   'severity',
-  'state',
+  QueryParams.State,
   'source',
   'namespace',
   'labels',

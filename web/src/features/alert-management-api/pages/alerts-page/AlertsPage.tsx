@@ -23,8 +23,8 @@ import { ClockIcon, RhUiFilterFillIcon } from '@patternfly/react-icons';
 import { CSSProperties, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { AlertSeverityButton } from '@/features/alert-management-api/components/filters/AlertSeverityButton';
 import { SelectedFilters } from '@/features/alert-management-api/components/filters/SelectedFilters';
+import { SeverityButton } from '@/features/alert-management-api/components/filters/SeverityButton';
 import { PageWithFilters } from '@/features/alert-management-api/components/layout/PageWithFilters';
 import { PageWithSidepanel } from '@/features/alert-management-api/components/layout/PageWithSidepanel';
 import { useAlertManagementData } from '@/features/alert-management-api/hooks/useAlertManagementData';
@@ -244,7 +244,7 @@ function AlertSeverityActions({
         .map(([severity, count]) => {
           return (
             <ActionListItem key={severity}>
-              <AlertSeverityButton
+              <SeverityButton
                 severity={severity}
                 count={count}
                 onClick={() => onChange({ ...filters, severity: [severity] })}

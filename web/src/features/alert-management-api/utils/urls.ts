@@ -27,6 +27,10 @@ export const getSilencesPageUrl = (silenceID: string): string => {
   return `${SILENCES_PATH}?${new URLSearchParams({ silenceID })}`;
 };
 
+export const getEditSilenceUrl = (silenceID: string): string => {
+  return `${SILENCES_PATH}/${encodeURIComponent(silenceID)}/edit`;
+};
+
 export const getCreateSilenceUrl = (labels?: PrometheusLabels): string => {
   const search = labels ? labelsToParams(labels) : '';
   return `${SILENCES_PATH}/~new${search ? `?${search}` : ''}`;

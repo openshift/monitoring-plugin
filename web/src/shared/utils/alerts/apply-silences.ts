@@ -9,10 +9,10 @@ import {
   SilenceStates,
 } from '@openshift-console/dynamic-plugin-sdk';
 
-type AlertingData = {
+type AlertingData<SilenceType extends Silence = Silence> = {
   alerts: Alert[];
   rules: Rule[];
-  silences: Silence[];
+  silences: SilenceType[];
 };
 
 const cloneAlert = (alert: Alert): PrometheusAlert => ({
@@ -29,7 +29,11 @@ const cloneRule = (rule: Rule): Rule => ({
   alerts: rule.alerts.map(cloneAlert),
 });
 
-const cloneAlertingData = ({ alerts, rules, silences }: AlertingData): AlertingData => {
+const cloneAlertingData = <SilenceType extends Silence>({
+  alerts,
+  rules,
+  silences,
+}: AlertingData<SilenceType>): AlertingData<SilenceType> => {
   const clonedRules = rules.map(cloneRule);
   const ruleKey = (rule: Rule) => JSON.stringify([rule.sourceId ?? 'prometheus', rule.id]);
   const rulesBySource = new Map(
@@ -61,7 +65,9 @@ const cloneAlertingData = ({ alerts, rules, silences }: AlertingData): AlertingD
 };
 
 // Apply silences to alerts and rules without modifying the data in place
-export const applySilences = (data: AlertingData): AlertingData => {
+export const applySilences = <SilenceType extends Silence>(
+  data: AlertingData<SilenceType>,
+): AlertingData<SilenceType> => {
   const { alerts, rules, silences } = cloneAlertingData(data);
   const firingAlerts = alerts.filter(isAlertFiring);
   const firingRules = rules.filter(isRuleFiring);
@@ -174,7 +180,7 @@ const isAlertSilenced = (alert: PrometheusAlert, silence: Silence): boolean =>
     const isMatch = matcher.isRegex
       ? new RegExp(`^${matcher.value}$`).test(alertValue)
       : alertValue === matcher.value;
-    return matcher.isEqual === false && alertValue ? !isMatch : isMatch;
+    return matcher.isEqual === false ? !isMatch : isMatch;
   });
 
 export const isRuleSilenced = (rule: PrometheusRule, silence: Silence): boolean =>

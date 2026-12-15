@@ -5,7 +5,15 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { ScopeFilter } from '@/features/alert-management-api/components/filters/ScopeFilter';
 
 it('selects All when no scope filter is applied', () => {
-  render(<ScopeFilter selected={[]} onChange={vi.fn()} />);
+  render(
+    <ScopeFilter
+      label="Alert scope"
+      ariaLabel="Alert scope"
+      tooltip="Alert scope tooltip"
+      selected={[]}
+      onChange={vi.fn()}
+    />,
+  );
 
   expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByRole('button', { name: 'Cluster' }).getAttribute('aria-pressed')).toBe(
@@ -18,13 +26,29 @@ it('selects All when no scope filter is applied', () => {
 
 it('replaces the current scope and clears it when All is selected', () => {
   const onChange = vi.fn();
-  const { rerender } = render(<ScopeFilter selected={['Cluster']} onChange={onChange} />);
+  const { rerender } = render(
+    <ScopeFilter
+      label="Alert scope"
+      ariaLabel="Alert scope"
+      tooltip="Alert scope tooltip"
+      selected={['Cluster']}
+      onChange={onChange}
+    />,
+  );
 
   fireEvent.click(screen.getByRole('button', { name: 'Namespace' }));
 
   expect(onChange).toHaveBeenLastCalledWith(['Namespace']);
 
-  rerender(<ScopeFilter selected={['Namespace']} onChange={onChange} />);
+  rerender(
+    <ScopeFilter
+      label="Alert scope"
+      ariaLabel="Alert scope"
+      tooltip="Alert scope tooltip"
+      selected={['Namespace']}
+      onChange={onChange}
+    />,
+  );
   fireEvent.click(screen.getByRole('button', { name: 'All' }));
 
   expect(onChange).toHaveBeenLastCalledWith([]);
@@ -32,7 +56,15 @@ it('replaces the current scope and clears it when All is selected', () => {
 
 it.each(['Cluster', 'Namespace'])('keeps %s selected when clicked again', (scope) => {
   const onChange = vi.fn();
-  render(<ScopeFilter selected={[scope]} onChange={onChange} />);
+  render(
+    <ScopeFilter
+      label="Alert scope"
+      ariaLabel="Alert scope"
+      tooltip="Alert scope tooltip"
+      selected={[scope]}
+      onChange={onChange}
+    />,
+  );
 
   fireEvent.click(screen.getByRole('button', { name: scope }));
 
@@ -41,7 +73,15 @@ it.each(['Cluster', 'Namespace'])('keeps %s selected when clicked again', (scope
 });
 
 it('shows restored scope selections', () => {
-  render(<ScopeFilter selected={['Cluster', 'Namespace']} onChange={vi.fn()} />);
+  render(
+    <ScopeFilter
+      label="Alert scope"
+      ariaLabel="Alert scope"
+      tooltip="Alert scope tooltip"
+      selected={['Cluster', 'Namespace']}
+      onChange={vi.fn()}
+    />,
+  );
 
   for (const scope of ['Cluster', 'Namespace']) {
     expect(screen.getByRole('button', { name: scope }).getAttribute('aria-pressed')).toBe('true');
@@ -49,13 +89,22 @@ it('shows restored scope selections', () => {
   expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('false');
 });
 
-it('provides help for the scope filter', async () => {
-  render(<ScopeFilter selected={[]} onChange={vi.fn()} />);
+it('uses the label, accessible label, and tooltip supplied by the caller', async () => {
+  render(
+    <ScopeFilter
+      label="Custom scope"
+      ariaLabel="Custom scope options"
+      tooltip="Custom scope help"
+      selected={[]}
+      onChange={vi.fn()}
+    />,
+  );
 
-  fireEvent.mouseEnter(screen.getByRole('button', { name: 'Help for Alert scope' }));
+  expect(screen.getByLabelText('Custom scope options')).toBeDefined();
+  fireEvent.mouseEnter(screen.getByRole('button', { name: 'Help for Custom scope' }));
 
   expect(
     (await screen.findByRole('tooltip')).textContent,
-    'The scope filter explains the difference between cluster and namespace scope',
-  ).toBe('Indicates whether the alert affects the entire cluster or a specific namespace.');
+    'The scope filter should display the tooltip supplied by the caller',
+  ).toBe('Custom scope help');
 });

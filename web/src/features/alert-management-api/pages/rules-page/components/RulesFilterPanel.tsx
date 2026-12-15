@@ -3,7 +3,7 @@ import { RhUiFilterFillIcon, TimesIcon } from '@patternfly/react-icons';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { AlertFilterSelect } from '@/features/alert-management-api/components/filters/AlertFilterSelect';
+import { FilterSelect } from '@/features/alert-management-api/components/filters/FilterSelect';
 import { ScopeFilter } from '@/features/alert-management-api/components/filters/ScopeFilter';
 import { SeverityFilter } from '@/features/alert-management-api/components/filters/SeverityFilter';
 import { NamespaceSelector } from '@/features/alert-management-api/components/NamespaceSelector';
@@ -49,7 +49,7 @@ export function RulesFilterPanel({ rules, filters, onChange, onClose }: RulesFil
         onChange={(namespace) => onChange({ ...filters, namespace })}
       />
       <Divider />
-      <AlertFilterSelect
+      <FilterSelect
         filterKey="rule-labels"
         label={t('Rule labels')}
         icon={<RhUiFilterFillIcon aria-hidden />}
@@ -68,10 +68,16 @@ export function RulesFilterPanel({ rules, filters, onChange, onClose }: RulesFil
         onChange={(severity) => onChange({ ...filters, severity })}
       />
       <Divider />
-      <ScopeFilter selected={filters.scope} onChange={(scope) => onChange({ ...filters, scope })} />
+      <ScopeFilter
+        label={t('Alert scope')}
+        ariaLabel={t('Alert scope')}
+        tooltip={t('Alert scope tooltip')}
+        selected={filters.scope}
+        onChange={(scope) => onChange({ ...filters, scope })}
+      />
       <Divider />
       {(['component', 'enablement', 'alertStates', 'source', 'managedBy'] as const).map((key) => (
-        <AlertFilterSelect
+        <FilterSelect
           key={key}
           filterKey={`rule-${key}`}
           label={ruleLabel(ruleFilterLabels[key], t)}

@@ -14,7 +14,7 @@ import type { MenuToggleProps } from '@patternfly/react-core';
 import { ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { AlertFilterLabel } from '@/features/alert-management-api/components/filters/AlertFilterLabel';
+import { FilterLabel } from '@/features/alert-management-api/components/filters/FilterLabel';
 import { AlertFilterOption } from '@/features/alert-management-api/types/types';
 import { DataTestIDs } from '@/shared/constants/data-test';
 
@@ -26,7 +26,7 @@ type SelectToggleProps = Pick<
 > & { 'data-test'?: string };
 
 // Display text is translated by the caller; option values remain unchanged.
-type Props = {
+type FilterSelectProps = {
   filterKey: string;
   label: string;
   hideLabel?: boolean;
@@ -44,7 +44,7 @@ type Props = {
   toggleProps?: SelectToggleProps;
 };
 
-export function AlertFilterSelect({
+export function FilterSelect({
   filterKey,
   label,
   hideLabel = false,
@@ -60,7 +60,7 @@ export function AlertFilterSelect({
   searchLabel,
   searchPlaceholder,
   toggleProps,
-}: Props) {
+}: FilterSelectProps) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const [isOpen, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -87,7 +87,7 @@ export function AlertFilterSelect({
     >
       {!hideLabel &&
         (labelTooltip ? (
-          <AlertFilterLabel label={label} tooltip={labelTooltip} />
+          <FilterLabel label={label} tooltip={labelTooltip} />
         ) : (
           <strong>{label}</strong>
         ))}

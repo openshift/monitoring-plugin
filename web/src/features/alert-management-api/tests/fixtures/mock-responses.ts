@@ -1,7 +1,11 @@
-import { Silence } from '@openshift-console/dynamic-plugin-sdk';
+import { Silence, SilenceStates } from '@openshift-console/dynamic-plugin-sdk';
 
 import rulesResponse from '@/features/alert-management-api/tests/fixtures/rules.json';
 import silencesResponse from '@/features/alert-management-api/tests/fixtures/silences.json';
+import {
+  makeAlert,
+  makeSilence,
+} from '@/features/alert-management-api/tests/utils/object-factories';
 import {
   AlertingRule,
   GetAlertsResponse,
@@ -218,8 +222,58 @@ export const getMockRulesResponse = (): GetRulesResponse => {
 export const getMockAlertingRulesResponse = (response = getMockRulesResponse()): AlertingRule[] =>
   response.data.groups.flatMap((group) => group.rules).filter((rule) => rule.type === 'alerting');
 
-export const getMockSilencesResponse = (): Silence[] =>
-  structuredClone(silencesResponse) as Silence[];
+// Shared table scenarios cover state, scope, matcher, pagination, and count variations.
+export const getMockSilencesPageResponse = (): Silence[] => [
+  ...Array.from({ length: 5 }, (_, index) =>
+    makeSilence({
+      id: String(index),
+      name: 'ignored backend name',
+      matchers: [
+        {
+          name: 'alertname',
+          value:
+            index === 4 ? 'Alert4WithALongSilenceNameThatMustRemainOnASingleLine' : `Alert${index}`,
+          isEqual: true,
+          isRegex: false,
+        },
+        ...(index < 3
+          ? [
+              {
+                name: 'namespace',
+                value: index < 2 ? 'payments' : 'logging',
+                isRegex: false,
+                isEqual: true,
+              },
+            ]
+          : []),
+        {
+          name: 'team',
+          value: index === 2 || index === 4 ? 'ops' : 'sre',
+          isRegex: false,
+          isEqual: true,
+        },
+        ...(index === 0 ? [{ name: 'env', value: 'dev', isRegex: false, isEqual: false }] : []),
+      ],
+      status: { state: index === 1 ? SilenceStates.Pending : SilenceStates.Active },
+      // These are already-combined counts, intentionally independent of the matcher names.
+      firingAlerts: Array.from({ length: index < 2 ? index + 1 : 0 }, () =>
+        makeAlert({
+          labels: { alertname: 'AnotherName', severity: index === 0 ? 'critical' : 'warning' },
+        }),
+      ),
+    }),
+  ),
+  makeSilence({
+    id: 'expired',
+    matchers: [{ name: 'alertname', value: 'ExpiredAlert', isRegex: false }],
+    status: { state: SilenceStates.Expired },
+  }),
+];
+
+export const getMockSilencesResponse = (): Silence[] => [
+  ...(structuredClone(silencesResponse) as Silence[]),
+  ...getMockSilencesPageResponse(),
+];
 
 export const getMockAlertsResponse = (): GetAlertsResponse => ({
   data: {

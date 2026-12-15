@@ -6,21 +6,23 @@ import { SeverityBadge, SeverityIcon } from '@/shared/components/SeverityBadge';
 import { getSeverityColors } from '@/shared/utils/alerts/formatting';
 import { startCase } from '@/shared/utils/strings';
 
-export function AlertSeverityButton({
-  severity,
-  count,
-  isDimmed = false,
-  ariaLabel,
-  isPressed,
-  onClick,
-}: {
+type SeverityButtonProps = {
   severity: string;
   count?: number;
   isDimmed?: boolean;
   ariaLabel?: string;
   isPressed?: boolean;
   onClick: () => void;
-}) {
+};
+
+export function SeverityButton({
+  severity,
+  count,
+  isDimmed = false,
+  ariaLabel,
+  isPressed,
+  onClick,
+}: SeverityButtonProps) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const color = count !== undefined ? getSeverityColors(severity).textColor : undefined;
 

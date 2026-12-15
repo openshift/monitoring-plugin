@@ -1,15 +1,17 @@
 import { ToggleGroup, ToggleGroupItem } from '@patternfly/react-core';
 import { useTranslation } from 'react-i18next';
 
-import { AlertFilterLabel } from '@/features/alert-management-api/components/filters/AlertFilterLabel';
+import { FilterLabel } from '@/features/alert-management-api/components/filters/FilterLabel';
 
 type ScopeFilterProps = {
   selected: string[];
   onChange: (scopes: string[]) => void;
-  ariaLabel?: string;
+  ariaLabel: string;
+  label: string;
+  tooltip: string;
 };
 
-export function ScopeFilter({ selected, onChange, ariaLabel }: ScopeFilterProps) {
+export function ScopeFilter({ selected, onChange, ariaLabel, label, tooltip }: ScopeFilterProps) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const scopes = [
     { value: 'Cluster', label: t('Cluster') },
@@ -18,8 +20,8 @@ export function ScopeFilter({ selected, onChange, ariaLabel }: ScopeFilterProps)
 
   return (
     <div>
-      <AlertFilterLabel label={t('Alert scope')} tooltip={t('Alert scope tooltip')} />
-      <ToggleGroup isCompact aria-label={ariaLabel ?? t('Alert scope')}>
+      <FilterLabel label={label} tooltip={tooltip} />
+      <ToggleGroup isCompact aria-label={ariaLabel}>
         <ToggleGroupItem
           text={t('All')}
           isSelected={selected.length === 0}

@@ -3,7 +3,8 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import { AlertFollowUpSteps } from '@/features/alert-management-api/pages/alert-details/details-tab/AlertFollowUpSteps';
-import { testAlerts } from '@/features/alert-management-api/tests/fixtures/alerts-test-data';
+import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
+import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 
 const { check, prefetch } = vi.hoisted(() => ({ check: vi.fn(), prefetch: vi.fn() }));
 vi.mock('@/shared/hooks/agentic-runs/useAgenticRunCheck', () => ({ useAgenticRunCheck: check }));
@@ -12,7 +13,7 @@ beforeEach(() => {
   check.mockReturnValue({ agenticRuns: [], hasAgenticRun: false, prefetch, isFetching: false });
 });
 
-const alert = testAlerts[0];
+const alert = toManagedAlert(alertFixtures[0]);
 
 function renderSteps() {
   render(

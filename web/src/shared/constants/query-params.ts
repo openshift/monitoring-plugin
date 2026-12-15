@@ -13,6 +13,7 @@ export enum QueryParams {
   Page = 'page',
   Columns = 'columns',
   Name = 'name',
+  State = 'state',
   AlertRuleID = 'alertRuleID',
   AlertID = 'alertID',
   Tab = 'tab',
