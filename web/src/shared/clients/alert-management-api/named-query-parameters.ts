@@ -14,13 +14,18 @@ function callsQueryHook(node: ts.Node): boolean {
 // Group all query-hook arguments together
 export function namedQueryParameters(implementation: string): string {
   const source = ts.createSourceFile('query.ts', implementation, ts.ScriptTarget.Latest, true);
-  const hooks = source.statements.filter(
-    (statement): statement is ts.FunctionDeclaration =>
-      ts.isFunctionDeclaration(statement) &&
-      /^use[A-Z]/.test(statement.name?.text ?? '') &&
-      statement.body !== undefined &&
-      callsQueryHook(statement.body),
+  const functions = source.statements.filter(ts.isFunctionDeclaration);
+  const hookNames = new Set(
+    functions
+      .filter(
+        (statement) =>
+          /^use[A-Z]/.test(statement.name?.text ?? '') &&
+          statement.body !== undefined &&
+          callsQueryHook(statement.body),
+      )
+      .map((statement) => statement.name?.text),
   );
+  const hooks = functions.filter((statement) => hookNames.has(statement.name?.text));
 
   // Work backwards so replacing one signature does not shift the next one's offsets.
   return hooks.reverse().reduce((result, hook) => {
@@ -40,10 +45,10 @@ export function namedQueryParameters(implementation: string): string {
       names.push(parameter.name.text);
       return `${parameter.name.text}${parameter.questionToken ? '?' : ''}: ${parameter.type.getText(source)}`;
     });
-    const defaultValue = hook.parameters.every((parameter) => parameter.questionToken)
-      ? ' = {}'
-      : '';
-    const parameters = `{ ${names.join(', ')} }: { ${properties.join('; ')} }${defaultValue}`;
+    const allOptional = hook.parameters.every((parameter) => parameter.questionToken);
+    const optional = allOptional && hook.body === undefined ? '?' : '';
+    const defaultValue = allOptional && hook.body !== undefined ? ' = {}' : '';
+    const parameters = `{ ${names.join(', ')} }${optional}: { ${properties.join('; ')} }${defaultValue}`;
     return result.slice(0, hook.parameters.pos) + parameters + result.slice(hook.parameters.end);
   }, implementation);
 }

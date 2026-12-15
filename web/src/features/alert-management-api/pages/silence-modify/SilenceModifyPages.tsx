@@ -39,7 +39,7 @@ const useSilenceFormActions = () => {
 
   return {
     onSuccess: (silenceID: string) => {
-      client.invalidateQueries(['alert-management-api', prometheus, 'silences']);
+      client.invalidateQueries({ queryKey: ['alert-management-api', prometheus, 'silences'] });
       const url = getSilencesPageUrl(silenceID);
       // until silence detail view is implemented just log
       // eslint-disable-next-line no-console

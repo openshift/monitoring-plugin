@@ -33,7 +33,7 @@ export default defineConfig({
           name: 'alertManagementFetch',
         },
         query: {
-          version: 4,
+          version: 5,
           signal: true,
           mutationOptions: {
             path: '@/shared/clients/alert-management-api/mutation-options',
