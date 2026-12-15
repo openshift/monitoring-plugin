@@ -3,36 +3,18 @@
 /* eslint-disable no-undef */
 /* eslint-disable @typescript-eslint/no-require-imports */
 
-// Validates PO files produced by the real i18n-to-po.js/export-pos.sh pipeline against
-// a check-pending-translations.js --json report, using a real PO parser (gettext-parser -
-// already installed transitively via i18next-conv, and declared directly in
-// package.json at the same version i18next-conv already depends on) so headers,
-// multiline values, and plural msgstr arrays are all handled correctly instead of by
-// regex.
+// Validates PO files produced by i18n-to-po.js/export-pos.sh against a
+// check-pending-translations.js --json report. i18n-to-po.js can silently produce no
+// output for a language (errors are caught and logged, not propagated), so this
+// independently checks that every expected PO file exists, is non-empty, and parses.
 //
-// i18n-to-po.js can silently produce no output for a language (its per-file errors are
-// caught and logged, not propagated), so this module explicitly checks that every
-// expected PO file exists, is non-empty, and parses as valid PO content before
-// comparing counts.
+// JSON-key-to-PO-entry mapping is 1:1 for every namespace this repo currently has (the
+// converter only collapses keys for old-format numbered-plural suffixes, which this
+// repo's "_one"/"_other" keys don't use). Still verified at runtime below rather than
+// assumed, so a future violation fails loudly instead of being silently miscounted.
 //
-// Key-to-entry mapping: i18next-conv's i18nextToPo (via gettext-converter's flatten())
-// only collapses multiple JSON keys into one PO entry (with a msgid_plural and extra
-// msgstr forms) for *old-format* numbered-plural keys (a "_plural" or trailing "_<N>"
-// suffix) - it does this unconditionally based on key shape, with no opt-out. The
-// current-format "_one"/"_other"/... suffixes used throughout this repo's catalogs are
-// only recognized as plurals when the `compatibilityJSON: 'v4'` option is passed, which
-// i18n-to-po.js does not do, so they are NOT collapsed: each remains its own PO entry.
-// That makes the mapping 1:1 (English JSON key count == PO entry count) for every
-// namespace file this repo currently has (verified empirically against the real
-// locales/en catalog, and exercised by validate-po-output.spec.js against a synthetic
-// old-format numbered-plural key, which the real converter does collapse). This 1:1
-// assumption is still verified at runtime below rather than merely trusted, so it fails
-// loudly if it's ever violated (an unexpected key merge/drop, or a future namespace file
-// that uses old-format numbered plurals).
-//
-// Validation is per namespace file, not just aggregated per language: a namespace that
-// loses entries could otherwise be masked by another namespace in the same language
-// gaining the same number, if only the summed totals were compared.
+// Validation is per namespace file, not aggregated per language, so a namespace that
+// loses entries can't be masked by another namespace gaining the same number.
 
 const fs = require('fs');
 const path = require('path');
@@ -79,24 +61,6 @@ function countPoFile(poFilePath) {
   return { total, untranslated };
 }
 
-// The only known, pre-existing discrepancy: Memsource's `zh-cn` code has no matching
-// `locales/zh-cn/` directory (the real directory is `locales/zh`), so
-// consolidateWithExistingTranslations in i18n-to-po.js never finds the existing
-// Chinese translations and exports the entire catalog as blank. This recognizes only
-// that exact signature (every entry comes back untranslated, with the total entry count
-// otherwise matching as expected) rather than accepting any zh-cn mismatch, so it stops
-// matching automatically once the export pipeline is fixed.
-const KNOWN_ZH_CN_BUG_LANG = 'zh-cn';
-
-function isKnownZhCnDiscrepancy(lang, poResult, reportedNs) {
-  return (
-    lang === KNOWN_ZH_CN_BUG_LANG &&
-    poResult.untranslated !== reportedNs.pending &&
-    poResult.untranslated === poResult.total &&
-    reportedNs.pending < reportedNs.totalKeys
-  );
-}
-
 // Called only once poResult.total === reportedNs.totalKeys has already been confirmed,
 // so a coincidentally-matching untranslated count can never paper over a total-count
 // mismatch (e.g. dropped, merged, or duplicated keys).
@@ -116,17 +80,6 @@ function classifyNamespace(lang, poResult, reportedNs) {
 
   if (poResult.untranslated === reportedNs.pending) {
     return { status: 'ok' };
-  }
-
-  if (isKnownZhCnDiscrepancy(lang, poResult, reportedNs)) {
-    return {
-      status: 'known-bug',
-      message:
-        `KNOWN BUG: ${lang} PO export reports ${poResult.untranslated} untranslated entries ` +
-        `(expected ${reportedNs.pending}). consolidateWithExistingTranslations in i18n-to-po.js ` +
-        'looks up locales/zh-cn/ instead of the real locales/zh/ directory, so the existing ' +
-        'Chinese translations are never picked up. Not fixed in this change; tracked separately.',
-    };
   }
 
   return {
@@ -166,8 +119,6 @@ function validatePoOutput({ poFilesDir, pendingReport }) {
 
       if (classification.status === 'error') {
         langStatus = 'error';
-      } else if (classification.status === 'known-bug' && langStatus !== 'error') {
-        langStatus = 'known-bug';
       }
     }
 
@@ -263,7 +214,6 @@ if (require.main === module) {
 
 module.exports = {
   countPoFile,
-  isKnownZhCnDiscrepancy,
   classifyNamespace,
   validatePoOutput,
 };

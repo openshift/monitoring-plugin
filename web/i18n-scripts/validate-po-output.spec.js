@@ -6,12 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { po } = require('gettext-parser');
 const { i18nextToPo } = require('i18next-conv');
-const {
-  countPoFile,
-  isKnownZhCnDiscrepancy,
-  classifyNamespace,
-  validatePoOutput,
-} = require('./validate-po-output');
+const { countPoFile, classifyNamespace, validatePoOutput } = require('./validate-po-output');
 
 const fixtureRoots = [];
 
@@ -91,14 +86,8 @@ describe('countPoFile', () => {
   });
 });
 
-// Documents the real i18next-conv/gettext-converter behavior this module's 1:1
-// key-to-entry assumption relies on: i18nextToPo only merges multiple JSON keys into
-// one PO entry for *old-format* numbered-plural keys ("_plural" or a trailing "_<N>"),
-// which none of this repo's real catalogs currently use (they use "_one"/"_other",
-// which is only collapsed when the caller passes `compatibilityJSON: 'v4'` -
-// i18n-to-po.js does not). So for real repo content the mapping is 1:1, but it is not
-// 1:1 unconditionally - this is exactly why classifyNamespace independently verifies
-// the total entry count instead of assuming it.
+// Verifies the real converter's behavior behind the 1:1 key-to-entry assumption:
+// it only merges keys for old-format numbered plurals, not this repo's "_one"/"_other".
 describe('i18next-conv JSON-key-to-PO-entry semantics (for the 1:1 assumption above)', () => {
   it('does NOT collapse "_one"/"_other" keys (the real catalogs use this format)', async () => {
     const json = { item_one: 'one item', item_other: '{{count}} items' };
@@ -129,36 +118,6 @@ describe('i18next-conv JSON-key-to-PO-entry semantics (for the 1:1 assumption ab
   });
 });
 
-describe('isKnownZhCnDiscrepancy', () => {
-  it('matches the exact known zh-cn signature: entire catalog blank', () => {
-    const poResult = { total: 966, untranslated: 966 };
-    const reported = { pending: 672, totalKeys: 966 };
-
-    expect(isKnownZhCnDiscrepancy('zh-cn', poResult, reported)).toBe(true);
-  });
-
-  it('does not match once the counts agree (i.e. after the bug is fixed)', () => {
-    const poResult = { total: 966, untranslated: 672 };
-    const reported = { pending: 672, totalKeys: 966 };
-
-    expect(isKnownZhCnDiscrepancy('zh-cn', poResult, reported)).toBe(false);
-  });
-
-  it('does not match a partial/different zh-cn mismatch', () => {
-    const poResult = { total: 966, untranslated: 700 };
-    const reported = { pending: 672, totalKeys: 966 };
-
-    expect(isKnownZhCnDiscrepancy('zh-cn', poResult, reported)).toBe(false);
-  });
-
-  it('does not match any other language, even with the same blank-catalog signature', () => {
-    const poResult = { total: 966, untranslated: 966 };
-    const reported = { pending: 672, totalKeys: 966 };
-
-    expect(isKnownZhCnDiscrepancy('fr', poResult, reported)).toBe(false);
-  });
-});
-
 describe('classifyNamespace', () => {
   it('returns ok when both total and untranslated counts match', () => {
     expect(
@@ -179,29 +138,7 @@ describe('classifyNamespace', () => {
     expect(result.message).toMatch(/Unexpected total entry count/);
   });
 
-  it('returns error on a total-count mismatch even for zh-cn (not masked as the known bug)', () => {
-    const result = classifyNamespace(
-      'zh-cn',
-      { total: 900, untranslated: 900 },
-      { pending: 672, totalKeys: 966 },
-    );
-
-    expect(result.status).toBe('error');
-    expect(result.message).toMatch(/Unexpected total entry count/);
-  });
-
-  it('returns known-bug for the exact zh-cn signature, with an explanatory message', () => {
-    const result = classifyNamespace(
-      'zh-cn',
-      { total: 966, untranslated: 966 },
-      { pending: 672, totalKeys: 966 },
-    );
-
-    expect(result.status).toBe('known-bug');
-    expect(result.message).toMatch(/KNOWN BUG/);
-  });
-
-  it('returns error for an unexpected mismatch on a non-zh-cn language', () => {
+  it('returns error for any untranslated-count mismatch, with no special-cased language', () => {
     const result = classifyNamespace(
       'fr',
       { total: 10, untranslated: 5 },
@@ -210,16 +147,6 @@ describe('classifyNamespace', () => {
 
     expect(result.status).toBe('error');
     expect(result.message).toMatch(/Unexpected mismatch/);
-  });
-
-  it('returns error for a zh-cn mismatch that does not match the known signature', () => {
-    const result = classifyNamespace(
-      'zh-cn',
-      { total: 966, untranslated: 700 },
-      { pending: 672, totalKeys: 966 },
-    );
-
-    expect(result.status).toBe('error');
   });
 });
 
@@ -243,7 +170,7 @@ describe('validatePoOutput', () => {
     expect(result.languages.fr.status).toBe('ok');
   });
 
-  it('flags the known zh-cn discrepancy without failing overall validation', () => {
+  it('fails any language on a mismatch, with no special-cased language code', () => {
     const root = mkTempRoot();
     writePoFile(path.join(root, 'po-files', 'es', 'ns.po'), { a: 'A es', b: 'B es' });
     writePoFile(path.join(root, 'po-files', 'zh-cn', 'ns.po'), { a: '', b: '' });
@@ -257,8 +184,9 @@ describe('validatePoOutput', () => {
 
     const result = validatePoOutput({ poFilesDir: path.join(root, 'po-files'), pendingReport });
 
-    expect(result.ok).toBe(true);
-    expect(result.languages['zh-cn'].status).toBe('known-bug');
+    expect(result.ok).toBe(false);
+    expect(result.languages.es.status).toBe('ok');
+    expect(result.languages['zh-cn'].status).toBe('error');
   });
 
   it('fails overall validation on an unexpected mismatch', () => {

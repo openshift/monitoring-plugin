@@ -3,19 +3,16 @@
 /* eslint-disable no-undef */
 /* eslint-disable @typescript-eslint/no-require-imports */
 
-// Read-only report of pending translations, derived from the same key-diffing
-// idea used by `consolidateWithExistingTranslations` in ./i18n-to-po.js:
-// an English key is "pending" for a language if it is missing from, or has
-// an empty value in, that language's existing translation file. This script
-// performs no writes, no PO conversion, and no Memsource/network calls.
+// Read-only pending-translation report, using the same key-diffing idea as
+// consolidateWithExistingTranslations in ./i18n-to-po.js. No writes, no PO
+// conversion, no Memsource/network calls.
 
 const fs = require('fs');
 const path = require('path');
 const minimist = require('minimist');
 
-// Memsource uses dialect codes (e.g. `zh-cn`) that don't always match the
-// on-disk/i18next locale directory names. memsource-download.sh maps
-// `zh-cn` -> `zh` explicitly; mirror that here so we read the right directory.
+// Mirrors memsource-download.sh's zh-cn -> zh mapping, since the on-disk locale
+// directory is "zh" while languages.sh/Memsource use "zh-cn".
 const MEMSOURCE_TO_LOCALE_DIR = {
   'zh-cn': 'zh',
 };
@@ -24,17 +21,10 @@ function localeDirFor(memsourceLang) {
   return MEMSOURCE_TO_LOCALE_DIR[memsourceLang] || memsourceLang;
 }
 
-// Matches the lowercase language/dialect codes actually used in languages.sh (e.g.
-// "ja", "zh-cn", "ko"). Also used to reject duplicates: report.languages is a plain
-// object keyed by language code, so a duplicate entry in LANGUAGES would otherwise be
-// silently collapsed into one key with no indication a second entry ever existed.
 const LANGUAGE_CODE_PATTERN = /^[a-z]{2,3}(-[a-z]{2,3})?$/;
 
-// Deliberately simple: only supports an array of single- or double-quoted string
-// literals separated by whitespace, e.g. `LANGUAGES=( 'ja' 'zh-cn' 'ko' )`. Anything
-// else between the parens (bare words, variables, comments, unterminated quotes) is
-// rejected rather than silently skipped, since a silently-dropped language would
-// under-report pending translations.
+// Only supports an array of quoted string literals, e.g. LANGUAGES=( 'ja' 'ko' );
+// anything else between the parens is rejected rather than silently skipped.
 function parseLanguagesFile(languagesShPath) {
   const content = fs.readFileSync(languagesShPath, 'utf8');
   const arrayMatch = content.match(/LANGUAGES=\(([^)]*)\)/);
@@ -85,10 +75,8 @@ function parseLanguagesFile(languagesShPath) {
   return languages;
 }
 
-// Mirrors what consolidateWithExistingTranslations implicitly assumes: a translation
-// catalog is a flat object mapping string keys to string values. Anything else (an
-// array, a nested object, a non-string value, null) is rejected rather than silently
-// mis-counted.
+// A catalog must be a flat object of string values; reject anything else
+// rather than silently mis-counting it.
 function assertValidCatalog(catalog, filePath) {
   if (typeof catalog !== 'object' || catalog === null || Array.isArray(catalog)) {
     throw new Error(`Invalid translation catalog in ${filePath}: expected a flat JSON object`);
@@ -195,10 +183,8 @@ function computePendingReport(options = {}) {
 
       const result = diffNamespace(englishByNamespace[nsFile], targetFilePath);
 
-      // Keyed by the PO basename (no .json extension) so consumers like
-      // validate-po-output.js can check each generated PO file independently,
-      // rather than only comparing aggregate per-language totals that could hide a
-      // namespace-level discrepancy behind an offsetting one in another namespace.
+      // Keyed by PO basename so consumers (e.g. validate-po-output.js) can check each
+      // generated PO file independently instead of only aggregate per-language totals.
       namespaces[path.basename(nsFile, '.json')] = {
         totalKeys: result.totalKeys,
         missing: result.missing,

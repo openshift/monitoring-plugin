@@ -3,13 +3,10 @@
 
 // Integration tests for localization-dry-run.sh: each test builds a small, isolated
 // fixture "web" directory (its own git repo, its own languages.sh/locales, the real
-// i18n-scripts implementation files copied in unmodified, and the real repo's
-// node_modules symlinked in) and runs the real script against it as a subprocess.
-// The real repository is never used as the cwd for these runs, and none of its
-// locale files are ever modified, per the "failure injection only in isolated
-// fixtures" requirement. Fixtures that need a failing or slow/invalid exporter
-// override the fixture's own package.json "i18n-to-po" script (export-pos.sh itself
-// is always the real, unmodified script).
+// i18n-scripts files copied in unmodified, the real node_modules symlinked in) and
+// runs the real script against it as a subprocess. The real repository is never used
+// as the cwd. Fixtures needing a failing/slow exporter override the fixture's own
+// package.json "i18n-to-po" script rather than touching the real i18n-to-po.js.
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -105,11 +102,8 @@ function runDryRun(root, args, extraEnv = {}) {
   });
 }
 
-// Builds a fake sendmail executable in its own directory (not the fixture repo root,
-// so it never pollutes locales/po-files), recording its argv and stdin to files the
-// test can assert on. Never sends a real email. exitCode simulates submission success
-// or failure; the real script resolves sendmail purely via PATH ("command -v sendmail"),
-// so prepending binDir to PATH is sufficient to make the fake take precedence.
+// Builds a fake sendmail in its own directory (never the fixture repo root), recording
+// its argv/stdin to files tests can assert on. Never sends a real email.
 function buildFakeSendmail(exitCode = 0) {
   const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-sendmail-bin-'));
   fixtureRoots.push(binDir);
@@ -254,20 +248,19 @@ describe('localization-dry-run.sh: pending translations exist', () => {
     expect(fs.readdirSync(sentinelDir)).toEqual(['sentinel.txt']);
   }, 20000);
 
-  it('flags the known zh-cn discrepancy as a warning, without failing the dry run', () => {
+  it('validates zh-cn successfully, like any other language (locales/zh/ -> zh-cn export)', () => {
     const root = buildFixtureRepo({
       languages: ['zh-cn'],
       catalogs: {
         en: { a: 'A', b: 'B' },
-        zh: { a: 'A zh' }, // real on-disk dir is "zh", not "zh-cn" - reproduces the bug
+        zh: { a: 'A zh' },
       },
     });
 
     const result = runDryRun(root, ['-v', '4.21', '-s', '258', '-n']);
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toMatch(/zh-cn\s+ns\s+2\s+2\s+1\s+known-bug/);
-    expect(result.stdout).toMatch(/KNOWN BUG/);
+    expect(result.stdout).toMatch(/zh-cn\s+ns\s+2\s+1\s+1\s+ok/);
     expect(result.stdout).toMatch(/Dry run complete/);
   }, 20000);
 });

@@ -208,10 +208,8 @@ echo ""
 echo "=== Step 3: Validating generated PO files against the detection report ==="
 echo "$PENDING_JSON" >"$WORKDIR/pending-report.json"
 
-# export-pos.sh/i18n-to-po.js can silently produce no output for a language (its
-# per-file errors are caught and logged, not propagated as a failing exit code), so
-# this does not rely on export-pos.sh's own exit code above; it independently checks
-# that every expected PO file exists, is non-empty, and matches the detection report.
+# Doesn't rely on export-pos.sh's exit code (it can swallow per-file errors);
+# independently checks every expected PO file exists and matches the report.
 if ! node ./i18n-scripts/validate-po-output.js \
     --report "$WORKDIR/pending-report.json" \
     --po-dir "$WORKDIR/web/po-files"; then
