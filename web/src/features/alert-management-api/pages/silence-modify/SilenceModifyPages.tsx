@@ -39,7 +39,7 @@ const useSilenceFormActions = () => {
 
   return {
     onSuccess: (silenceID: string) => {
-      client.invalidateQueries(['alert-management-api', prometheus, 'silences']);
+      client.invalidateQueries({ queryKey: ['alert-management-api', prometheus, 'silences'] });
       navigate(getSilencesPageUrl(silenceID));
     },
     onCancel: () => {
