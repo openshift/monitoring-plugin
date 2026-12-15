@@ -12,9 +12,9 @@ import {
 import { t_global_spacer_lg } from '@patternfly/react-tokens';
 import { useTranslation } from 'react-i18next';
 
+import { TimelineTab } from '@/features/alert-management-api/components/timeline/TimelineTab';
 import { useDetailsTabState } from '@/features/alert-management-api/hooks/useDetailsTabState';
 import { DetailsTab } from '@/features/alert-management-api/pages/alert-details/details-tab/DetailsTab';
-import { TimelineTab } from '@/features/alert-management-api/pages/alert-details/timeline-tab/TimelineTab';
 import type { ManagedAlert } from '@/features/alert-management-api/types/types';
 
 export function AlertDetailsPanel({ alert }: { alert: ManagedAlert }) {
@@ -46,7 +46,13 @@ export function AlertDetailsPanel({ alert }: { alert: ManagedAlert }) {
             <DetailsTab alert={alert} />
           </Tab>
           <Tab eventKey={1} title={<TabTitleText>{t('Alert timeline')}</TabTitleText>}>
-            {activeTab === 1 && <TimelineTab alert={alert} />}
+            {activeTab === 1 && (
+              <TimelineTab
+                filterLabels={alert.labels}
+                query={alert.rule.query}
+                ruleDuration={alert.rule.duration}
+              />
+            )}
           </Tab>
         </Tabs>
       </StackItem>

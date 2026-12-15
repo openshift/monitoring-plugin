@@ -37,6 +37,7 @@ export type ManagedRule = RuleWithEnablement & {
   severity: string;
   namespace: string;
   managedBy: string;
+  prometheusRuleName: string;
 };
 
 export type RuleFilters = {
