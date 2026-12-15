@@ -7,6 +7,7 @@ import {
 } from '@patternfly/react-core';
 import type { FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { NavigateOptions } from 'react-router';
 
 export const ITEMS_PER_PAGE = [10, 20, 50, 100, 200, 500];
 
@@ -70,7 +71,7 @@ type TablePaginationProps = {
   page: number;
   perPage: number;
   perPageOptions?: PerPageOptions[];
-  setPage?: (page: number) => void;
+  setPage?: (page: number, options?: NavigateOptions) => void;
   setPerPage?: (perPage: number) => void;
   variant?: 'top' | 'bottom' | PaginationVariant;
   onSetPage?: OnSetPage;
