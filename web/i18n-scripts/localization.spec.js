@@ -1,19 +1,19 @@
 /* eslint-disable no-undef */
 /* eslint-disable @typescript-eslint/no-require-imports */
 
-// Integration tests for localization-dry-run.sh: each test builds a small, isolated
+// Integration tests for localization.sh: each test builds a small, isolated
 // fixture "web" directory (its own git repo, its own languages.sh/locales, the real
 // i18n-scripts files copied in unmodified, the real node_modules symlinked in) and
 // runs the real script against it as a subprocess. The real repository is never used
 // as the cwd. Fixtures needing a failing/slow exporter override the fixture's own
-// package.json "i18n-to-po" script rather than touching the real i18n-to-po.js.
+// package.json "i18n:to-po" script rather than touching the real i18n-to-po.js.
 
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync, spawn } = require('node:child_process');
 
-const SCRIPT_PATH = path.join(__dirname, 'localization-dry-run.sh');
+const SCRIPT_PATH = path.join(__dirname, 'localization.sh');
 const REAL_NODE_MODULES = path.join(__dirname, '..', 'node_modules');
 const REAL_SCRIPT_FILES = [
   'export-pos.sh',
@@ -25,7 +25,7 @@ const REAL_SCRIPT_FILES = [
 const fixtureRoots = [];
 
 function mkTempRoot() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'localization-dry-run-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'localization-'));
   fixtureRoots.push(root);
   return root;
 }
@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 // catalogs: { en: {...}, <langDir>: {...}, ... } - one flat namespace file per language.
-// i18nToPoScript overrides the fixture's package.json "i18n-to-po" script, so tests can
+// i18nToPoScript overrides the fixture's package.json "i18n:to-po" script, so tests can
 // simulate a failing or slow/invalid exporter without touching the real i18n-to-po.js.
 // extraFiles: { 'relative/path': 'content' } - written into the fixture root verbatim.
 function buildFixtureRepo({
@@ -77,8 +77,8 @@ function buildFixtureRepo({
   fs.writeFileSync(
     path.join(root, 'package.json'),
     JSON.stringify({
-      name: 'localization-dry-run-fixture',
-      scripts: { 'i18n-to-po': i18nToPoScript },
+      name: 'localization-fixture',
+      scripts: { 'i18n:to-po': i18nToPoScript },
     }),
   );
 
@@ -121,7 +121,7 @@ function buildFakeSendmail(exitCode = 0) {
   return { binDir, argsFile, stdinFile };
 }
 
-describe('localization-dry-run.sh: argument validation', () => {
+describe('localization.sh: argument validation', () => {
   it('fails when -v and -s are missing', () => {
     const result = runDryRun(mkTempRoot(), ['-n']);
     expect(result.status).not.toBe(0);
@@ -140,10 +140,30 @@ describe('localization-dry-run.sh: argument validation', () => {
     expect(result.stderr).toMatch(/-s <sprint> must be a plain number/);
   });
 
-  it('fails when -n (dry-run) is missing', () => {
-    const result = runDryRun(mkTempRoot(), ['-v', '4.21', '-s', '258']);
+  it('--live is rejected as not implemented yet', () => {
+    const result = runDryRun(mkTempRoot(), ['-v', '4.21', '-s', '258', '--live']);
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toMatch(/only dry-run execution is supported/);
+    expect(result.stderr).toMatch(/live execution is not implemented yet/);
+  });
+
+  it('rejects --live combined with -n/--dry-run', () => {
+    const result = runDryRun(mkTempRoot(), ['-v', '4.21', '-s', '258', '--live', '-n']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/--live cannot be combined with -n\/--dry-run or --test-email/);
+  });
+
+  it('rejects --live combined with --test-email', () => {
+    const result = runDryRun(mkTempRoot(), [
+      '-v',
+      '4.21',
+      '-s',
+      '258',
+      '--live',
+      '--test-email',
+      'test@example.com',
+    ]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/--live cannot be combined with -n\/--dry-run or --test-email/);
   });
 
   it('fails when not run from a "web"-shaped directory', () => {
@@ -187,7 +207,33 @@ describe('localization-dry-run.sh: argument validation', () => {
   });
 });
 
-describe('localization-dry-run.sh: no pending translations', () => {
+describe('localization.sh: dry run is the default', () => {
+  it('runs a dry run when no mode flag is given at all', () => {
+    const root = buildFixtureRepo({
+      languages: ['es'],
+      catalogs: { en: { a: 'A', b: 'B' }, es: { a: 'A es' } },
+    });
+
+    const result = runDryRun(root, ['-v', '4.21', '-s', '258']);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/Dry run complete/);
+  }, 20000);
+
+  it('runs a dry run when --dry-run is given explicitly', () => {
+    const root = buildFixtureRepo({
+      languages: ['es'],
+      catalogs: { en: { a: 'A', b: 'B' }, es: { a: 'A es' } },
+    });
+
+    const result = runDryRun(root, ['-v', '4.21', '-s', '258', '--dry-run']);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/Dry run complete/);
+  }, 20000);
+});
+
+describe('localization.sh: no pending translations', () => {
   it('exits 0 without generating any PO files', () => {
     const root = buildFixtureRepo({
       languages: ['es'],
@@ -203,7 +249,7 @@ describe('localization-dry-run.sh: no pending translations', () => {
   });
 });
 
-describe('localization-dry-run.sh: pending translations exist', () => {
+describe('localization.sh: pending translations exist', () => {
   it('runs the full preview successfully and cleans up its temporary workspace', () => {
     const root = buildFixtureRepo({
       languages: ['es', 'fr'],
@@ -265,7 +311,7 @@ describe('localization-dry-run.sh: pending translations exist', () => {
   }, 20000);
 });
 
-describe('localization-dry-run.sh: end-to-end failures', () => {
+describe('localization.sh: end-to-end failures', () => {
   it('fails with a non-zero exit, cleans up, and shows no upload/email preview when the exporter fails', () => {
     const root = buildFixtureRepo({
       languages: ['es'],
@@ -353,7 +399,7 @@ describe('localization-dry-run.sh: end-to-end failures', () => {
   }, 20000);
 });
 
-describe('localization-dry-run.sh: --test-email', () => {
+describe('localization.sh: --test-email', () => {
   const PENDING_FIXTURE = {
     languages: ['es'],
     catalogs: { en: { a: 'A', b: 'B' }, es: { a: 'A es' } },

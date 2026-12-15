@@ -23,24 +23,31 @@ Once your login info is configured, you should be able to log in by running `sou
 
 ## Checking for pending translations
 
-Run `npm run i18n-check-pending` (from `web`) to report, per language, how many
+Run `npm run i18n:check-pending` (from `web`) to report, per language, how many
 English keys are missing or empty in the existing translation files, with no
 Memsource access required. For machine-readable output (e.g. to pipe into
-`jq`), run `npm run --silent i18n-check-pending -- --json` — the `--silent`
+`jq`), run `npm run --silent i18n:check-pending -- --json` — the `--silent`
 flag is required here, otherwise npm prints its own banner lines to stdout
 ahead of the JSON and breaks anything parsing it.
 
-## Local dry run
+## Local dry run / preview
 
-Run `./i18n-scripts/localization-dry-run.sh -v <version> -s <sprint> -n` (from
-`web`) to preview the next steps of the workflow above locally, without
-Memsource credentials, API calls, or sending any email: it checks for pending
+Run `./i18n-scripts/localization.sh -v <version> -s <sprint>` (from `web`,
+also available as `npm run i18n:localization -- -v <version> -s <sprint>`) to
+preview the next steps of the workflow above locally, without Memsource
+credentials, API calls, or sending any email: it checks for pending
 translations, generates PO files in an isolated temporary workspace (your
 repository checkout, including any existing `po-files/`, is left untouched),
 validates them against the pending-translations report, and previews the
-Memsource project/upload and the localization request email. `-n` is required;
-only dry-run execution is currently supported. Prerequisites: `node`, `npm`,
-`git`, `jq`.
+Memsource project/upload and the localization request email.
+
+Dry-run execution is the only supported mode today, and is the default: you
+don't need to pass anything to get it, but `-n`/`--dry-run` are accepted
+explicitly too (e.g. for scripts/docs that prefer to be explicit). `--live` is
+reserved for a future live (non-dry-run) execution mode and is not implemented
+yet — it requires Memsource integration to land first, and today it always
+exits with an error. `--live` cannot be combined with `-n`/`--dry-run` or
+`--test-email`. Prerequisites: `node`, `npm`, `git`, `jq`.
 
 ### Optional: sending a test email
 
@@ -49,7 +56,7 @@ email preview to a single address of your choosing, via `sendmail`, once PO
 generation and validation have both succeeded:
 
 ```sh
-./i18n-scripts/localization-dry-run.sh -v 4.21 -s 258 -n --test-email you@redhat.com
+./i18n-scripts/localization.sh -v 4.21 -s 258 --test-email you@redhat.com
 ```
 
 This requires `sendmail` to be available on `PATH` (on a Red Hat Mac this is

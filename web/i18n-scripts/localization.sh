@@ -6,22 +6,27 @@ TEMPLATE_ID=169304
 
 usage() {
     cat <<'EOF'
-Usage: i18n-scripts/localization-dry-run.sh -v <version> -s <sprint> -n [--test-email <address>]
+Usage: i18n-scripts/localization.sh -v <version> -s <sprint> [-n|--dry-run] [--test-email <address>]
 
 Preview the localization workflow locally: detect pending translations, generate
 PO files in an isolated temporary workspace, validate them against the detection
 report, and preview the Memsource project/upload and the localization request
 email. Run from the "web" directory, like the other i18n-scripts.
 
-No Memsource API calls, authentication, or (unless --test-email is given) email
-sending are performed. Live (non-dry-run) Memsource operations are not implemented.
+Dry-run execution is the only supported mode today, and is the default - no
+Memsource API calls, authentication, or (unless --test-email is given) email
+sending are performed.
 
   -v <version>          OCP version, dot-separated numbers (e.g. 4.21), used only
                          in the preview project name
   -s <sprint>            Sprint number, a plain integer (e.g. 258), used only in
                          the preview project name
-  -n                     Run in dry-run mode (required; live mode is not
-                         implemented yet)
+  -n, --dry-run          Explicitly request a dry run (this is already the
+                         default; accepted for explicitness in scripts/docs)
+  --live                 Reserved for future live (non-dry-run) execution. Not
+                         implemented yet: Memsource integration must land
+                         first. Cannot be combined with -n/--dry-run or
+                         --test-email.
   --test-email <address> Optional: after a successful dry run, send the preview
                          email's exact content to this single address via
                          sendmail, with both From and To set to it (never to the
@@ -37,7 +42,8 @@ EOF
 
 VERSION=""
 SPRINT=""
-DRY_RUN=0
+DRY_RUN_GIVEN=0
+LIVE_GIVEN=0
 TEST_EMAIL=""
 TEST_EMAIL_GIVEN=0
 
@@ -59,8 +65,12 @@ while [[ $# -gt 0 ]]; do
             SPRINT="$2"
             shift 2
             ;;
-        -n)
-            DRY_RUN=1
+        -n | --dry-run)
+            DRY_RUN_GIVEN=1
+            shift
+            ;;
+        --live)
+            LIVE_GIVEN=1
             shift
             ;;
         --test-email)
@@ -103,8 +113,13 @@ if [[ ! "$SPRINT" =~ ^[0-9]+$ ]]; then
     exit 1
 fi
 
-if [[ "$DRY_RUN" -ne 1 ]]; then
-    echo "Error: only dry-run execution is supported for now. Pass -n to run a dry run." >&2
+if [[ "$LIVE_GIVEN" -eq 1 ]]; then
+    if [[ "$DRY_RUN_GIVEN" -eq 1 || "$TEST_EMAIL_GIVEN" -eq 1 ]]; then
+        echo "Error: --live cannot be combined with -n/--dry-run or --test-email." >&2
+        exit 1
+    fi
+    echo "Error: live execution is not implemented yet (Memsource integration is pending)." >&2
+    echo "Remove --live to run a dry run (the default)." >&2
     exit 1
 fi
 
@@ -208,8 +223,6 @@ echo ""
 echo "=== Step 3: Validating generated PO files against the detection report ==="
 echo "$PENDING_JSON" >"$WORKDIR/pending-report.json"
 
-# Doesn't rely on export-pos.sh's exit code (it can swallow per-file errors);
-# independently checks every expected PO file exists and matches the report.
 if ! node ./i18n-scripts/validate-po-output.js \
     --report "$WORKDIR/pending-report.json" \
     --po-dir "$WORKDIR/web/po-files"; then
