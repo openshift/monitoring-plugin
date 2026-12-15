@@ -29,10 +29,21 @@ function removeValues(i18nFile, filePath) {
   fs.writeFileSync(tmpFile, JSON.stringify(updatedFile, null, 2));
 }
 
+// Mirrors memsource-download.sh's zh-cn -> zh handling: Memsource's zh-cn target
+// language has no locales/zh-cn/ directory on disk, since i18next doesn't treat it as
+// a separate dialect - the existing translations live in locales/zh/ instead.
+const MEMSOURCE_TO_LOCALE_DIR = {
+  'zh-cn': 'zh',
+};
+
+function localeDirFor(memsourceLang) {
+  return MEMSOURCE_TO_LOCALE_DIR[memsourceLang] || memsourceLang;
+}
+
 function consolidateWithExistingTranslations(filePath, fileName, language) {
   const englishFile = require(filePath);
   const englishKeys = Object.keys(englishFile);
-  const existingTranslationsPath = `./../locales/${language}/${fileName}.json`;
+  const existingTranslationsPath = `./../locales/${localeDirFor(language)}/${fileName}.json`;
 
   if (fs.existsSync(path.join(__dirname, existingTranslationsPath))) {
     const existingTranslationsFile = require(path.join(__dirname, existingTranslationsPath));
