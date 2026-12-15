@@ -12,12 +12,10 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
-import {
-  ExpireSilenceModal,
-  SilenceMatchersList,
-} from '@/features/alerts/components/SilencesUtils';
+import { ExpireSilenceModal } from '@/features/alerts/components/SilencesUtils';
 import { StateTimestamp } from '@/shared/components/AlertState';
 import { SeverityCounts } from '@/shared/components/SeverityCounts';
+import { SilenceMatchersList } from '@/shared/components/silences/SilenceMatchersList';
 import { SilenceState } from '@/shared/components/SilenceState';
 import { useBoolean } from '@/shared/hooks/useBoolean';
 import { useMonitoringNamespace } from '@/shared/hooks/useMonitoringNamespace';
@@ -86,7 +84,7 @@ export const SilencedByList: FC<{ silences: Silence[] }> = ({ silences }) => {
               </Link>
             </FlexItem>
           </Flex>
-          <SilenceMatchersList silence={silence} />
+          <SilenceMatchersList matchers={silence.matchers} />
         </>
       ),
       props: { width: 40 },

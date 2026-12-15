@@ -2,13 +2,27 @@ import { Silence, SilenceStates } from '@openshift-console/dynamic-plugin-sdk';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useEffect, useMemo } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
+import { QueryParamProvider } from 'use-query-params';
 
 import { SilencesManagementPage } from '@/features/alert-management-api/pages/silences-page/SilencesManagementPage';
 import { getMockSilencesPageResponse } from '@/features/alert-management-api/tests/fixtures/mock-responses';
 import { toManagedSilence } from '@/features/alert-management-api/utils/silences';
+import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
+
+const toastMock = vi.hoisted(() => vi.fn());
+export const addToast = toastMock;
+vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
+  ...(await vi.importActual('@openshift-console/dynamic-plugin-sdk/lib/api/common-types')),
+  ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),
+  useToast: () => ({ addToast: toastMock }),
+  ResourceIcon: () => null,
+  GreenCheckCircleIcon: () => null,
+  Timestamp: ({ timestamp }: { timestamp: string }) => <time>{timestamp}</time>,
+}));
 
 const silenceQueryState = vi.hoisted(() => ({
   data: undefined as Silence[] | undefined,
+  isFetching: false,
   isLoading: false,
   isError: false,
   error: null as Error | null,
@@ -88,20 +102,20 @@ function History() {
   );
 }
 
-export const mount = (search = '') =>
-  render(
+function TestPage({ search = '' }: { search?: string }) {
+  return (
     <MemoryRouter initialEntries={['/silences' + search]}>
-      <SilencesManagementPage />
+      <QueryParamProvider adapter={ReactRouter7Adapter}>
+        <SilencesManagementPage />
+      </QueryParamProvider>
       <History />
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+}
 
-export const rerenderPage = (view: ReturnType<typeof render>) =>
-  view.rerender(
-    <MemoryRouter>
-      <SilencesManagementPage />
-    </MemoryRouter>,
-  );
+export const mount = (search = '') => render(<TestPage search={search} />);
+
+export const rerenderPage = (view: ReturnType<typeof render>) => view.rerender(<TestPage />);
 
 export const resetPageQueries = () => {
   query.data = getMockSilencesPageResponse().filter(
@@ -118,6 +132,8 @@ export const resetPageQueries = () => {
     });
   }
 
+  addToast.mockClear();
+  query.isFetching = false;
   query.isLoading = false;
   query.isError = false;
   query.error = null;
