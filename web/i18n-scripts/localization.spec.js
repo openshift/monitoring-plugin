@@ -589,7 +589,7 @@ describe('localization.sh: --test-email', () => {
     expect(result.stdout).toMatch(/not confirmed delivery/);
 
     const args = fs.readFileSync(argsFile, 'utf8').split('\n').filter(Boolean);
-    expect(args).toEqual(['-v', '-f', 'test@example.com', 'test@example.com']);
+    expect(args).toEqual(['-f', 'test@example.com', 'test@example.com']);
 
     const message = fs.readFileSync(stdinFile, 'utf8');
     expect(message).toMatch(/^From: test@example\.com$/m);
@@ -757,7 +757,6 @@ describe('localization.sh: --live execution', () => {
 
     const args = fs.readFileSync(argsFile, 'utf8').split('\n').filter(Boolean);
     expect(args).toEqual([
-      '-v',
       '-f',
       'bot@example.com',
       'localization-requests@redhat.com',

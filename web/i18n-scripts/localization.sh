@@ -333,7 +333,7 @@ $LIVE_EMAIL_BODY
 EOF
     )
 
-    if echo "$LIVE_MESSAGE" | "$SENDMAIL_BIN" -v -f "$LIVE_FROM" localization-requests@redhat.com team-observability-ui@redhat.com; then
+    if echo "$LIVE_MESSAGE" | "$SENDMAIL_BIN" -f "$LIVE_FROM" localization-requests@redhat.com team-observability-ui@redhat.com; then
         echo "Localization request email submitted to sendmail successfully."
         echo "This confirms local submission only, not confirmed delivery to the recipients' mailboxes."
     else
@@ -398,7 +398,7 @@ $EMAIL_BODY
 EOF
     )
 
-    if echo "$TEST_MESSAGE" | "$SENDMAIL_BIN" -v -f "$TEST_EMAIL" "$TEST_EMAIL"; then
+    if echo "$TEST_MESSAGE" | "$SENDMAIL_BIN" -f "$TEST_EMAIL" "$TEST_EMAIL"; then
         echo "Test email submitted to sendmail successfully for $TEST_EMAIL."
         echo "This confirms local submission only, not confirmed delivery to the recipient's mailbox."
     else
