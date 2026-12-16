@@ -66,6 +66,13 @@ func NewClient(ctx context.Context, config *rest.Config) (Client, error) {
 	}
 
 	c.prometheusAlerts = newPrometheusAlerts(routeClientset, clientset.CoreV1(), config, c.prometheusRuleManager)
+	// Rule events drop the cached user-rule namespace list so a
+	// no-namespace fan-out sees newly created rules without waiting out
+	// the cache TTL.
+	err = c.prometheusRuleManager.onRuleChange(c.prometheusAlerts.nsCache.invalidate)
+	if err != nil {
+		return nil, fmt.Errorf("failed to add rule change handler: %w", err)
+	}
 
 	c.alertRelabelConfigManager, err = newAlertRelabelConfigManager(ctx, osmv1clientset, config)
 	if err != nil {
