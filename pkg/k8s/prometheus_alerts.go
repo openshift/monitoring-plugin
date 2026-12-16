@@ -79,6 +79,19 @@ func (c *namespaceCache) set(namespaces []string) {
 	c.expiresAt = time.Now().Add(c.ttl)
 }
 
+// invalidate drops the cached value so the next get rebuilds it.
+func (c *namespaceCache) invalidate() {
+	if c == nil {
+		return
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.value = nil
+	c.expiresAt = time.Time{}
+}
+
 type prometheusAlerts struct {
 	routeClient        routeclient.Interface
 	coreClient         corev1client.CoreV1Interface
