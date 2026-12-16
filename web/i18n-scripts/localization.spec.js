@@ -140,10 +140,10 @@ describe('localization.sh: argument validation', () => {
     expect(result.stderr).toMatch(/-s <sprint> must be a plain number/);
   });
 
-  it('--live is rejected as not implemented yet', () => {
+  it('rejects --live without --live-from', () => {
     const result = runDryRun(mkTempRoot(), ['-v', '4.21', '-s', '258', '--live']);
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toMatch(/live execution is not implemented yet/);
+    expect(result.stderr).toMatch(/--live requires --live-from/);
   });
 
   it('rejects --live combined with -n/--dry-run', () => {
@@ -548,7 +548,7 @@ describe('localization.sh: --test-email', () => {
     );
 
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toMatch(/'sendmail' was not found on PATH/);
+    expect(result.stderr).toMatch(/sendmail was not found on PATH/);
     const workspaceMatch = result.stdout.match(/Workspace: (\S+)/);
     if (workspaceMatch) {
       expect(fs.existsSync(workspaceMatch[1])).toBe(false);
@@ -613,6 +613,297 @@ describe('localization.sh: --test-email', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).not.toMatch(/Sending test email/);
+    expect(fs.existsSync(argsFile)).toBe(false);
+  }, 20000);
+});
+
+// Replaces the fixture's real memsource-upload-project.js with a fake one, so --live
+// tests never touch the network, real Memsource, or real credentials - the same
+// technique buildFixtureRepo's i18nToPoScript override uses for i18n-to-po.js.
+function fakeUploadProjectScript({
+  uid = 'fake-uid',
+  url,
+  languages = { es: ['ns'] },
+  exitCode = 0,
+  stderrMessage = 'Simulated memsource-upload-project failure',
+} = {}) {
+  if (exitCode === 0) {
+    const result = {
+      uid,
+      url: url === undefined ? `https://cloud.memsource.com/web/project2/show/${uid}` : url,
+      languages,
+    };
+    return `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify(result))});\n`;
+  }
+  return (
+    `#!/usr/bin/env node\n` +
+    `console.error(${JSON.stringify(stderrMessage)});\n` +
+    `process.exitCode = ${exitCode};\n`
+  );
+}
+
+describe('localization.sh: --live argument validation', () => {
+  const PENDING_FIXTURE = {
+    languages: ['es'],
+    catalogs: { en: { a: 'A', b: 'B' }, es: { a: 'A es' } },
+  };
+
+  it('requires --live-from when --live is given', () => {
+    const result = runDryRun(mkTempRoot(), ['-v', '4.21', '-s', '258', '--live'], {
+      MEMSOURCE_TOKEN: 'tok',
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/--live requires --live-from/);
+  });
+
+  it('rejects --live-from without --live', () => {
+    const result = runDryRun(mkTempRoot(), [
+      '-v',
+      '4.21',
+      '-s',
+      '258',
+      '--live-from',
+      'bot@example.com',
+    ]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/--live-from requires --live/);
+  });
+
+  it('requires Memsource credentials when --live is given', () => {
+    const result = runDryRun(
+      mkTempRoot(),
+      ['-v', '4.21', '-s', '258', '--live', '--live-from', 'bot@example.com'],
+      { MEMSOURCE_TOKEN: '', MEMSOURCE_USERNAME: '', MEMSOURCE_PASSWORD: '' },
+    );
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/--live requires Memsource credentials/);
+  });
+
+  it('accepts MEMSOURCE_USERNAME/MEMSOURCE_PASSWORD as an alternative to MEMSOURCE_TOKEN', () => {
+    const root = buildFixtureRepo({
+      ...PENDING_FIXTURE,
+      extraFiles: { 'i18n-scripts/memsource-upload-project.js': fakeUploadProjectScript() },
+    });
+    const { binDir } = buildFakeSendmail();
+
+    const result = runDryRun(
+      root,
+      ['-v', '4.21', '-s', '258', '--live', '--live-from', 'bot@example.com'],
+      {
+        PATH: `${binDir}:${process.env.PATH}`,
+        MEMSOURCE_TOKEN: '',
+        MEMSOURCE_USERNAME: 'user',
+        MEMSOURCE_PASSWORD: 'pass',
+      },
+    );
+    expect(result.status).toBe(0);
+  }, 20000);
+
+  it('rejects an invalid --live-from address using the same validation as --test-email', () => {
+    const result = runDryRun(
+      mkTempRoot(),
+      ['-v', '4.21', '-s', '258', '--live', '--live-from', 'not-an-email'],
+      { MEMSOURCE_TOKEN: 'tok' },
+    );
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/--live-from is not a valid email address/);
+  });
+
+  it('rejects --live combined with -n/--dry-run', () => {
+    const result = runDryRun(mkTempRoot(), [
+      '-v',
+      '4.21',
+      '-s',
+      '258',
+      '--live',
+      '--live-from',
+      'bot@example.com',
+      '-n',
+    ]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/--live cannot be combined with -n\/--dry-run or --test-email/);
+  });
+});
+
+describe('localization.sh: --live execution', () => {
+  const PENDING_FIXTURE = {
+    languages: ['es'],
+    catalogs: { en: { a: 'A', b: 'B' }, es: { a: 'A es' } },
+  };
+
+  it('creates a real project and sends the real localization request email on success', () => {
+    const root = buildFixtureRepo({
+      ...PENDING_FIXTURE,
+      extraFiles: {
+        'i18n-scripts/memsource-upload-project.js': fakeUploadProjectScript({
+          uid: 'proj-123',
+          languages: { es: ['ns'] },
+        }),
+      },
+    });
+    const { binDir, argsFile, stdinFile } = buildFakeSendmail(0);
+
+    const result = runDryRun(
+      root,
+      ['-v', '4.21', '-s', '258', '--live', '--live-from', 'bot@example.com'],
+      { PATH: `${binDir}:${process.env.PATH}`, MEMSOURCE_TOKEN: 'tok' },
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(
+      /Created Memsource project: https:\/\/cloud\.memsource\.com\/web\/project2\/show\/proj-123/,
+    );
+    expect(result.stdout).toMatch(/Live localization request complete/);
+
+    const args = fs.readFileSync(argsFile, 'utf8').split('\n').filter(Boolean);
+    expect(args).toEqual([
+      '-v',
+      '-f',
+      'bot@example.com',
+      'localization-requests@redhat.com',
+      'team-observability-ui@redhat.com',
+    ]);
+
+    const message = fs.readFileSync(stdinFile, 'utf8');
+    expect(message).toMatch(/^From: bot@example\.com$/m);
+    expect(message).toMatch(/^To: localization-requests@redhat\.com$/m);
+    expect(message).toMatch(/^Cc: team-observability-ui@redhat\.com$/m);
+    expect(message).toMatch(/^Subject: Translation request:/m);
+    expect(message).not.toMatch(/\[TEST - DRY RUN\]/);
+    expect(message).not.toMatch(/MEMSOURCE_PROJECT_LINK_PLACEHOLDER/);
+    expect(message).toMatch(/https:\/\/cloud\.memsource\.com\/web\/project2\/show\/proj-123/);
+  }, 20000);
+
+  it('fails without sending any email when the upload itself fails', () => {
+    const root = buildFixtureRepo({
+      ...PENDING_FIXTURE,
+      extraFiles: {
+        'i18n-scripts/memsource-upload-project.js': fakeUploadProjectScript({
+          exitCode: 1,
+          stderrMessage: 'simulated: project name already exists',
+        }),
+      },
+    });
+    const { binDir, argsFile } = buildFakeSendmail(0);
+
+    const result = runDryRun(
+      root,
+      ['-v', '4.21', '-s', '258', '--live', '--live-from', 'bot@example.com'],
+      { PATH: `${binDir}:${process.env.PATH}`, MEMSOURCE_TOKEN: 'tok' },
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/Memsource upload failed/);
+    expect(result.stderr).toMatch(/No localization request email was sent/);
+    expect(fs.existsSync(argsFile)).toBe(false);
+  }, 20000);
+
+  it('reports the project URL and manual-recovery instructions when email submission fails after a successful upload', () => {
+    const root = buildFixtureRepo({
+      ...PENDING_FIXTURE,
+      extraFiles: {
+        'i18n-scripts/memsource-upload-project.js': fakeUploadProjectScript({
+          uid: 'proj-456',
+        }),
+      },
+    });
+    const { binDir, argsFile } = buildFakeSendmail(1);
+
+    const result = runDryRun(
+      root,
+      ['-v', '4.21', '-s', '258', '--live', '--live-from', 'bot@example.com'],
+      { PATH: `${binDir}:${process.env.PATH}`, MEMSOURCE_TOKEN: 'tok' },
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(fs.existsSync(argsFile)).toBe(true); // sendmail was actually invoked
+    expect(result.stderr).toMatch(/sendmail failed to submit the localization request email/);
+    expect(result.stderr).toMatch(/The Memsource project was created and fully uploaded:/);
+    expect(result.stderr).toMatch(/https:\/\/cloud\.memsource\.com\/web\/project2\/show\/proj-456/);
+    expect(result.stderr).toMatch(/Send the request email manually/);
+  }, 20000);
+
+  it('never invokes memsource-upload-project.js or requires credentials in a default dry run', () => {
+    // No memsource-upload-project.js override present in this fixture at all.
+    const root = buildFixtureRepo(PENDING_FIXTURE);
+
+    const result = runDryRun(root, ['-v', '4.21', '-s', '258'], {
+      MEMSOURCE_TOKEN: '',
+      MEMSOURCE_USERNAME: '',
+      MEMSOURCE_PASSWORD: '',
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/Dry run complete/);
+  }, 20000);
+
+  it('refuses to send the email when the returned url does not correspond to the returned uid', () => {
+    const root = buildFixtureRepo({
+      ...PENDING_FIXTURE,
+      extraFiles: {
+        'i18n-scripts/memsource-upload-project.js': fakeUploadProjectScript({
+          uid: 'proj-real',
+          // Same host/path shape, but points at a different project than the uid.
+          url: 'https://cloud.memsource.com/web/project2/show/proj-different',
+        }),
+      },
+    });
+    const { binDir, argsFile } = buildFakeSendmail(0);
+
+    const result = runDryRun(
+      root,
+      ['-v', '4.21', '-s', '258', '--live', '--live-from', 'bot@example.com'],
+      { PATH: `${binDir}:${process.env.PATH}`, MEMSOURCE_TOKEN: 'tok' },
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/returned url does not.*match the returned uid/s);
+    expect(fs.existsSync(argsFile)).toBe(false);
+  }, 20000);
+
+  it('refuses to send the email when the returned uid is malformed', () => {
+    const root = buildFixtureRepo({
+      ...PENDING_FIXTURE,
+      extraFiles: {
+        'i18n-scripts/memsource-upload-project.js': fakeUploadProjectScript({
+          uid: '../not-a-real-uid',
+          url: 'https://cloud.memsource.com/web/project2/show/../not-a-real-uid',
+        }),
+      },
+    });
+    const { binDir, argsFile } = buildFakeSendmail(0);
+
+    const result = runDryRun(
+      root,
+      ['-v', '4.21', '-s', '258', '--live', '--live-from', 'bot@example.com'],
+      { PATH: `${binDir}:${process.env.PATH}`, MEMSOURCE_TOKEN: 'tok' },
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/returned an invalid project/);
+    expect(fs.existsSync(argsFile)).toBe(false);
+  }, 20000);
+
+  it('refuses to send the email when the url is missing entirely', () => {
+    const root = buildFixtureRepo({
+      ...PENDING_FIXTURE,
+      extraFiles: {
+        'i18n-scripts/memsource-upload-project.js': fakeUploadProjectScript({
+          uid: 'proj-real',
+          url: null,
+        }),
+      },
+    });
+    const { binDir, argsFile } = buildFakeSendmail(0);
+
+    const result = runDryRun(
+      root,
+      ['-v', '4.21', '-s', '258', '--live', '--live-from', 'bot@example.com'],
+      { PATH: `${binDir}:${process.env.PATH}`, MEMSOURCE_TOKEN: 'tok' },
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/returned url does not.*match the returned uid/s);
     expect(fs.existsSync(argsFile)).toBe(false);
   }, 20000);
 });

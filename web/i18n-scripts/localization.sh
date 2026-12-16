@@ -7,26 +7,30 @@ TEMPLATE_ID=169304
 usage() {
     cat <<'EOF'
 Usage: i18n-scripts/localization.sh -v <version> -s <sprint> [-n|--dry-run] [--test-email <address>]
+       i18n-scripts/localization.sh -v <version> -s <sprint> --live --live-from <address>
 
-Preview the localization workflow locally: detect pending translations, generate
-PO files in an isolated temporary workspace, validate them against the detection
-report, and preview the Memsource project/upload and the localization request
-email. Run from the "web" directory, like the other i18n-scripts.
+Run the localization workflow: detect pending translations, generate PO files in
+an isolated temporary workspace, and validate them against the detection report.
+Run from the "web" directory, like the other i18n-scripts.
 
-Dry-run execution is the only supported mode today, and is the default - no
-Memsource API calls, authentication, or (unless --test-email is given) email
-sending are performed.
+Dry-run is the default: it previews the Memsource project/upload and the
+localization request email, with no Memsource API calls, authentication, or
+(unless --test-email is given) email sending performed.
 
-  -v <version>          OCP version, dot-separated numbers (e.g. 4.21), used only
-                         in the preview project name
-  -s <sprint>            Sprint number, a plain integer (e.g. 258), used only in
-                         the preview project name
+  -v <version>          OCP version, dot-separated numbers (e.g. 4.21), used in
+                         the Memsource project name
+  -s <sprint>            Sprint number, a plain integer (e.g. 258), used in
+                         the Memsource project name
   -n, --dry-run          Explicitly request a dry run (this is already the
                          default; accepted for explicitness in scripts/docs)
-  --live                 Reserved for future live (non-dry-run) execution. Not
-                         implemented yet: Memsource integration must land
-                         first. Cannot be combined with -n/--dry-run or
+  --live                 Create a real Memsource project from the validated PO
+                         files and send the real localization request email.
+                         Requires --live-from and Memsource credentials (see
+                         README.md). Cannot be combined with -n/--dry-run or
                          --test-email.
+  --live-from <address>  Required with --live: the "From" address used to send
+                         the real localization request email. Never inferred or
+                         defaulted - always explicit.
   --test-email <address> Optional: after a successful dry run, send the preview
                          email's exact content to this single address via
                          sendmail, with both From and To set to it (never to the
@@ -36,14 +40,44 @@ sending are performed.
                          message was actually delivered.
   -h                     Show this help
 
-Prerequisites: node, npm, git, jq. sendmail is required only when --test-email is used.
+Prerequisites: node, npm, git, jq. sendmail is required for --test-email or --live.
 EOF
+}
+
+# Shared by --test-email and --live-from: both are single email addresses with the
+# same injection/format risks, so the checks live in one place rather than twice.
+validate_email_arg() {
+    local value="$1"
+    local label="$2"
+
+    if [[ -z "$value" ]]; then
+        echo "Error: $label must not be empty." >&2
+        exit 1
+    fi
+    if [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+        echo "Error: $label must not contain newline characters." >&2
+        exit 1
+    fi
+    if [[ "$value" == *,* || "$value" == *';'* || "$value" == *' '* ]]; then
+        echo "Error: $label must be a single address (no commas, semicolons, or spaces)." >&2
+        exit 1
+    fi
+    if [[ "$value" == -* ]]; then
+        echo "Error: $label must not begin with a hyphen (got: '$value')." >&2
+        exit 1
+    fi
+    if [[ ! "$value" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+        echo "Error: $label is not a valid email address: '$value'." >&2
+        exit 1
+    fi
 }
 
 VERSION=""
 SPRINT=""
 DRY_RUN_GIVEN=0
 LIVE_GIVEN=0
+LIVE_FROM=""
+LIVE_FROM_GIVEN=0
 TEST_EMAIL=""
 TEST_EMAIL_GIVEN=0
 
@@ -72,6 +106,19 @@ while [[ $# -gt 0 ]]; do
         --live)
             LIVE_GIVEN=1
             shift
+            ;;
+        --live-from)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --live-from requires a value." >&2
+                exit 1
+            fi
+            if [[ "$LIVE_FROM_GIVEN" -eq 1 ]]; then
+                echo "Error: --live-from may only be given once." >&2
+                exit 1
+            fi
+            LIVE_FROM="$2"
+            LIVE_FROM_GIVEN=1
+            shift 2
             ;;
         --test-email)
             if [[ $# -lt 2 ]]; then
@@ -113,37 +160,34 @@ if [[ ! "$SPRINT" =~ ^[0-9]+$ ]]; then
     exit 1
 fi
 
+# Reject conflicting mode combinations, and validate every prerequisite --live will
+# need, up front - before any side effects (temp workspace, PO export, project
+# creation, sendmail) happen.
 if [[ "$LIVE_GIVEN" -eq 1 ]]; then
     if [[ "$DRY_RUN_GIVEN" -eq 1 || "$TEST_EMAIL_GIVEN" -eq 1 ]]; then
         echo "Error: --live cannot be combined with -n/--dry-run or --test-email." >&2
         exit 1
     fi
-    echo "Error: live execution is not implemented yet (Memsource integration is pending)." >&2
-    echo "Remove --live to run a dry run (the default)." >&2
+    if [[ "$LIVE_FROM_GIVEN" -ne 1 ]]; then
+        echo "Error: --live requires --live-from <address> (the sender for the real" >&2
+        echo "localization request email). There is no default or inferred sender." >&2
+        exit 1
+    fi
+    if [[ -z "${MEMSOURCE_TOKEN:-}" ]] && { [[ -z "${MEMSOURCE_USERNAME:-}" ]] || [[ -z "${MEMSOURCE_PASSWORD:-}" ]]; }; then
+        echo "Error: --live requires Memsource credentials: set MEMSOURCE_TOKEN, or both" >&2
+        echo "MEMSOURCE_USERNAME and MEMSOURCE_PASSWORD (see README.md)." >&2
+        exit 1
+    fi
+elif [[ "$LIVE_FROM_GIVEN" -eq 1 ]]; then
+    echo "Error: --live-from requires --live." >&2
     exit 1
 fi
 
 if [[ "$TEST_EMAIL_GIVEN" -eq 1 ]]; then
-    if [[ -z "$TEST_EMAIL" ]]; then
-        echo "Error: --test-email must not be empty." >&2
-        exit 1
-    fi
-    if [[ "$TEST_EMAIL" == *$'\n'* || "$TEST_EMAIL" == *$'\r'* ]]; then
-        echo "Error: --test-email must not contain newline characters." >&2
-        exit 1
-    fi
-    if [[ "$TEST_EMAIL" == *,* || "$TEST_EMAIL" == *';'* || "$TEST_EMAIL" == *' '* ]]; then
-        echo "Error: --test-email must be a single address (no commas, semicolons, or spaces)." >&2
-        exit 1
-    fi
-    if [[ "$TEST_EMAIL" == -* ]]; then
-        echo "Error: --test-email must not begin with a hyphen (got: '$TEST_EMAIL')." >&2
-        exit 1
-    fi
-    if [[ ! "$TEST_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
-        echo "Error: --test-email is not a valid email address: '$TEST_EMAIL'." >&2
-        exit 1
-    fi
+    validate_email_arg "$TEST_EMAIL" "--test-email"
+fi
+if [[ "$LIVE_FROM_GIVEN" -eq 1 ]]; then
+    validate_email_arg "$LIVE_FROM" "--live-from"
 fi
 
 for tool in node npm git jq; do
@@ -154,9 +198,9 @@ for tool in node npm git jq; do
 done
 
 SENDMAIL_BIN=""
-if [[ "$TEST_EMAIL_GIVEN" -eq 1 ]]; then
+if [[ "$TEST_EMAIL_GIVEN" -eq 1 || "$LIVE_GIVEN" -eq 1 ]]; then
     if ! SENDMAIL_BIN="$(command -v sendmail)"; then
-        echo "Error: --test-email was given but 'sendmail' was not found on PATH." >&2
+        echo "Error: sendmail was not found on PATH (required for --test-email/--live)." >&2
         exit 1
     fi
 fi
@@ -232,6 +276,78 @@ fi
 
 PROJECT_NAME="[OCP $VERSION] UI Localization $PLUGIN_NAME - Sprint $SPRINT/Branch $BRANCH"
 TARGET_LANGUAGES=$(echo "$PENDING_JSON" | jq -r '.languages | keys | join(" ")')
+
+if [[ "$LIVE_GIVEN" -eq 1 ]]; then
+    echo ""
+    echo "=== Step 4: Creating Memsource project and uploading PO files ==="
+    if ! PROJECT_JSON=$(cd "$WORKDIR/web" && node ./i18n-scripts/memsource-upload-project.js --po-dir po-files --name "$PROJECT_NAME"); then
+        echo "Error: Memsource upload failed (see above). No localization request email was sent." >&2
+        exit 1
+    fi
+    PROJECT_UID=$(echo "$PROJECT_JSON" | jq -r '.uid // empty')
+    PROJECT_URL=$(echo "$PROJECT_JSON" | jq -r '.url // empty')
+
+    if [[ -z "$PROJECT_UID" || ! "$PROJECT_UID" =~ ^[A-Za-z0-9_-]+$ ]]; then
+        echo "Error: Memsource upload reported success but returned an invalid project" >&2
+        echo "uid: '${PROJECT_UID:-<missing>}'." >&2
+        echo "Refusing to send the localization request email without a valid project link." >&2
+        exit 1
+    fi
+
+    # The url must exactly correspond to the uid (not merely share its prefix) - a
+    # mismatch means the response can't be trusted enough to email out.
+    EXPECTED_PROJECT_URL="https://cloud.memsource.com/web/project2/show/${PROJECT_UID}"
+    if [[ "$PROJECT_URL" != "$EXPECTED_PROJECT_URL" ]]; then
+        echo "Error: Memsource upload reported success but the returned url does not" >&2
+        echo "match the returned uid (uid: '$PROJECT_UID', url: '${PROJECT_URL:-<missing>}')." >&2
+        echo "Refusing to send the localization request email without a valid project link." >&2
+        exit 1
+    fi
+
+    echo "Created Memsource project: $PROJECT_URL"
+
+    LIVE_EMAIL_BODY=$(
+        cat <<EOF
+Hi globalization team,
+
+Please translate the attached project for OCP $VERSION, sprint $SPRINT:
+
+  $PROJECT_URL
+
+Languages requested: $TARGET_LANGUAGES
+
+Thanks!
+EOF
+    )
+
+    echo ""
+    echo "=== Step 5: Sending the localization request email ==="
+    LIVE_MESSAGE=$(
+        cat <<EOF
+From: $LIVE_FROM
+To: localization-requests@redhat.com
+Cc: team-observability-ui@redhat.com
+Subject: Translation request: $PROJECT_NAME
+
+$LIVE_EMAIL_BODY
+EOF
+    )
+
+    if echo "$LIVE_MESSAGE" | "$SENDMAIL_BIN" -v -f "$LIVE_FROM" localization-requests@redhat.com team-observability-ui@redhat.com; then
+        echo "Localization request email submitted to sendmail successfully."
+        echo "This confirms local submission only, not confirmed delivery to the recipients' mailboxes."
+    else
+        echo "Error: sendmail failed to submit the localization request email." >&2
+        echo "The Memsource project was created and fully uploaded: $PROJECT_URL" >&2
+        echo "Send the request email manually:" >&2
+        echo "$LIVE_MESSAGE" >&2
+        exit 1
+    fi
+
+    echo ""
+    echo "=== Live localization request complete ==="
+    exit 0
+fi
 
 echo ""
 echo "=== Step 4: Memsource upload preview (no credentials, no API calls) ==="

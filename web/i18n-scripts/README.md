@@ -4,18 +4,49 @@ Translations for this project are managed using [Memsource](https://cloud.memsou
 
 ## Pre-requisites
 
-- Install the [unofficial Memsource CLI client](https://github.com/unofficial-memsource/memsource-cli-client#pip-install).
-- [Configure it with your Memsource login info](https://github.com/unofficial-memsource/memsource-cli-client#configuration-red-hat-enterprise-linux-derivatives).
+Uploading PO files (`memsource-upload.sh`, and `localization.sh --live`) talks
+directly to the Memsource REST API and only needs credentials, set as
+environment variables — see [Memsource credentials](#memsource-credentials)
+below.
 
-Once your login info is configured, you should be able to log in by running `source ~/.memsourcerc`.
+Downloading translations (`memsource-download.sh`) still uses the
+[unofficial Memsource CLI client](https://github.com/unofficial-memsource/memsource-cli-client#pip-install),
+[configured with your Memsource login info](https://github.com/unofficial-memsource/memsource-cli-client#configuration-red-hat-enterprise-linux-derivatives).
+Once configured, run `source ~/.memsourcerc` to authenticate it.
+
+## Memsource credentials
+
+Set these environment variables before running `memsource-upload.sh` or
+`localization.sh --live`:
+
+- `MEMSOURCE_USERNAME` / `MEMSOURCE_PASSWORD` — your Memsource login username
+  (not necessarily your email address) and password. Enter the password
+  interactively so it never lands in shell history, e.g.:
+
+  ```sh
+  export MEMSOURCE_USERNAME=<your-memsource-username>
+  read -rs MEMSOURCE_PASSWORD
+  export MEMSOURCE_PASSWORD
+  ```
+
+- `MEMSOURCE_TOKEN` — optional. If set, it is used directly and
+  `MEMSOURCE_USERNAME`/`MEMSOURCE_PASSWORD` are not needed; useful for CI,
+  where a short-lived token (or `MEMSOURCE_USERNAME`/`MEMSOURCE_PASSWORD`) can
+  be injected as a pipeline secret.
+
+These variables are read directly from the environment; nothing is ever
+auto-sourced from `~/.memsourcerc`. If you already source it for the CLI
+client (used by `memsource-download.sh`), make sure it also exports these
+same names. Credentials and tokens are never logged, and dry-run execution
+(the default) never reads or requires any of them.
 
 ## Translation workflow
 
 1. **Navigate to the `web` folder**: `cd web`
 1. **Generate english translations**: run `npm run i18n` to extract translatable strings from the codebase and generate/update the English translation files.
 1. **Commit english translations**: commit and push the updated English translation files to the repository.
-1. **Login to Memsource**: run `source ~/.memsourcerc` to authenticate the Memsource CLI client.
-1. **Upload to Memsource**: run `./i18n-scripts/memsource-upload.sh -v <version> -s <sprint>`, in which `<version>` is the OCP version and `<sprint>` is the current sprint, for example `./memsource-upload.sh -v 4.21 -s 258`. This will generate `.po` files required by Memsource for every language listed in `i18n-scripts/languages.sh` and upload them to Memsource. Every time translations are required a new project should be created in Memsource, this is handled automatically by the script.
+1. **Set Memsource credentials**: see [Memsource credentials](#memsource-credentials) above.
+1. **Upload to Memsource**: run `./i18n-scripts/memsource-upload.sh -v <version> -s <sprint>`, in which `<version>` is the OCP version and `<sprint>` is the current sprint, for example `./memsource-upload.sh -v 4.21 -s 258`. This will generate `.po` files required by Memsource for every language listed in `i18n-scripts/languages.sh`, validate them, and upload them to Memsource. A new project is always created; if a project with the exact same name already exists, the script stops and reports its link rather than reusing or merging into it.
 1. **Note the Memsource project link**: After the upload is complete, the script will output the Memsource project link. Make sure to copy it for the next step.
 1. **Translate in Memsource**: Send an email to the globalization team `localization-requests@redhat.com` with CC to `team-observability-ui@redhat.com` with the Memsource project link and request translation for the required languages.
 1. **Wait for translation completion**: Accessing memsource you can monitor the progress of the translations.
@@ -41,13 +72,39 @@ repository checkout, including any existing `po-files/`, is left untouched),
 validates them against the pending-translations report, and previews the
 Memsource project/upload and the localization request email.
 
-Dry-run execution is the only supported mode today, and is the default: you
-don't need to pass anything to get it, but `-n`/`--dry-run` are accepted
-explicitly too (e.g. for scripts/docs that prefer to be explicit). `--live` is
-reserved for a future live (non-dry-run) execution mode and is not implemented
-yet — it requires Memsource integration to land first, and today it always
-exits with an error. `--live` cannot be combined with `-n`/`--dry-run` or
-`--test-email`. Prerequisites: `node`, `npm`, `git`, `jq`.
+Dry-run is the default: you don't need to pass anything to get it, but
+`-n`/`--dry-run` are accepted explicitly too (e.g. for scripts/docs that
+prefer to be explicit). Prerequisites: `node`, `npm`, `git`, `jq`.
+
+### Live execution
+
+Pass `--live --live-from <address>` to actually create the Memsource project,
+upload the PO files, and send the real localization request email to the
+globalization team, instead of only previewing these steps:
+
+```sh
+export MEMSOURCE_USERNAME=<your-memsource-username>
+read -rs MEMSOURCE_PASSWORD
+export MEMSOURCE_PASSWORD
+./i18n-scripts/localization.sh -v 4.21 -s 258 --live --live-from you@redhat.com
+```
+
+- `--live-from <address>` is required with `--live` and has no default — it's
+  always the explicit sender of the real email, validated the same way as
+  `--test-email`'s address (single address, no header-injection characters).
+- Requires Memsource credentials (see
+  [Memsource credentials](#memsource-credentials) above); validated before
+  anything is created.
+- `--live` cannot be combined with `-n`/`--dry-run` or `--test-email`.
+- If a project with the exact computed name already exists, or if any file
+  fails to upload or import, the script exits non-zero, reports the project's
+  link (and, for an upload failure, the file that failed), and does **not**
+  send the localization request email or delete anything — recovery is
+  manual. The real email is only sent once every expected file and language
+  has been successfully uploaded and imported.
+- If the upload succeeds but sending the email itself fails, the script
+  reports the real (already-created) project link and prints the exact email
+  text to send manually — the upload itself is not retried or undone.
 
 ### Optional: sending a test email
 
