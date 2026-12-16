@@ -8,9 +8,14 @@
  */
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
+  QueryClient,
   QueryFunction,
   QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
   UseMutationResult,
   UseQueryOptions,
@@ -448,7 +453,7 @@ export const getGetAlertsQueryOptions = <
 >(
   params?: GetAlertsParams,
   options?: {
-    query?: UseQueryOptions<Awaited<ReturnType<typeof getAlerts>>, TError, TData>;
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlerts>>, TError, TData>>;
     request?: SecondParameter<typeof alertManagementFetch>;
   },
 ) => {
@@ -463,12 +468,73 @@ export const getGetAlertsQueryOptions = <
     Awaited<ReturnType<typeof getAlerts>>,
     TError,
     TData
-  > & { queryKey: QueryKey };
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
 };
 
 export type GetAlertsQueryResult = NonNullable<Awaited<ReturnType<typeof getAlerts>>>;
 export type GetAlertsQueryError = ErrorType<ErrorResponse>;
 
+export function useGetAlerts<
+  TData = Awaited<ReturnType<typeof getAlerts>>,
+  TError = ErrorType<ErrorResponse>,
+>({
+  params,
+  options,
+  queryClient,
+}: {
+  params: undefined | GetAlertsParams;
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlerts>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAlerts>>,
+          TError,
+          Awaited<ReturnType<typeof getAlerts>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  };
+  queryClient?: QueryClient;
+}): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetAlerts<
+  TData = Awaited<ReturnType<typeof getAlerts>>,
+  TError = ErrorType<ErrorResponse>,
+>({
+  params,
+  options,
+  queryClient,
+}?: {
+  params?: GetAlertsParams;
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlerts>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAlerts>>,
+          TError,
+          Awaited<ReturnType<typeof getAlerts>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  };
+  queryClient?: QueryClient;
+}): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetAlerts<
+  TData = Awaited<ReturnType<typeof getAlerts>>,
+  TError = ErrorType<ErrorResponse>,
+>({
+  params,
+  options,
+  queryClient,
+}?: {
+  params?: GetAlertsParams;
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlerts>>, TError, TData>>;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  };
+  queryClient?: QueryClient;
+}): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
  * @summary Get alerts
  */
@@ -479,16 +545,20 @@ export function useGetAlerts<
 >({
   params,
   options,
+  queryClient,
 }: {
   params?: GetAlertsParams;
   options?: {
-    query?: UseQueryOptions<Awaited<ReturnType<typeof getAlerts>>, TError, TData>;
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlerts>>, TError, TData>>;
     request?: SecondParameter<typeof alertManagementFetch>;
   };
-} = {}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  queryClient?: QueryClient;
+} = {}): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getGetAlertsQueryOptions(params, options);
 
-  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -572,7 +642,7 @@ export const getGetRulesQueryOptions = <
 >(
   params?: GetRulesParams,
   options?: {
-    query?: UseQueryOptions<Awaited<ReturnType<typeof getRules>>, TError, TData>;
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRules>>, TError, TData>>;
     request?: SecondParameter<typeof alertManagementFetch>;
   },
 ) => {
@@ -587,12 +657,73 @@ export const getGetRulesQueryOptions = <
     Awaited<ReturnType<typeof getRules>>,
     TError,
     TData
-  > & { queryKey: QueryKey };
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
 };
 
 export type GetRulesQueryResult = NonNullable<Awaited<ReturnType<typeof getRules>>>;
 export type GetRulesQueryError = ErrorType<ErrorResponse>;
 
+export function useGetRules<
+  TData = Awaited<ReturnType<typeof getRules>>,
+  TError = ErrorType<ErrorResponse>,
+>({
+  params,
+  options,
+  queryClient,
+}: {
+  params: undefined | GetRulesParams;
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRules>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRules>>,
+          TError,
+          Awaited<ReturnType<typeof getRules>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  };
+  queryClient?: QueryClient;
+}): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetRules<
+  TData = Awaited<ReturnType<typeof getRules>>,
+  TError = ErrorType<ErrorResponse>,
+>({
+  params,
+  options,
+  queryClient,
+}?: {
+  params?: GetRulesParams;
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRules>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRules>>,
+          TError,
+          Awaited<ReturnType<typeof getRules>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  };
+  queryClient?: QueryClient;
+}): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetRules<
+  TData = Awaited<ReturnType<typeof getRules>>,
+  TError = ErrorType<ErrorResponse>,
+>({
+  params,
+  options,
+  queryClient,
+}?: {
+  params?: GetRulesParams;
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRules>>, TError, TData>>;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  };
+  queryClient?: QueryClient;
+}): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
  * @summary Get alerting and recording rules
  */
@@ -603,16 +734,20 @@ export function useGetRules<
 >({
   params,
   options,
+  queryClient,
 }: {
   params?: GetRulesParams;
   options?: {
-    query?: UseQueryOptions<Awaited<ReturnType<typeof getRules>>, TError, TData>;
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRules>>, TError, TData>>;
     request?: SecondParameter<typeof alertManagementFetch>;
   };
-} = {}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  queryClient?: QueryClient;
+} = {}): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getGetRulesQueryOptions(params, options);
 
-  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -706,24 +841,24 @@ export type BulkUpdateAlertRulesMutationVariables = { data: BulkUpdateAlertRules
 /**
  * @summary Bulk update alert rules
  */
-export const useBulkUpdateAlertRules = <
-  TError = ErrorType<ErrorResponse>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof bulkUpdateAlertRules>>,
-    TError,
-    BulkUpdateAlertRulesMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof alertManagementFetch>;
-}): UseMutationResult<
+export const useBulkUpdateAlertRules = <TError = ErrorType<ErrorResponse>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof bulkUpdateAlertRules>>,
+      TError,
+      BulkUpdateAlertRulesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
   Awaited<ReturnType<typeof bulkUpdateAlertRules>>,
   TError,
   BulkUpdateAlertRulesMutationVariables,
   TContext
 > => {
-  return useMutation(useBulkUpdateAlertRulesMutationOptions(options));
+  return useMutation(useBulkUpdateAlertRulesMutationOptions(options), queryClient);
 };
 
 export const getBulkDeleteUserDefinedAlertRulesUrl = () => {
@@ -824,21 +959,24 @@ export type BulkDeleteUserDefinedAlertRulesMutationVariables = {
 export const useBulkDeleteUserDefinedAlertRules = <
   TError = ErrorType<ErrorResponse>,
   TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof bulkDeleteUserDefinedAlertRules>>,
-    TError,
-    BulkDeleteUserDefinedAlertRulesMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof alertManagementFetch>;
-}): UseMutationResult<
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof bulkDeleteUserDefinedAlertRules>>,
+      TError,
+      BulkDeleteUserDefinedAlertRulesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
   Awaited<ReturnType<typeof bulkDeleteUserDefinedAlertRules>>,
   TError,
   BulkDeleteUserDefinedAlertRulesMutationVariables,
   TContext
 > => {
-  return useMutation(useBulkDeleteUserDefinedAlertRulesMutationOptions(options));
+  return useMutation(useBulkDeleteUserDefinedAlertRulesMutationOptions(options), queryClient);
 };
 
 export const getCreateAlertRuleUrl = () => {
@@ -930,24 +1068,24 @@ export type CreateAlertRuleMutationVariables = { data: CreateAlertRuleRequest };
 /**
  * @summary Create an alert rule
  */
-export const useCreateAlertRule = <
-  TError = ErrorType<ErrorResponse>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof createAlertRule>>,
-    TError,
-    CreateAlertRuleMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof alertManagementFetch>;
-}): UseMutationResult<
+export const useCreateAlertRule = <TError = ErrorType<ErrorResponse>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createAlertRule>>,
+      TError,
+      CreateAlertRuleMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
   Awaited<ReturnType<typeof createAlertRule>>,
   TError,
   CreateAlertRuleMutationVariables,
   TContext
 > => {
-  return useMutation(useCreateAlertRuleMutationOptions(options));
+  return useMutation(useCreateAlertRuleMutationOptions(options), queryClient);
 };
 
 export const getUpdateAlertRuleUrl = (ruleId: string) => {
@@ -1040,24 +1178,24 @@ export type UpdateAlertRuleMutationVariables = { ruleId: string; data: UpdateAle
 /**
  * @summary Update a single alert rule
  */
-export const useUpdateAlertRule = <
-  TError = ErrorType<ErrorResponse>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof updateAlertRule>>,
-    TError,
-    UpdateAlertRuleMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof alertManagementFetch>;
-}): UseMutationResult<
+export const useUpdateAlertRule = <TError = ErrorType<ErrorResponse>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateAlertRule>>,
+      TError,
+      UpdateAlertRuleMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
   Awaited<ReturnType<typeof updateAlertRule>>,
   TError,
   UpdateAlertRuleMutationVariables,
   TContext
 > => {
-  return useMutation(useUpdateAlertRuleMutationOptions(options));
+  return useMutation(useUpdateAlertRuleMutationOptions(options), queryClient);
 };
 
 export const getDeleteAlertRuleUrl = (ruleId: string) => {
@@ -1128,24 +1266,24 @@ export type DeleteAlertRuleMutationVariables = { ruleId: string };
 /**
  * @summary Delete a single alert rule
  */
-export const useDeleteAlertRule = <
-  TError = ErrorType<ErrorResponse>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof deleteAlertRule>>,
-    TError,
-    DeleteAlertRuleMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof alertManagementFetch>;
-}): UseMutationResult<
+export const useDeleteAlertRule = <TError = ErrorType<ErrorResponse>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteAlertRule>>,
+      TError,
+      DeleteAlertRuleMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
   Awaited<ReturnType<typeof deleteAlertRule>>,
   TError,
   DeleteAlertRuleMutationVariables,
   TContext
 > => {
-  return useMutation(useDeleteAlertRuleMutationOptions(options));
+  return useMutation(useDeleteAlertRuleMutationOptions(options), queryClient);
 };
 
 export const getGetHealthUrl = () => {
@@ -1173,7 +1311,7 @@ export const getGetHealthQueryOptions = <
   TData = Awaited<ReturnType<typeof getHealth>>,
   TError = ErrorType<ErrorResponse>,
 >(options?: {
-  query?: UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>;
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>;
   request?: SecondParameter<typeof alertManagementFetch>;
 }) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
@@ -1187,12 +1325,67 @@ export const getGetHealthQueryOptions = <
     Awaited<ReturnType<typeof getHealth>>,
     TError,
     TData
-  > & { queryKey: QueryKey };
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
 };
 
 export type GetHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getHealth>>>;
 export type GetHealthQueryError = ErrorType<ErrorResponse>;
 
+export function useGetHealth<
+  TData = Awaited<ReturnType<typeof getHealth>>,
+  TError = ErrorType<ErrorResponse>,
+>({
+  options,
+  queryClient,
+}: {
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHealth>>,
+          TError,
+          Awaited<ReturnType<typeof getHealth>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  };
+  queryClient?: QueryClient;
+}): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetHealth<
+  TData = Awaited<ReturnType<typeof getHealth>>,
+  TError = ErrorType<ErrorResponse>,
+>({
+  options,
+  queryClient,
+}?: {
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHealth>>,
+          TError,
+          Awaited<ReturnType<typeof getHealth>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  };
+  queryClient?: QueryClient;
+}): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetHealth<
+  TData = Awaited<ReturnType<typeof getHealth>>,
+  TError = ErrorType<ErrorResponse>,
+>({
+  options,
+  queryClient,
+}?: {
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>;
+    request?: SecondParameter<typeof alertManagementFetch>;
+  };
+  queryClient?: QueryClient;
+}): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
  * @summary Get alerting health
  */
@@ -1202,15 +1395,19 @@ export function useGetHealth<
   TError = ErrorType<ErrorResponse>,
 >({
   options,
+  queryClient,
 }: {
   options?: {
-    query?: UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>;
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>;
     request?: SecondParameter<typeof alertManagementFetch>;
   };
-} = {}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  queryClient?: QueryClient;
+} = {}): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getGetHealthQueryOptions(options);
 
-  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

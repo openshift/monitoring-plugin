@@ -1,5 +1,5 @@
 import { TempoDatasource } from '@perses-dev/tempo-plugin';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { getProxyURLFor } from '@/features/tracing/hooks/api';
 import { TempoInstance } from '@/features/tracing/hooks/useTempoInstance';
@@ -32,6 +32,6 @@ export function useTagValues(
     // because the select box data goes from list of values -> undefined (during loading state) ->
     // list of values.
     // The select box values are refreshed because the absolute time range changes.
-    keepPreviousData: true,
+    placeholderData: keepPreviousData,
   });
 }

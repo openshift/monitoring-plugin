@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { keepPreviousData, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type FC } from 'react';
 
 import { ToastProvider } from '@/features/perses-dashboards/components/ToastProvider';
@@ -10,7 +10,7 @@ const queryClient = new QueryClient({
     queries: {
       refetchOnWindowFocus: false,
       retry: false,
-      keepPreviousData: true,
+      placeholderData: keepPreviousData,
     },
   },
 });

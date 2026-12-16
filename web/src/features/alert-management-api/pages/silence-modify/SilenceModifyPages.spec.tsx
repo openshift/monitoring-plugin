@@ -149,7 +149,9 @@ it('creates without defaults and invalidates the shared query on success', async
   expect(screen.getByRole('heading', { name: 'Create silence' })).toBeTruthy();
   expect(screen.getByTestId('defaults').textContent).toBe('{}');
   fireEvent.click(screen.getByText('Save'));
-  expect(invalidate).toHaveBeenCalledWith(['alert-management-api', 'cmo', 'silences']);
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: ['alert-management-api', 'cmo', 'silences'],
+  });
   await screen.findByRole('heading', { name: 'Silences' });
   expect(screen.getByTestId('location').textContent).toBe(
     '/monitoring/v2/management/silences?silenceID=saved-id',
