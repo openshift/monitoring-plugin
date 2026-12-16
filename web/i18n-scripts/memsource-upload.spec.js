@@ -37,6 +37,17 @@ afterEach(() => {
   }
 });
 
+beforeAll(() => {
+  try {
+    execFileSync('bash', ['-c', 'command -v jq']);
+  } catch {
+    throw new Error(
+      'jq is required to run this spec file (memsource-upload.sh shells out to it) - see ' +
+        'the Prerequisites note in i18n-scripts/README.md.',
+    );
+  }
+});
+
 function buildFixtureRoot() {
   const root = mkTempRoot();
   execFileSync('git', ['init', '-q'], { cwd: root });
@@ -129,6 +140,42 @@ function buildFakeUploadProjectScript({
   );
 }
 
+function buildBarrierUploadProjectScript({ argsFile, readyFile, releaseFile, uid = 'race-winner' }) {
+  const recordArgs =
+    `require('fs').writeFileSync(${JSON.stringify(argsFile)}, ` +
+    `JSON.stringify(process.argv.slice(2)));\n`;
+  const result = {
+    uid,
+    url: `https://cloud.memsource.com/web/project2/show/${uid}`,
+    languages: { es: ['ns'] },
+  };
+  return (
+    `#!/usr/bin/env node\n${recordArgs}` +
+    `const fs = require('fs');\n` +
+    `const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\n` +
+    `fs.writeFileSync(${JSON.stringify(readyFile)}, '');\n` +
+    `(async () => {\n` +
+    `  const deadline = Date.now() + 10000;\n` +
+    `  while (!fs.existsSync(${JSON.stringify(releaseFile)})) {\n` +
+    `    if (Date.now() > deadline) { console.error('barrier release timed out'); process.exit(1); }\n` +
+    `    await sleep(20);\n` +
+    `  }\n` +
+    `  console.log(${JSON.stringify(JSON.stringify(result))});\n` +
+    `})();\n`
+  );
+}
+
+// Bounded async poll (not a busy-wait), so this returns as soon as filePath appears.
+async function waitForFile(filePath, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!fs.existsSync(filePath)) {
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out waiting for ${filePath} to appear.`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 // Credentials default to a fake token so existing behavioral tests don't need to care
 // about the (separately tested) credential check; tests of that check override it.
 const BASE_ENV = { ...process.env };
@@ -197,25 +244,31 @@ describe('memsource-upload.sh: pre-existing po-files/ guard', () => {
   });
 
   it("when two executions race, exactly one wins and the loser never deletes the winner's files", async () => {
-    const argsFile = path.join(mkTempRoot(), 'args.json');
+    const barrierDir = mkTempRoot();
+    const argsFile = path.join(barrierDir, 'args.json');
+    const readyFile = path.join(barrierDir, 'ready');
+    const releaseFile = path.join(barrierDir, 'release');
     const root = buildFixtureRepo({
       ...PENDING_FIXTURE,
-      uploadProjectScript: buildFakeUploadProjectScript({ argsFile, uid: 'race-winner' }),
+      uploadProjectScript: buildBarrierUploadProjectScript({ argsFile, readyFile, releaseFile }),
     });
 
-    const [a, b] = await Promise.all([
-      runAsync(root, ['-v', '4.21', '-s', '258']),
-      runAsync(root, ['-v', '4.21', '-s', '258']),
-    ]);
+    const winnerPromise = runAsync(root, ['-v', '4.21', '-s', '258']);
+    let winner;
+    try {
+      await waitForFile(readyFile);
+      const loser = await runAsync(root, ['-v', '4.21', '-s', '258']);
 
-    const succeeded = [a, b].filter((r) => r.status === 0);
-    const failed = [a, b].filter((r) => r.status !== 0);
-    expect(succeeded).toHaveLength(1);
-    expect(failed).toHaveLength(1);
-    // Lost either at the pre-existing check or at the atomic mkdir itself - both mean
-    // the loser never owned po-files/ and never registered a cleanup trap for it.
-    expect(failed[0].stderr).toMatch(/po-files\/ already exists|could not create po-files/);
-    expect(succeeded[0].stdout).toMatch(/Uploaded PO files to Memsource/);
+      expect(loser.status).not.toBe(0);
+      expect(loser.stderr).toMatch(/po-files\/ already exists|could not create po-files/);
+      expect(fs.existsSync(path.join(root, 'po-files'))).toBe(true); // winner still holds it
+    } finally {
+      fs.writeFileSync(releaseFile, '');
+      winner = await winnerPromise;
+    }
+
+    expect(winner.status).toBe(0);
+    expect(winner.stdout).toMatch(/Uploaded PO files to Memsource/);
     expect(fs.existsSync(path.join(root, 'po-files'))).toBe(false);
   }, 20000);
 });

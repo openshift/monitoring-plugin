@@ -7,7 +7,10 @@ const path = require('path');
 const { i18nextToPo } = require('i18next-conv');
 const minimist = require('minimist');
 const { countPoFile } = require('./validate-po-output');
-const { localeDirFor } = require('./check-pending-translations');
+const { localeDirFor, LANGUAGE_CODE_PATTERN } = require('./check-pending-translations');
+
+// -f builds filesystem paths below, so "/" or ".." must be rejected up front.
+const NAMESPACE_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 function removeValues(i18nFile, filePath) {
   const file = require(i18nFile);
@@ -121,6 +124,20 @@ async function main() {
     console.log('Invalid arguments. Use -h for help.');
     process.exitCode = 1;
     return;
+  }
+
+  if (!LANGUAGE_CODE_PATTERN.test(args.language)) {
+    console.log(`Invalid -l/--language "${args.language}". Use -h for help.`);
+    process.exitCode = 1;
+    return;
+  }
+
+  for (const fileName of files) {
+    if (!NAMESPACE_PATTERN.test(fileName)) {
+      console.log(`Invalid -f/--files "${fileName}". Use -h for help.`);
+      process.exitCode = 1;
+      return;
+    }
   }
 
   for (const fileName of files) {

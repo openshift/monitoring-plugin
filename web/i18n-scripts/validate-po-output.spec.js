@@ -35,8 +35,9 @@ function writePoFile(filePath, entries) {
     };
   }
 
+  const headers = { 'plural-forms': 'nplurals=2; plural=(n != 1);' };
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, po.compile({ charset: 'utf-8', headers: {}, translations }));
+  fs.writeFileSync(filePath, po.compile({ charset: 'utf-8', headers, translations }));
 }
 
 describe('countPoFile', () => {
@@ -54,6 +55,17 @@ describe('countPoFile', () => {
     writePoFile(file, { partial: ['', 'translated plural'], empty: ['', ''] });
 
     expect(countPoFile(file)).toEqual({ total: 2, untranslated: 1 });
+  });
+
+  it('rejects an entry missing msgstr entirely, but accepts an explicit empty msgstr', () => {
+    const root = mkTempRoot();
+    const missing = path.join(root, 'missing-msgstr.po');
+    fs.writeFileSync(missing, 'msgid ""\nmsgstr ""\n\nmsgid "a"\n');
+    expect(() => countPoFile(missing)).toThrow(/not valid PO content/);
+
+    const empty = path.join(root, 'empty-msgstr.po');
+    fs.writeFileSync(empty, 'msgid ""\nmsgstr ""\n\nmsgid "a"\nmsgstr ""\n');
+    expect(countPoFile(empty)).toEqual({ total: 1, untranslated: 1 });
   });
 
   it('throws when the PO file does not exist', () => {
@@ -226,6 +238,27 @@ describe('validatePoOutput', () => {
     expect(result.languages.fr.status).toBe('error');
     expect(result.languages.fr.namespaces.good.status).toBe('ok');
     expect(result.languages.fr.namespaces.bad.status).toBe('error');
+  });
+
+  it('keeps a namespace literally named "__proto__" as its own entry, surviving validation', () => {
+    const root = mkTempRoot();
+    writePoFile(path.join(root, 'po-files', 'fr', '__proto__.po'), { a: '' });
+    writePoFile(path.join(root, 'po-files', 'fr', 'nav.po'), { home: 'Accueil' });
+
+    const namespaces = {
+      nav: { pending: 0, totalKeys: 1 },
+      ['__proto__']: { pending: 1, totalKeys: 1 },
+    };
+    const pendingReport = { languages: { fr: { namespaces } } };
+
+    const result = validatePoOutput({ poFilesDir: path.join(root, 'po-files'), pendingReport });
+
+    expect(result.ok).toBe(true);
+    expect(Object.keys(result.languages.fr.namespaces).sort()).toEqual(['__proto__', 'nav']);
+    expect(result.languages.fr.namespaces.__proto__.status).toBe('ok');
+
+    const roundTripped = JSON.parse(JSON.stringify(result));
+    expect(Object.keys(roundTripped.languages.fr.namespaces).sort()).toEqual(['__proto__', 'nav']);
   });
 
   it('throws (hard failure) when an expected PO file is missing entirely', () => {

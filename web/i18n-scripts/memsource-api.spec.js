@@ -30,6 +30,17 @@ function jsonResponse(status, body) {
   };
 }
 
+// Uses the real Response#json() so the thrown SyntaxError matches production exactly.
+function malformedJsonResponse(status, rawText) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: `status ${status}`,
+    json: () => new Response(rawText).json(),
+    text: async () => rawText,
+  };
+}
+
 function queueFetch(responses) {
   const calls = [];
   const queue = [...responses];
@@ -570,6 +581,51 @@ describe('error messages never leak credentials', () => {
     expect(caught).toBeDefined();
     expect(caught.message).toMatch(/\[REDACTED\]/);
     expect(caught.message).not.toMatch(/super-secret-token/);
+  });
+
+  it.each([
+    ['short token', 'tok'],
+    ['long token', 'a-very-long-super-secret-token-value-1234567890'],
+    ['unknown sensitive content', 'ssn=123-45-6789; internal-host=10.0.0.5'],
+  ])(
+    'never echoes response content into the error on a malformed 2xx body (%s)',
+    async (_label, body) => {
+      queueFetch([malformedJsonResponse(200, body)]);
+
+      let caught;
+      try {
+        await createProjectFromTemplate('super-secret-token', { name: 'x', templateUid: 't' });
+      } catch (e) {
+        caught = e;
+      }
+
+      expect(caught).toBeDefined();
+      expect(caught.message).toBe(
+        'Memsource API POST /v2/projects/applyTemplate/t returned a response that is not valid JSON.',
+      );
+      expect(caught.message).not.toContain(body);
+    },
+  );
+
+  it.each([
+    ['short password', 'pw'],
+    ['long password', 'a-very-long-super-secret-password-value-1234567890'],
+    ['unknown sensitive content', 'ssn=123-45-6789; internal-host=10.0.0.5'],
+  ])('never echoes response content into the login error on a malformed 2xx body (%s)', async (_label, body) => {
+    process.env.MEMSOURCE_USERNAME = 'user@example.com';
+    process.env.MEMSOURCE_PASSWORD = 'secretpw';
+    queueFetch([malformedJsonResponse(200, body)]);
+
+    let caught;
+    try {
+      await login();
+    } catch (e) {
+      caught = e;
+    }
+
+    expect(caught).toBeDefined();
+    expect(caught.message).toBe('Memsource login returned a response that is not valid JSON.');
+    expect(caught.message).not.toContain(body);
   });
 
   it('redacts the password if login fails with a network error that echoes it back', async () => {

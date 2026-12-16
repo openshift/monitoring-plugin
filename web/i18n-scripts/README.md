@@ -80,6 +80,10 @@ Dry-run is the default: you don't need to pass anything to get it, but
 `-n`/`--dry-run` are accepted explicitly too (e.g. for scripts/docs that
 prefer to be explicit). Prerequisites: `node`, `npm`, `git`, `jq`.
 
+`jq` is also required to run `npm run test:unit` from `web`: `localization.spec.js`
+and `memsource-upload.spec.js` run `localization.sh`/`memsource-upload.sh` as real
+subprocesses, and fail fast with a clear error if `jq` is missing.
+
 ### Live execution
 
 Pass `--live --live-from <address>` to actually create the Memsource project,

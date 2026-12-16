@@ -27,7 +27,7 @@ const LANGUAGE_CODE_PATTERN = /^[a-z]{2,3}(-[a-z]{2,3})?$/;
 // anything else between the parens is rejected rather than silently skipped.
 function parseLanguagesFile(languagesShPath) {
   const content = fs.readFileSync(languagesShPath, 'utf8');
-  const arrayMatch = content.match(/LANGUAGES=\(([^)]*)\)/);
+  const arrayMatch = content.match(/^[ \t]*(?:export[ \t]+)?LANGUAGES=\(([^)]*)\)/m);
 
   if (!arrayMatch) {
     throw new Error(`Could not find a LANGUAGES=(...) array in ${languagesShPath}`);
@@ -174,7 +174,7 @@ function computePendingReport(options = {}) {
     let missing = 0;
     let empty = 0;
     let stale = 0;
-    const namespaces = {};
+    const namespaces = Object.create(null);
 
     for (const nsFile of namespaceFiles) {
       // When targetDir doesn't exist, pass it through as-is; diffNamespace treats any
@@ -286,4 +286,5 @@ module.exports = {
   localeDirFor,
   diffNamespace,
   assertValidCatalog,
+  LANGUAGE_CODE_PATTERN,
 };

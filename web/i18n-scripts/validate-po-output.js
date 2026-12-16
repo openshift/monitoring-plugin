@@ -21,7 +21,7 @@ function countPoFile(poFilePath) {
 
   let parsed;
   try {
-    parsed = po.parse(fs.readFileSync(poFilePath));
+    parsed = po.parse(fs.readFileSync(poFilePath), { validation: true });
   } catch (e) {
     throw new Error(`Expected PO file is not valid PO content: ${poFilePath}: ${e.message}`);
   }
@@ -86,7 +86,7 @@ function validatePoOutput({ poFilesDir, pendingReport }) {
 
   for (const lang of Object.keys(pendingReport.languages)) {
     const reportedLang = pendingReport.languages[lang];
-    const namespaces = {};
+    const namespaces = Object.create(null);
     let langStatus = 'ok';
 
     for (const ns of Object.keys(reportedLang.namespaces)) {

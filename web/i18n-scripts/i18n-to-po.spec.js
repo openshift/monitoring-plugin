@@ -143,6 +143,31 @@ describe('i18n-to-po.js: exit-code propagation and per-file validation', () => {
     expect(result.stdout).toMatch(/Invalid arguments/);
   });
 
+  it('rejects a path-traversal namespace instead of overwriting/deleting another locale', () => {
+    const root = buildFixture({
+      englishCatalog: { a: 'A' },
+      localeDir: 'es',
+      existingCatalog: { a: 'A real translation' },
+    });
+
+    const result = runCli(root, ['-f', '../es/ns', '-l', 'es']);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toMatch(/Invalid -f/);
+    expect(fs.readFileSync(path.join(root, 'locales', 'es', 'ns.json'), 'utf8')).toContain(
+      'A real translation',
+    );
+  });
+
+  it('rejects a language code containing path separators', () => {
+    const root = buildFixture({ englishCatalog: { a: 'A' } });
+
+    const result = runCli(root, ['-f', 'ns', '-l', '../../etc']);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toMatch(/Invalid -l/);
+  });
+
   it('fails with a non-zero exit code when invoked with no arguments at all', () => {
     const root = buildFixture({ englishCatalog: { a: 'A' } });
 

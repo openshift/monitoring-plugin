@@ -125,6 +125,17 @@ describe('parseLanguagesFile', () => {
 
     expect(parseLanguagesFile(languagesShPath)).toEqual(['zh-cn']);
   });
+
+  it('ignores a commented-out LANGUAGES example and matches the active assignment', () => {
+    const root = mkTempRoot();
+    const languagesShPath = path.join(root, 'languages.sh');
+    fs.writeFileSync(
+      languagesShPath,
+      "#!/bin/bash\n# Example: LANGUAGES=( 'fr' )\n\nexport LANGUAGES=( 'ja' 'zh-cn' 'ko' 'fr' 'es' )\n",
+    );
+
+    expect(parseLanguagesFile(languagesShPath)).toEqual(['ja', 'zh-cn', 'ko', 'fr', 'es']);
+  });
 });
 
 describe('assertValidCatalog', () => {
@@ -383,6 +394,28 @@ describe('computePendingReport', () => {
 
     expect(report.languages.es.missing).toBe(1);
     expect(report.languages.es.pending).toBe(1);
+  });
+
+  it('keeps a namespace literally named "__proto__" as its own entry, surviving JSON serialization', () => {
+    const fixture = makeFixture({
+      languages: ["'es'"],
+      namespaces: {
+        '__proto__.json': { en: { a: 'A' }, es: {} },
+        'nav.json': { en: { home: 'Home' }, es: { home: 'Inicio' } },
+      },
+    });
+
+    const report = computePendingReport(fixture);
+    const namespaces = report.languages.es.namespaces;
+
+    expect(Object.keys(namespaces).sort()).toEqual(['__proto__', 'nav']);
+    expect(namespaces.__proto__.pending).toBe(1);
+    expect(namespaces.nav.pending).toBe(0);
+
+    // Round-trip through JSON, exactly as the real CLI writes/reads --json reports.
+    const roundTripped = JSON.parse(JSON.stringify(report));
+    expect(Object.keys(roundTripped.languages.es.namespaces).sort()).toEqual(['__proto__', 'nav']);
+    expect(roundTripped.languages.es.namespaces.__proto__.pending).toBe(1);
   });
 
   it('rejects a non-object English catalog', () => {

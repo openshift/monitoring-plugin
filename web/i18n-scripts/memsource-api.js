@@ -84,7 +84,11 @@ async function apiFetch(
   }
 
   if (res.status === 204) return null;
-  return res.json();
+  try {
+    return await res.json();
+  } catch {
+    throw new Error(`Memsource API ${method} ${apiPath} returned a response that is not valid JSON.`);
+  }
 }
 
 async function login() {
@@ -120,7 +124,12 @@ async function login() {
     throw new Error(`Memsource login failed: HTTP ${res.status} ${res.statusText}`);
   }
 
-  const data = await res.json();
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error('Memsource login returned a response that is not valid JSON.');
+  }
   if (!data || !data.token) {
     throw new Error('Memsource login succeeded but no token was returned.');
   }

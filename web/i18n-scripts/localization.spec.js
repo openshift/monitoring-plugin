@@ -38,6 +38,17 @@ afterEach(() => {
   }
 });
 
+beforeAll(() => {
+  try {
+    execFileSync('bash', ['-c', 'command -v jq']);
+  } catch {
+    throw new Error(
+      'jq is required to run this spec file (localization.sh shells out to it) - see the ' +
+        'Prerequisites note in i18n-scripts/README.md.',
+    );
+  }
+});
+
 // catalogs: { en: {...}, <langDir>: {...}, ... } - one flat namespace file per language.
 // i18nToPoScript overrides the fixture's package.json "i18n:to-po" script, so tests can
 // simulate a failing or slow/invalid exporter without touching the real i18n-to-po.js.
@@ -121,6 +132,27 @@ function buildFakeSendmail(exitCode = 0) {
   fs.writeFileSync(path.join(binDir, 'sendmail'), script);
   fs.chmodSync(path.join(binDir, 'sendmail'), 0o755);
   return { binDir, argsFile, stdinFile };
+}
+
+function pathWithoutSendmail() {
+  return (process.env.PATH || '')
+    .split(path.delimiter)
+    .filter(Boolean)
+    .map((dir) => {
+      if (!fs.existsSync(path.join(dir, 'sendmail'))) return dir;
+      const shadow = fs.mkdtempSync(path.join(os.tmpdir(), 'no-sendmail-'));
+      fixtureRoots.push(shadow);
+      for (const entry of fs.readdirSync(dir)) {
+        if (entry === 'sendmail') continue;
+        try {
+          fs.symlinkSync(path.join(dir, entry), path.join(shadow, entry));
+        } catch {
+          // best-effort: a handful of unreadable/odd entries shouldn't break the shadow dir
+        }
+      }
+      return shadow;
+    })
+    .join(path.delimiter);
 }
 
 describe('localization.sh: argument validation', () => {
@@ -603,20 +635,18 @@ describe('localization.sh: --test-email', () => {
 
   it('fails clearly when sendmail cannot be found on PATH', () => {
     const root = buildFixtureRepo(PENDING_FIXTURE);
-    // Keep every real PATH entry needed for bash/node/npm/git/jq/coreutils to work,
-    // but drop any directory that actually contains a "sendmail" executable, so the
-    // real machine's sendmail (if any) cannot be found - without having to guess or
-    // reconstruct a minimal PATH from scratch.
-    const filteredPath = (process.env.PATH || '')
-      .split(path.delimiter)
-      .filter((dir) => dir && !fs.existsSync(path.join(dir, 'sendmail')))
-      .join(path.delimiter);
+    const noSendmailPath = pathWithoutSendmail();
+
+    // Verify independently of the script's own check: sendmail must be unresolvable.
+    expect(() =>
+      execFileSync('bash', ['-c', 'command -v sendmail'], { env: { PATH: noSendmailPath } }),
+    ).toThrow();
 
     const result = runDryRun(
       root,
       ['-v', '4.21', '-s', '258', '-n', '--test-email', 'test@example.com'],
       {
-        PATH: filteredPath,
+        PATH: noSendmailPath,
       },
     );
 
