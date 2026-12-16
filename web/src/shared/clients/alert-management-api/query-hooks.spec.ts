@@ -25,6 +25,7 @@ it('accepts only options without a placeholder for params', () => {
 
   expect(useQuery).toHaveBeenLastCalledWith(
     expect.objectContaining({ queryKey: ['/rules'], refetchInterval: 30_000 }),
+    undefined,
   );
 });
 
@@ -41,6 +42,7 @@ it('accepts params and options together for the generated alerts hook', () => {
 
   expect(useQuery).toHaveBeenLastCalledWith(
     expect.objectContaining({ queryKey: ['/alerts', params], enabled: false }),
+    undefined,
   );
 });
 
@@ -49,6 +51,7 @@ it('uses the same options shape for a query without params', () => {
 
   expect(useQuery).toHaveBeenLastCalledWith(
     expect.objectContaining({ queryKey: ['/health'], refetchInterval: false }),
+    undefined,
   );
 });
 
