@@ -1,13 +1,8 @@
 /* eslint-disable no-undef */
 /* eslint-disable @typescript-eslint/no-require-imports */
 
-// Minimal Memsource (Phrase TMS) REST API client: https://developers.phrase.com/en/api/tms.
-// Uses Node's built-in global fetch - no new dependency. Every call has a bounded
-// timeout. Job/project creation (POST) is never automatically retried for any reason,
-// including HTTP 429: a timeout, network error, or rate-limit response on a
-// non-idempotent call leaves the actual server-side outcome unknown, and Phrase does
-// not document these endpoints as safe to retry. GET calls (lookups, import-status
-// polling) have no side effects and are polled under their own bounded timeout.
+// Memsource (Phrase TMS) REST API client: https://developers.phrase.com/en/api/tms. Job/
+// project-creation POSTs are never retried, even on 429: the server-side outcome is unknown.
 
 const fs = require('fs');
 const path = require('path');
@@ -15,15 +10,12 @@ const path = require('path');
 const BASE_URL = 'https://cloud.memsource.com/web/api2';
 const REQUEST_TIMEOUT_MS = 30_000;
 const IMPORT_POLL_INTERVAL_MS = 2_000;
-const IMPORT_POLL_TIMEOUT_MS = 60_000;
+const DEFAULT_IMPORT_POLL_TIMEOUT_MS = 300_000;
+const MAX_TIMER_MS = 2_147_483_647; // setTimeout/AbortSignal.timeout's 32-bit signed-int limit
 const PROJECT_LIST_PAGE_SIZE = 50;
 
-// Phrase TMS target-language codes use underscores (e.g. "zh_cn"), but this repo's own
-// convention (languages.sh, po-files/<lang>/ directory names, the existing
-// MEMSOURCE_TO_LOCALE_DIR map in i18n-to-po.js/check-pending-translations.js) uses a
-// hyphen ("zh-cn"). This is the only known divergence, confirmed against the "OCP UI"
-// template's actual targetLangs; every other supported language (ja, ko, fr, es) is
-// identical in both notations.
+// Phrase TMS stores zh-cn's target-language code with an underscore ("zh_cn"); every
+// other supported language is identical in both notations.
 const MEMSOURCE_API_LANG = {
   'zh-cn': 'zh_cn',
 };
@@ -34,6 +26,22 @@ function apiLangFor(lang) {
 
 function projectUrl(uid) {
   return `https://cloud.memsource.com/web/project2/show/${uid}`;
+}
+
+// Throws rather than silently falling back: a value above MAX_TIMER_MS wraps around in
+// Node's timers and fires almost immediately instead of waiting as configured.
+function resolveImportTimeoutMs() {
+  const raw = process.env.MEMSOURCE_IMPORT_TIMEOUT_MS;
+  if (raw === undefined || raw === '') return DEFAULT_IMPORT_POLL_TIMEOUT_MS;
+
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0 || value > MAX_TIMER_MS) {
+    throw new Error(
+      `MEMSOURCE_IMPORT_TIMEOUT_MS must be a positive integer (ms) up to ${MAX_TIMER_MS}, ` +
+        `got "${raw}".`,
+    );
+  }
+  return value;
 }
 
 function redact(text, secrets) {
@@ -173,7 +181,7 @@ async function waitForImport(
   token,
   projectUid,
   jobUid,
-  { intervalMs = IMPORT_POLL_INTERVAL_MS, timeoutMs = IMPORT_POLL_TIMEOUT_MS } = {},
+  { intervalMs = IMPORT_POLL_INTERVAL_MS, timeoutMs = resolveImportTimeoutMs() } = {},
 ) {
   const deadline = Date.now() + timeoutMs;
 
@@ -196,9 +204,8 @@ async function waitForImport(
 
     const status = job.importStatus && job.importStatus.status;
 
-    // Re-check the deadline now that the response has actually arrived, before trusting
-    // any status it reports: a response that took long enough to land after the
-    // deadline must not be accepted as success just because its payload says OK.
+    // Re-check the deadline after the response lands: one that arrives late must not be
+    // accepted as success just because its payload says OK.
     const remainingAfterResponse = deadline - Date.now();
     if (remainingAfterResponse <= 0) {
       throw new Error(
@@ -278,6 +285,7 @@ async function createJob(token, { projectUid, apiLang, filePath, pollIntervalMs,
 module.exports = {
   apiLangFor,
   projectUrl,
+  resolveImportTimeoutMs,
   login,
   findProjectByName,
   createProjectFromTemplate,

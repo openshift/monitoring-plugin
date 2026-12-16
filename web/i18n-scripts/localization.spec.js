@@ -20,6 +20,8 @@ const REAL_SCRIPT_FILES = [
   'i18n-to-po.js',
   'check-pending-translations.js',
   'validate-po-output.js',
+  'memsource-upload-project.js',
+  'memsource-api.js',
 ];
 
 const fixtureRoots = [];
@@ -276,6 +278,21 @@ describe('localization.sh: pending translations exist', () => {
     expect(fs.existsSync(workspaceMatch[1])).toBe(false);
   }, 20000);
 
+  it('shows the real memsource-upload-project.js template uid in the dry-run preview', () => {
+    const root = buildFixtureRepo({
+      languages: ['es'],
+      catalogs: { en: { a: 'A', b: 'B' }, es: { a: 'A es' } },
+    });
+    const { TEMPLATE_UID } = require('./memsource-upload-project');
+
+    const result = runDryRun(root, ['-v', '4.21', '-s', '258', '-n']);
+
+    expect(result.status).toBe(0);
+    // Single source of truth: the dry-run preview must never drift from the uid
+    // memsource-upload-project.js actually uses for --live.
+    expect(result.stdout).toMatch(`Template UID: ${TEMPLATE_UID}`);
+  }, 20000);
+
   it('preserves a pre-existing po-files directory in the fixture repository', () => {
     const root = buildFixtureRepo({
       languages: ['es'],
@@ -309,6 +326,62 @@ describe('localization.sh: pending translations exist', () => {
     expect(result.stdout).toMatch(/zh-cn\s+ns\s+2\s+1\s+1\s+ok/);
     expect(result.stdout).toMatch(/Dry run complete/);
   }, 20000);
+
+  it('fails clearly, without any network/CLI side effects, when memsource-upload-project.js exports an invalid uid', () => {
+    const root = buildFixtureRepo({
+      languages: ['es'],
+      catalogs: { en: { a: 'A', b: 'B' }, es: { a: 'A es' } },
+      extraFiles: {
+        'i18n-scripts/memsource-upload-project.js':
+          'module.exports = { TEMPLATE_UID: "bad uid!" };\n',
+      },
+    });
+
+    const result = runDryRun(root, ['-v', '4.21', '-s', '258', '-n']);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/exported an invalid template uid/i);
+  }, 20000);
+
+  it('fails clearly when memsource-upload-project.js itself fails to load', () => {
+    const root = buildFixtureRepo({
+      languages: ['es'],
+      catalogs: { en: { a: 'A', b: 'B' }, es: { a: 'A es' } },
+      extraFiles: {
+        'i18n-scripts/memsource-upload-project.js': 'throw new Error("boom");\n',
+      },
+    });
+
+    const result = runDryRun(root, ['-v', '4.21', '-s', '258', '-n']);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/could not load the Memsource template UID/);
+  }, 20000);
+
+  it.each([
+    ['module.exports = {};\n', 'a missing TEMPLATE_UID export'],
+    ['module.exports = { TEMPLATE_UID: null };\n', 'a null TEMPLATE_UID'],
+    ['module.exports = { TEMPLATE_UID: 169304 };\n', 'a numeric TEMPLATE_UID'],
+    ['module.exports = { TEMPLATE_UID: "" };\n', 'an empty-string TEMPLATE_UID'],
+  ])(
+    // console.log(undefined/null/169304) would print a string matching a naive shell
+    // regex; validation must check the real JS value's type, not the printed text.
+    'rejects %s (%s) instead of printing it as if it were valid',
+    (fileContent) => {
+      const root = buildFixtureRepo({
+        languages: ['es'],
+        catalogs: { en: { a: 'A', b: 'B' }, es: { a: 'A es' } },
+        extraFiles: { 'i18n-scripts/memsource-upload-project.js': fileContent },
+      });
+
+      const result = runDryRun(root, ['-v', '4.21', '-s', '258', '-n']);
+
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).not.toMatch(/Template UID:/);
+      expect(result.stderr).toMatch(/could not load the Memsource template UID/);
+    },
+    20000,
+  );
 });
 
 describe('localization.sh: end-to-end failures', () => {

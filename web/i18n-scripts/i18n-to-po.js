@@ -7,6 +7,7 @@ const path = require('path');
 const { i18nextToPo } = require('i18next-conv');
 const minimist = require('minimist');
 const { countPoFile } = require('./validate-po-output');
+const { localeDirFor } = require('./check-pending-translations');
 
 function removeValues(i18nFile, filePath) {
   const file = require(i18nFile);
@@ -19,20 +20,7 @@ function removeValues(i18nFile, filePath) {
     updatedFile[keys[i]] = '';
   }
 
-  const tmpFile = fs.openSync(filePath, 'w');
-
-  fs.writeFileSync(tmpFile, JSON.stringify(updatedFile, null, 2));
-}
-
-// Mirrors memsource-download.sh's zh-cn -> zh handling: Memsource's zh-cn target
-// language has no locales/zh-cn/ directory on disk, since i18next doesn't treat it as
-// a separate dialect - the existing translations live in locales/zh/ instead.
-const MEMSOURCE_TO_LOCALE_DIR = {
-  'zh-cn': 'zh',
-};
-
-function localeDirFor(memsourceLang) {
-  return MEMSOURCE_TO_LOCALE_DIR[memsourceLang] || memsourceLang;
+  fs.writeFileSync(filePath, JSON.stringify(updatedFile, null, 2));
 }
 
 function consolidateWithExistingTranslations(filePath, fileName, language) {

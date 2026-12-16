@@ -14,6 +14,7 @@ const { po } = require('gettext-parser');
 
 const SCRIPT_PATH = path.join(__dirname, 'i18n-to-po.js');
 const VALIDATE_SCRIPT_PATH = path.join(__dirname, 'validate-po-output.js');
+const CHECK_PENDING_SCRIPT_PATH = path.join(__dirname, 'check-pending-translations.js');
 const EXPORT_POS_SCRIPT_PATH = path.join(__dirname, 'export-pos.sh');
 const REAL_NODE_MODULES = path.join(__dirname, '..', 'node_modules');
 
@@ -37,6 +38,10 @@ function buildFixture({ englishCatalog, localeDir, existingCatalog }) {
   fs.mkdirSync(path.join(root, 'i18n-scripts'), { recursive: true });
   fs.copyFileSync(SCRIPT_PATH, path.join(root, 'i18n-scripts', 'i18n-to-po.js'));
   fs.copyFileSync(VALIDATE_SCRIPT_PATH, path.join(root, 'i18n-scripts', 'validate-po-output.js'));
+  fs.copyFileSync(
+    CHECK_PENDING_SCRIPT_PATH,
+    path.join(root, 'i18n-scripts', 'check-pending-translations.js'),
+  );
   fs.symlinkSync(REAL_NODE_MODULES, path.join(root, 'node_modules'));
 
   fs.mkdirSync(path.join(root, 'locales', 'en'), { recursive: true });
@@ -285,6 +290,10 @@ describe('i18n-to-po.js: failure propagation through export-pos.sh', () => {
     fs.mkdirSync(path.join(root, 'i18n-scripts'), { recursive: true });
     fs.copyFileSync(SCRIPT_PATH, path.join(root, 'i18n-scripts', 'i18n-to-po.js'));
     fs.copyFileSync(VALIDATE_SCRIPT_PATH, path.join(root, 'i18n-scripts', 'validate-po-output.js'));
+    fs.copyFileSync(
+      CHECK_PENDING_SCRIPT_PATH,
+      path.join(root, 'i18n-scripts', 'check-pending-translations.js'),
+    );
     fs.copyFileSync(EXPORT_POS_SCRIPT_PATH, path.join(root, 'i18n-scripts', 'export-pos.sh'));
     fs.chmodSync(path.join(root, 'i18n-scripts', 'export-pos.sh'), 0o755);
     fs.writeFileSync(

@@ -33,6 +33,10 @@ Set these environment variables before running `memsource-upload.sh` or
   `MEMSOURCE_USERNAME`/`MEMSOURCE_PASSWORD` are not needed; useful for CI,
   where a short-lived token (or `MEMSOURCE_USERNAME`/`MEMSOURCE_PASSWORD`) can
   be injected as a pipeline secret.
+- `MEMSOURCE_IMPORT_TIMEOUT_MS` — optional, defaults to `300000` (5 minutes).
+  How long to wait for each uploaded PO file to finish importing before giving
+  up. Must be a positive integer of milliseconds, no larger than `2147483647`
+  (the JavaScript timer limit).
 
 These variables are read directly from the environment; nothing is ever
 auto-sourced from `~/.memsourcerc`. If you already source it for the CLI
@@ -46,7 +50,7 @@ same names. Credentials and tokens are never logged, and dry-run execution
 1. **Generate english translations**: run `npm run i18n` to extract translatable strings from the codebase and generate/update the English translation files.
 1. **Commit english translations**: commit and push the updated English translation files to the repository.
 1. **Set Memsource credentials**: see [Memsource credentials](#memsource-credentials) above.
-1. **Upload to Memsource**: run `./i18n-scripts/memsource-upload.sh -v <version> -s <sprint>`, in which `<version>` is the OCP version and `<sprint>` is the current sprint, for example `./memsource-upload.sh -v 4.21 -s 258`. This will generate `.po` files required by Memsource for every language listed in `i18n-scripts/languages.sh`, validate them, and upload them to Memsource. A new project is always created; if a project with the exact same name already exists, the script stops and reports its link rather than reusing or merging into it.
+1. **Upload to Memsource**: run `./i18n-scripts/memsource-upload.sh -v <version> -s <sprint>`, in which `<version>` is the OCP version and `<sprint>` is the current sprint, for example `./memsource-upload.sh -v 4.21 -s 258`. This will generate `.po` files required by Memsource for every language listed in `i18n-scripts/languages.sh`, validate them, and upload them to Memsource. A new project is always created; if a project with the exact same name already exists, the script stops and reports its link without reusing, merging into, or renaming/deleting it — inspect the existing project in Memsource and, if a new project is genuinely needed, rename or delete the old one there yourself (neither script accepts a custom project name). The generated `po-files/` directory is always removed when the script finishes, whether it succeeds or fails.
 1. **Note the Memsource project link**: After the upload is complete, the script will output the Memsource project link. Make sure to copy it for the next step.
 1. **Translate in Memsource**: Send an email to the globalization team `localization-requests@redhat.com` with CC to `team-observability-ui@redhat.com` with the Memsource project link and request translation for the required languages.
 1. **Wait for translation completion**: Accessing memsource you can monitor the progress of the translations.
@@ -100,8 +104,10 @@ export MEMSOURCE_PASSWORD
   fails to upload or import, the script exits non-zero, reports the project's
   link (and, for an upload failure, the file that failed), and does **not**
   send the localization request email or delete anything — recovery is
-  manual. The real email is only sent once every expected file and language
-  has been successfully uploaded and imported.
+  manual: inspect the existing/partial project in Memsource and, if needed,
+  rename or delete it there yourself before retrying. The real email is only
+  sent once every expected file and language has been successfully uploaded
+  and imported.
 - If the upload succeeds but sending the email itself fails, the script
   reports the real (already-created) project link and prints the exact email
   text to send manually — the upload itself is not retried or undone.

@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const { po } = require('gettext-parser');
 
-const { run } = require('./memsource-upload-project');
+const { run, TEMPLATE_UID } = require('./memsource-upload-project');
 
 const fixtureRoots = [];
 
@@ -173,10 +173,11 @@ describe('memsource-upload-project: duplicate project name', () => {
     expect(caught.message).toMatch(
       /already exists: https:\/\/cloud\.memsource\.com\/web\/project2\/show\/existing-uid/,
     );
-    // Guidance must not instruct deleting or renaming a possibly-live project with
-    // real translation content - recovery is a human decision, not a scripted hint.
-    expect(caught.message).not.toMatch(/delete/i);
-    expect(caught.message).not.toMatch(/rename/i);
+    // Recovery must point at inspecting/renaming/deleting the existing project in
+    // Memsource, not at retrying with a different name - neither wrapper supports one.
+    expect(caught.message).toMatch(/inspect the existing project/i);
+    expect(caught.message).toMatch(/rename or delete/i);
+    expect(caught.message).toMatch(/neither wrapper script accepts a custom project name/i);
     // Only the lookup call happened - no project creation, no job upload.
     expect(calls).toHaveLength(1);
   });
@@ -366,5 +367,28 @@ describe('memsource-upload-project: successful multi-namespace, multi-language u
     ]);
 
     await expect(run({ name: 'Proj', ...fixture })).rejects.toThrow(/unsupported file/);
+  });
+});
+
+describe('memsource-upload-project.js: TEMPLATE_UID export', () => {
+  it('exports the template uid so other scripts have a single source of truth', () => {
+    expect(TEMPLATE_UID).toMatch(/^[A-Za-z0-9_-]+$/);
+  });
+});
+
+describe('memsource-upload-project.js: MEMSOURCE_IMPORT_TIMEOUT_MS validation', () => {
+  it('fails fast on an invalid override before making any network request', async () => {
+    process.env.MEMSOURCE_IMPORT_TIMEOUT_MS = 'not-a-number';
+    const fixture = buildFixture({
+      languages: ['es'],
+      englishCatalogs: { ns: { a: 'A' } },
+      poFiles: { es: { ns: { a: '' } } },
+    });
+    const calls = queueFetch([]);
+
+    await expect(run({ name: 'Proj', ...fixture })).rejects.toThrow(
+      /MEMSOURCE_IMPORT_TIMEOUT_MS must be a positive integer/,
+    );
+    expect(calls).toHaveLength(0);
   });
 });

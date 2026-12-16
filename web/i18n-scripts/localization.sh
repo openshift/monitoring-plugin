@@ -2,7 +2,6 @@
 set -euo pipefail
 
 PLUGIN_NAME="monitoring-plugin"
-TEMPLATE_ID=169304
 
 usage() {
     cat <<'EOF'
@@ -160,9 +159,7 @@ if [[ ! "$SPRINT" =~ ^[0-9]+$ ]]; then
     exit 1
 fi
 
-# Reject conflicting mode combinations, and validate every prerequisite --live will
-# need, up front - before any side effects (temp workspace, PO export, project
-# creation, sendmail) happen.
+# Validate --live's prerequisites up front, before any side effects happen.
 if [[ "$LIVE_GIVEN" -eq 1 ]]; then
     if [[ "$DRY_RUN_GIVEN" -eq 1 || "$TEST_EMAIL_GIVEN" -eq 1 ]]; then
         echo "Error: --live cannot be combined with -n/--dry-run or --test-email." >&2
@@ -351,9 +348,21 @@ fi
 
 echo ""
 echo "=== Step 4: Memsource upload preview (no credentials, no API calls) ==="
+# Reads the single source of truth memsource-upload-project.js exports, rather than
+# maintaining a second, independent template identifier here.
+if ! TEMPLATE_UID=$(node -e '
+const { TEMPLATE_UID } = require("./i18n-scripts/memsource-upload-project");
+if (typeof TEMPLATE_UID !== "string" || !/^[A-Za-z0-9_-]+$/.test(TEMPLATE_UID)) {
+  throw new Error("memsource-upload-project.js exported an invalid template uid: " + JSON.stringify(TEMPLATE_UID));
+}
+console.log(TEMPLATE_UID);
+'); then
+    echo "Error: could not load the Memsource template UID from memsource-upload-project.js." >&2
+    exit 1
+fi
 echo "Would create project:"
 echo "  Name: $PROJECT_NAME"
-echo "  Template ID: $TEMPLATE_ID"
+echo "  Template UID: $TEMPLATE_UID"
 echo "Target languages: $TARGET_LANGUAGES"
 echo "Files that would be uploaded:"
 find "$WORKDIR/web/po-files" -type f -name '*.po' | sort | while IFS= read -r f; do

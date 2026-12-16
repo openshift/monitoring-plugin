@@ -3,18 +3,7 @@
 /* eslint-disable no-undef */
 /* eslint-disable @typescript-eslint/no-require-imports */
 
-// Validates PO files produced by i18n-to-po.js/export-pos.sh against a
-// check-pending-translations.js --json report. i18n-to-po.js can silently produce no
-// output for a language (errors are caught and logged, not propagated), so this
-// independently checks that every expected PO file exists, is non-empty, and parses.
-//
-// JSON-key-to-PO-entry mapping is 1:1 for every namespace this repo currently has (the
-// converter only collapses keys for old-format numbered-plural suffixes, which this
-// repo's "_one"/"_other" keys don't use). Still verified at runtime below rather than
-// assumed, so a future violation fails loudly instead of being silently miscounted.
-//
-// Validation is per namespace file, not aggregated per language, so a namespace that
-// loses entries can't be masked by another namespace gaining the same number.
+// Verifies generated PO files against the expected namespaces and translation counts.
 
 const fs = require('fs');
 const path = require('path');
@@ -61,9 +50,8 @@ function countPoFile(poFilePath) {
   return { total, untranslated };
 }
 
-// Called only once poResult.total === reportedNs.totalKeys has already been confirmed,
-// so a coincidentally-matching untranslated count can never paper over a total-count
-// mismatch (e.g. dropped, merged, or duplicated keys).
+// Checks the total count first, so a coincidentally-matching untranslated count can
+// never mask a total-count mismatch (e.g. dropped, merged, or duplicated keys).
 function classifyNamespace(lang, poResult, reportedNs) {
   if (poResult.total !== reportedNs.totalKeys) {
     return {
@@ -90,10 +78,8 @@ function classifyNamespace(lang, poResult, reportedNs) {
   };
 }
 
-// pendingReport must come from check-pending-translations.js --json (or an equivalent
-// structure), which is the single source of truth for which namespaces and languages
-// are expected - this module does not independently rediscover them from the
-// filesystem, so there is only one place that can disagree with the generated PO files.
+// pendingReport (from check-pending-translations.js) is the sole source of truth for
+// expected namespaces/languages; this never rediscovers them from the filesystem.
 function validatePoOutput({ poFilesDir, pendingReport }) {
   const languages = {};
   let ok = true;

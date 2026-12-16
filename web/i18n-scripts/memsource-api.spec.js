@@ -13,6 +13,7 @@ const path = require('path');
 const {
   apiLangFor,
   projectUrl,
+  resolveImportTimeoutMs,
   login,
   findProjectByName,
   createProjectFromTemplate,
@@ -51,6 +52,7 @@ beforeEach(() => {
   delete process.env.MEMSOURCE_TOKEN;
   delete process.env.MEMSOURCE_USERNAME;
   delete process.env.MEMSOURCE_PASSWORD;
+  delete process.env.MEMSOURCE_IMPORT_TIMEOUT_MS;
 });
 
 afterEach(() => {
@@ -74,6 +76,40 @@ describe('apiLangFor', () => {
 describe('projectUrl', () => {
   it('builds the known cloud.memsource.com project UI URL pattern', () => {
     expect(projectUrl('abc123')).toBe('https://cloud.memsource.com/web/project2/show/abc123');
+  });
+});
+
+describe('resolveImportTimeoutMs', () => {
+  it('defaults to 300000ms when MEMSOURCE_IMPORT_TIMEOUT_MS is unset', () => {
+    expect(resolveImportTimeoutMs()).toBe(300_000);
+  });
+
+  it('defaults to 300000ms when MEMSOURCE_IMPORT_TIMEOUT_MS is an empty string', () => {
+    process.env.MEMSOURCE_IMPORT_TIMEOUT_MS = '';
+    expect(resolveImportTimeoutMs()).toBe(300_000);
+  });
+
+  it('accepts a valid positive-integer override', () => {
+    process.env.MEMSOURCE_IMPORT_TIMEOUT_MS = '600000';
+    expect(resolveImportTimeoutMs()).toBe(600_000);
+  });
+
+  it('accepts the maximum timer value', () => {
+    process.env.MEMSOURCE_IMPORT_TIMEOUT_MS = '2147483647';
+    expect(resolveImportTimeoutMs()).toBe(2_147_483_647);
+  });
+
+  it.each([
+    ['0', 'zero'],
+    ['-1', 'negative'],
+    ['1.5', 'non-integer'],
+    ['abc', 'non-numeric'],
+    ['2147483648', 'above the 32-bit timer limit'],
+  ])('rejects %s (%s) rather than silently falling back or wrapping around', (raw) => {
+    process.env.MEMSOURCE_IMPORT_TIMEOUT_MS = raw;
+    expect(() => resolveImportTimeoutMs()).toThrow(
+      /MEMSOURCE_IMPORT_TIMEOUT_MS must be a positive integer/,
+    );
   });
 });
 
