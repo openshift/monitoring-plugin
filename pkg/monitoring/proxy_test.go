@@ -105,7 +105,9 @@ func TestProxyHandlerStripsUpstreamSecurityHeaders(t *testing.T) {
 		w.Header().Set("Strict-Transport-Security", "max-age=1")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"success"}`))
+		if _, err := w.Write([]byte(`{"status":"success"}`)); err != nil {
+			t.Errorf("write: %v", err)
+		}
 	}))
 	defer upstream.Close()
 
