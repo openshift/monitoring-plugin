@@ -14,7 +14,7 @@
     "generate-korrel8r-client": "openapi-ts",
     "i18n": "i18n-scripts/build-i18n.sh",
     "i18n:to-po": "node ./i18n-scripts/i18n-to-po.js",
-    "po-to-i18n": "node ./i18n-scripts/po-to-i18n.js",
+    "i18n:from-po": "node ./i18n-scripts/po-to-i18n.js",
     "i18n:check-pending": "node ./i18n-scripts/check-pending-translations.js",
     "i18n:localization": "./i18n-scripts/localization.sh",
     "lint": "eslint ./src ./cypress ./eslint-rules",
