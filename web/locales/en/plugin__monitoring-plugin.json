@@ -572,6 +572,7 @@
   "No alerting rules found": "No alerting rules found",
   "No alerts found": "No alerts found",
   "No Alerts found": "No Alerts found",
+  "No available actions": "No available actions",
   "No containers found": "No containers found",
   "No containers found in the selected namespace(s)": "No containers found in the selected namespace(s)",
   "No correlated signals found": "No correlated signals found",
