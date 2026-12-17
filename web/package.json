@@ -16,7 +16,7 @@
     "i18n:to-po": "node ./i18n-scripts/i18n-to-po.js",
     "i18n:from-po": "node ./i18n-scripts/po-to-i18n.js",
     "i18n:check-pending": "node ./i18n-scripts/check-pending-translations.js",
-    "i18n:localization": "./i18n-scripts/localization.sh",
+    "i18n:localization": "node ./i18n-scripts/localization.js",
     "lint": "eslint ./src ./cypress ./eslint-rules",
     "lint:tsc": "tsc --noEmit",
     "lint:tsc:cypress": "tsc --noEmit --project cypress/tsconfig.json",

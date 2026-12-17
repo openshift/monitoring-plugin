@@ -31,7 +31,7 @@ if [[ ! "$SPRINT" =~ ^[0-9]+$ ]]; then
     exit 1
 fi
 
-# Validated before PO generation, matching localization.sh's --live prerequisite check.
+# Validated before PO generation, matching localization.js's --live prerequisite check.
 if [[ -z "${MEMSOURCE_TOKEN:-}" ]] && { [[ -z "${MEMSOURCE_USERNAME:-}" ]] || [[ -z "${MEMSOURCE_PASSWORD:-}" ]]; }; then
     echo "Error: memsource-upload.sh requires Memsource credentials: set MEMSOURCE_TOKEN, or both" >&2
     echo "MEMSOURCE_USERNAME and MEMSOURCE_PASSWORD (see README.md)." >&2

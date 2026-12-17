@@ -202,4 +202,5 @@ module.exports = {
   countPoFile,
   classifyNamespace,
   validatePoOutput,
+  printHumanReadable,
 };

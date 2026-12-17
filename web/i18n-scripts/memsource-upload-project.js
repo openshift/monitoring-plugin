@@ -4,7 +4,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 
 // Creates a Memsource project from the OCP UI template and uploads --po-dir's PO files;
-// shared by memsource-upload.sh and localization.sh --live (see README.md for details).
+// shared by memsource-upload.sh and localization.js --live (see README.md for details).
 
 const path = require('path');
 const minimist = require('minimist');
@@ -36,7 +36,7 @@ async function run({
   resolveImportTimeoutMs();
 
   // Per-file checks alone can't catch a whole missing namespace/language; this reuses
-  // the same completeness check localization.sh already runs before upload.
+  // the same completeness check localization.js already runs before upload.
   const pendingReport = computePendingReport({ webRoot, languagesShPath, localesDir });
   const validation = validatePoOutput({ poFilesDir: poDir, pendingReport });
   if (!validation.ok) {

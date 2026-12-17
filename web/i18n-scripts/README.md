@@ -4,7 +4,7 @@ Translations for this project are managed using [Memsource](https://cloud.memsou
 
 ## Pre-requisites
 
-Uploading PO files (`memsource-upload.sh`, and `localization.sh --live`) talks
+Uploading PO files (`memsource-upload.sh`, and `localization.js --live`) talks
 directly to the Memsource REST API and only needs credentials, set as
 environment variables — see [Memsource credentials](#memsource-credentials)
 below.
@@ -17,7 +17,7 @@ Once configured, run `source ~/.memsourcerc` to authenticate it.
 ## Memsource credentials
 
 Set these environment variables before running `memsource-upload.sh` or
-`localization.sh --live`:
+`localization.js --live`:
 
 - `MEMSOURCE_USERNAME` / `MEMSOURCE_PASSWORD` — your Memsource login username
   (not necessarily your email address) and password. Enter the password
@@ -67,7 +67,7 @@ ahead of the JSON and breaks anything parsing it.
 
 ## Local dry run / preview
 
-Run `./i18n-scripts/localization.sh -v <version> -s <sprint>` (from `web`,
+Run `node ./i18n-scripts/localization.js -v <version> -s <sprint>` (from `web`,
 also available as `npm run i18n:localization -- -v <version> -s <sprint>`) to
 preview the next steps of the workflow above locally, without Memsource
 credentials, API calls, or sending any email: it checks for pending
@@ -78,11 +78,11 @@ Memsource project/upload and the localization request email.
 
 Dry-run is the default: you don't need to pass anything to get it, but
 `-n`/`--dry-run` are accepted explicitly too (e.g. for scripts/docs that
-prefer to be explicit). Prerequisites: `node`, `npm`, `git`, `jq`.
+prefer to be explicit). Prerequisites: `node`, `npm`, `git`.
 
-`jq` is also required to run `npm run test:unit` from `web`: `localization.spec.js`
-and `memsource-upload.spec.js` run `localization.sh`/`memsource-upload.sh` as real
-subprocesses, and fail fast with a clear error if `jq` is missing.
+`jq` is required to run `npm run test:unit` from `web`: `memsource-upload.spec.js`
+runs `memsource-upload.sh` as a real subprocess and fails fast with a clear error if
+`jq` is missing. `localization.js`/`localization.spec.js` don't use `jq`.
 
 ### Live execution
 
@@ -94,7 +94,7 @@ globalization team, instead of only previewing these steps:
 export MEMSOURCE_USERNAME=<your-memsource-username>
 read -rs MEMSOURCE_PASSWORD
 export MEMSOURCE_PASSWORD
-./i18n-scripts/localization.sh -v 4.21 -s 258 --live --live-from you@redhat.com
+node ./i18n-scripts/localization.js -v 4.21 -s 258 --live --live-from you@redhat.com
 ```
 
 - `--live-from <address>` is required with `--live` and has no default — it's
@@ -123,7 +123,7 @@ email preview to a single address of your choosing, via `sendmail`, once PO
 generation and validation have both succeeded:
 
 ```sh
-./i18n-scripts/localization.sh -v 4.21 -s 258 --test-email you@redhat.com
+node ./i18n-scripts/localization.js -v 4.21 -s 258 --test-email you@redhat.com
 ```
 
 This requires `sendmail` to be available on `PATH` (on a Red Hat Mac this is
