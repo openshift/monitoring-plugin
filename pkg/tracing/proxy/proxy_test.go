@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -180,6 +181,48 @@ func readBody(t *testing.T, resp *http.Response) string {
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return string(body)
+}
+
+func TestFilterHeadersStripsSecurityHeaders(t *testing.T) {
+	resp := newSearchResponse(t, "/api/search", http.StatusOK, "application/json", "{}")
+	resp.Header.Set("X-Content-Type-Options", "sniff-anyway")
+	resp.Header.Set("Strict-Transport-Security", "max-age=1")
+
+	require.NoError(t, FilterHeaders(resp))
+
+	require.Empty(t, resp.Header.Values("X-Content-Type-Options"))
+	require.Empty(t, resp.Header.Values("Strict-Transport-Security"))
+	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+}
+
+func TestProxyHandlerStripsUpstreamSecurityHeaders(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "sniff-anyway")
+		w.Header().Set("Strict-Transport-Security", "max-age=1")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	handler := NewProxyHandler(nil, "", 0, nil)
+	reverseProxy, err := handler.createProxy(api.TempoResource{Kind: api.KindTempoStack, Namespace: "ns", Name: "name"}, "")
+	require.NoError(t, err)
+
+	upstreamAddr := upstream.Listener.Addr().String()
+	transport := reverseProxy.Transport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, upstreamAddr)
+	}
+	reverseProxy.Transport = transport
+
+	rec := httptest.NewRecorder()
+	rec.Header().Set("X-Content-Type-Options", "nosniff")
+	rec.Header().Set("Strict-Transport-Security", "max-age=31536000")
+	reverseProxy.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/other", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	result := rec.Result()
+	require.Equal(t, []string{"nosniff"}, result.Header.Values("X-Content-Type-Options"))
+	require.Equal(t, []string{"max-age=31536000"}, result.Header.Values("Strict-Transport-Security"))
 }
 
 func TestAddEmptyTracesFieldAddsMissingTraces(t *testing.T) {
