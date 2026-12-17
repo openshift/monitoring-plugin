@@ -2,6 +2,7 @@
 
 set -euo pipefail
 
+# shellcheck source=web/i18n-scripts/languages.sh
 source ./i18n-scripts/languages.sh
 
 for f in locales/en/*; do

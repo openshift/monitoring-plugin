@@ -14,5 +14,3 @@ web/cypress/
 # Baseline: directories/files with scripts not yet lint-clean. Remove entries as they
 # are fixed.
 /.agents/
-web/i18n-scripts/languages.sh
-web/i18n-scripts/memsource-download.sh
