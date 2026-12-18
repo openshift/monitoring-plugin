@@ -29,6 +29,7 @@ func withQueryTimeout(next http.Handler, config *QueryConfig) http.Handler {
 	})
 }
 
+// MarshalJSON encodes the timeout in seconds, preserving explicit zero and omitting an unset timeout.
 func (config QueryConfig) MarshalJSON() ([]byte, error) {
 	var seconds *float64
 	if config.Timeout != nil {

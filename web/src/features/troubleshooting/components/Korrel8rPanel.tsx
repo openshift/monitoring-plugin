@@ -31,6 +31,7 @@ import { GraphResult, useKorrel8rGraph } from '@/features/troubleshooting/korrel
 import * as korrel8r from '@/features/troubleshooting/korrel8r/types';
 import { defaultSearch, Search, setSearch } from '@/features/troubleshooting/store/actions';
 import { State } from '@/features/troubleshooting/store/reducers';
+import { queryErrorMessage } from '@/features/troubleshooting/utils/query-error-message';
 import * as time from '@/features/troubleshooting/utils/time';
 import { useFeatures } from '@/shared/hooks/useFeatures';
 import '@/features/troubleshooting/components/korrel8rpanel.css';
@@ -248,7 +249,7 @@ const Topology: FC<TopologyProps> = ({
   }
 
   if (error) {
-    const detail = String(error?.message || error?.name || t('Unknown error'));
+    const detail = queryErrorMessage(error, t);
     return (
       <TopologyInfoState
         titleText={t('Could not reach the correlation service')}

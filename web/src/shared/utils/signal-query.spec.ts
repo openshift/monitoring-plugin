@@ -1,31 +1,37 @@
 import { vi } from 'vitest';
 
+import { getSignalTimeout, runSignalQuery } from '@/shared/utils/signal-query';
+
 const { consoleFetchJSON } = vi.hoisted(() => ({ consoleFetchJSON: vi.fn() }));
 vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({ consoleFetchJSON }));
 
 beforeEach(() => {
-  vi.resetModules();
   consoleFetchJSON.mockReset();
   vi.useFakeTimers();
 });
 afterEach(() => vi.useRealTimers());
 
-it('keeps signal timeouts independent and preserves explicit zero', async () => {
-  consoleFetchJSON.mockResolvedValue({
-    distributedTracing: { timeout: 0 },
-    troubleshootingPanel: { timeout: 0.05 },
-  });
-  const { getSignalTimeout } = await import('./signal-query');
-  expect(await getSignalTimeout('distributedTracing')).toBe(0);
-  expect(await getSignalTimeout('troubleshootingPanel')).toBe(50);
+it('shares in-flight reads across signals but sees rolled-out config on the next query', async () => {
+  consoleFetchJSON
+    .mockResolvedValueOnce({
+      distributedTracing: { timeout: 30 },
+      troubleshootingPanel: { timeout: 0 },
+    })
+    .mockResolvedValueOnce({ troubleshootingPanel: { timeout: 5 } });
+  expect(
+    await Promise.all([
+      getSignalTimeout('distributedTracing'),
+      getSignalTimeout('troubleshootingPanel'),
+    ]),
+  ).toEqual([30000, 0]);
   expect(consoleFetchJSON).toHaveBeenCalledTimes(1);
+  expect(await getSignalTimeout('troubleshootingPanel')).toBe(5000);
 });
 
 it.each([{}, { troubleshootingPanel: {} }, { troubleshootingPanel: { timeout: 0 } }])(
   'does not impose a deadline when absent or zero: %j',
   async (config) => {
     consoleFetchJSON.mockResolvedValue(config);
-    const { runSignalQuery } = await import('./signal-query');
     const controller = new AbortController();
     const query = vi.fn(async (signal) => {
       expect(signal).toBe(controller.signal);
@@ -38,7 +44,6 @@ it.each([{}, { troubleshootingPanel: {} }, { troubleshootingPanel: { timeout: 0 
 
 it('aborts a slow query, including response-body decoding', async () => {
   consoleFetchJSON.mockResolvedValue({ troubleshootingPanel: { timeout: 0.05 } });
-  const { runSignalQuery } = await import('./signal-query');
   const request = runSignalQuery(
     'troubleshootingPanel',
     new AbortController().signal,
@@ -55,7 +60,6 @@ it('aborts a slow query, including response-body decoding', async () => {
 
 it('preserves caller cancellation and cleans up the timer', async () => {
   consoleFetchJSON.mockResolvedValue({ troubleshootingPanel: { timeout: 60 } });
-  const { runSignalQuery } = await import('./signal-query');
   const controller = new AbortController();
   let started!: () => void;
   const ready = new Promise<void>((resolve) => {
@@ -79,7 +83,6 @@ it('preserves caller cancellation and cleans up the timer', async () => {
 
 it('cleans up after success or failure', async () => {
   consoleFetchJSON.mockResolvedValue({ troubleshootingPanel: { timeout: 60 } });
-  const { runSignalQuery } = await import('./signal-query');
   await runSignalQuery('troubleshootingPanel', new AbortController().signal, async () => 'ok');
   await expect(
     runSignalQuery('troubleshootingPanel', new AbortController().signal, async () => {
@@ -93,7 +96,6 @@ it('retries config loading after failure without blocking queries', async () => 
   consoleFetchJSON.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({
     distributedTracing: { timeout: 60 },
   });
-  const { getSignalTimeout } = await import('./signal-query');
   expect(await getSignalTimeout('distributedTracing')).toBeUndefined();
   expect(await getSignalTimeout('distributedTracing')).toBe(60000);
 });

@@ -253,7 +253,9 @@ stream used by agent navigation. Logging retains its existing query timeout.
 
 For the new tracing and troubleshooting sections, omitting `timeout` preserves
 existing behavior; explicit `0s` disables that signal's query deadline. Caller
-cancellation still works. Restart the plugin after configuration changes.
+cancellation still works. The backend reads the configuration at startup, so
+restart it after changing the file. Once the new pods are serving, new queries
+in open console tabs pick up the change without a page reload.
 
 The top-level `timeout` remains a separate, shared HTTP read/write timeout and
 also applies to ACM proxy servers. Set it higher than the longest signal query

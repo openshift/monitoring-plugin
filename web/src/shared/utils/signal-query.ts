@@ -6,19 +6,17 @@ type PluginConfig = Partial<Record<Signal, QueryConfig>>;
 
 let configRequest: Promise<PluginConfig> | undefined;
 
-// The backend reads configuration once at startup. Share its immutable snapshot
-// across queries, but retry on the next query if loading configuration failed.
-export const getSignalTimeout = async (signal: Signal): Promise<number | undefined> => {
-  if (!configRequest) {
-    configRequest = consoleFetchJSON('/api/plugins/monitoring-console-plugin/config')
-      .then((config) => config as PluginConfig)
-      .catch(() => {
-        configRequest = undefined;
-        return {};
-      });
-  }
+// Share only concurrent reads: COO can roll out a new config while this tab stays open.
+export const getSignalTimeout = async (feature: Signal): Promise<number | undefined> => {
+  configRequest ??= consoleFetchJSON('/api/plugins/monitoring-console-plugin/config', 'GET', {
+    cache: 'no-store',
+  })
+    .catch(() => ({}))
+    .finally(() => {
+      configRequest = undefined;
+    });
   const config = await configRequest;
-  const seconds = config[signal]?.timeout;
+  const seconds = config[feature]?.timeout;
   return seconds === undefined ? undefined : seconds * 1000;
 };
 
@@ -26,24 +24,27 @@ export const getSignalTimeout = async (signal: Signal): Promise<number | undefin
 // arrive. Cancellation from the caller and the query deadline both abort I/O.
 // Do not use this for long-lived event streams.
 export const runSignalQuery = async <T>(
-  signal: Signal,
+  feature: Signal,
   callerSignal: AbortSignal,
-  query: (signal: AbortSignal) => Promise<T>,
+  query: (signal: AbortSignal, timeout: number | undefined) => Promise<T>,
+  defaultTimeout?: number,
 ): Promise<T> => {
-  const timeout = await getSignalTimeout(signal);
+  callerSignal.throwIfAborted();
+  const timeout = (await getSignalTimeout(feature)) ?? defaultTimeout;
   callerSignal.throwIfAborted();
   if (timeout === undefined || timeout <= 0) {
-    return query(callerSignal);
+    return query(callerSignal, timeout);
   }
   const controller = new AbortController();
   const abort = () => controller.abort(callerSignal.reason);
   callerSignal.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(
-    () => controller.abort(new DOMException('Query timed out', 'TimeoutError')),
-    timeout,
-  );
+  const timer = setTimeout(() => controller.abort(new DOMException('', 'TimeoutError')), timeout);
   try {
-    return await query(controller.signal);
+    return await query(controller.signal, timeout);
+  } catch (error) {
+    // Body readers can report AbortError instead of the original abort reason.
+    controller.signal.throwIfAborted();
+    throw error;
   } finally {
     clearTimeout(timer);
     callerSignal.removeEventListener('abort', abort);

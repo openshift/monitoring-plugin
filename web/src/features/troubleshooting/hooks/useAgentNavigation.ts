@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { shallowEqual, useDispatch, useSelector } from 'react-redux';
 
 import { useDomains } from '@/features/troubleshooting/hooks/useDomains';
@@ -22,14 +23,14 @@ import {
   setSearch,
 } from '@/features/troubleshooting/store/actions';
 import { State } from '@/features/troubleshooting/store/reducers';
+import { queryErrorMessage } from '@/features/troubleshooting/utils/query-error-message';
 import { sleep } from '@/features/troubleshooting/utils/sleep';
-
-const errorMessage = (err: unknown): string => (err as Error)?.message || String(err);
 
 const useAgentNavigation = ({
   minDelay = 500,
   maxDelay = 10000,
 }: { minDelay?: number; maxDelay?: number } = {}) => {
+  const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const agentEnabled: boolean = useSelector((s: State) => s.plugins?.tp?.get('agentEnabled'));
   const view = useLocationQuery().query?.toString();
   const search: Search = useSelector((s: State) => s.plugins?.tp?.get('search'), shallowEqual);
@@ -98,7 +99,7 @@ const useAgentNavigation = ({
         if (controller.signal.aborted) return;
         dispatch(setAgentConnected(false));
         if (lastError) {
-          dispatch(setAgentError(errorMessage(lastError)));
+          dispatch(setAgentError(queryErrorMessage(lastError, t)));
         }
         await sleep(retryDelay(lastError, backoff), controller.signal);
         backoff = Math.min(backoff * 2, maxDelay);
@@ -106,7 +107,7 @@ const useAgentNavigation = ({
     };
     consumeStream();
     return () => controller.abort();
-  }, [agentEnabled, minDelay, maxDelay, dispatch]);
+  }, [agentEnabled, minDelay, maxDelay, dispatch, t]);
 
   // Send console updates when local view or search changes, or on connect.
   // Sends even when view/search are empty to signal that the console is connected.
@@ -127,7 +128,7 @@ const useAgentNavigation = ({
           return;
         } catch (err) {
           if (controller.signal.aborted) return;
-          dispatch(setAgentError(errorMessage(err)));
+          dispatch(setAgentError(queryErrorMessage(err, t)));
           await sleep(retryDelay(err, backoff), controller.signal);
           backoff = Math.min(backoff * 2, maxDelay);
         }
@@ -135,7 +136,7 @@ const useAgentNavigation = ({
     };
     sendWithRetry();
     return () => controller.abort();
-  }, [view, search, isOpen, agentConnected, minDelay, maxDelay, dispatch]);
+  }, [view, search, isOpen, agentConnected, minDelay, maxDelay, dispatch, t]);
 };
 
 export default useAgentNavigation;

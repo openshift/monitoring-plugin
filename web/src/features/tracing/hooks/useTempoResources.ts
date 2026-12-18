@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { APIResponse, BACKEND_URL } from '@/features/tracing/hooks/api';
-import { cancellableFetch, FetchError } from '@/features/tracing/utils/cancellable-fetch';
-import { getSignalTimeout } from '@/shared/utils/signal-query';
+import { runSignalQuery } from '@/shared/utils/signal-query';
 
 /**
  * Definition of a TempoStack or TempoMonolithic Custom Resource in the cluster.
@@ -25,6 +24,16 @@ export type TempoResource = {
 
 type ListTempoResourcesResponse = APIResponse<TempoResource[]>;
 
+class TempoDiscoveryError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly json?: ListTempoResourcesResponse,
+  ) {
+    super(message);
+  }
+}
+
 const isTempoStackListResponse = (value: unknown): value is TempoResource => {
   const obj = value as TempoResource;
   return (
@@ -35,27 +44,34 @@ const isTempoStackListResponse = (value: unknown): value is TempoResource => {
   );
 };
 
-export function useTempoResources() {
-  return useQuery<TempoResource[], FetchError>({
-    queryKey: ['useTempoResources'],
-    queryFn: async function () {
-      const { request } = cancellableFetch<ListTempoResourcesResponse>(
-        `${BACKEND_URL}/api/v1/list-tempo-resources`,
-        { timeout: await getSignalTimeout('distributedTracing') },
-      );
-      const response = await request();
+async function listTempoResources(signal: AbortSignal): Promise<TempoResource[]> {
+  const response = await fetch(`${BACKEND_URL}/api/v1/list-tempo-resources`, {
+    signal,
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok && !response.headers.get('content-type')?.includes('application/json')) {
+    throw new TempoDiscoveryError(await response.text(), response.status);
+  }
 
-      if (
-        response &&
-        response.status === 'success' &&
-        Array.isArray(response.data) &&
-        response.data.every(isTempoStackListResponse)
-      ) {
-        return response.data;
-      } else {
-        throw new FetchError('Error retrieving Tempo resources', 500, response);
-      }
-    },
+  const result: ListTempoResourcesResponse = await response.json();
+  if (!response.ok) {
+    throw new TempoDiscoveryError(result.error, response.status, result);
+  }
+  if (
+    result?.status === 'success' &&
+    Array.isArray(result.data) &&
+    result.data.every(isTempoStackListResponse)
+  ) {
+    return result.data;
+  }
+  throw new TempoDiscoveryError('Error retrieving Tempo resources', 500, result);
+}
+
+export function useTempoResources() {
+  return useQuery<TempoResource[], TempoDiscoveryError>({
+    queryKey: ['useTempoResources'],
+    queryFn: ({ signal }) =>
+      runSignalQuery('distributedTracing', signal, listTempoResources, 30_000),
     staleTime: 60 * 1000, // cache response for 1m
   });
 }
