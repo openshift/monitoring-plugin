@@ -10,12 +10,20 @@ type AlertActionItemProps = DropdownItemProps & {
 function ReviewedAlertActionItem({
   accessReview,
   isDisabled,
+  to,
   ...props
 }: AlertActionItemProps & { accessReview: AccessReviewResourceAttributes }) {
   const [isAllowed, isLoading] = useAccessReview(accessReview);
   const disabled = isDisabled || isLoading || !isAllowed;
 
-  return <DropdownItem {...props} isDisabled={disabled} isAriaDisabled={disabled} />;
+  return (
+    <DropdownItem
+      {...props}
+      to={disabled ? undefined : to}
+      isDisabled={disabled}
+      isAriaDisabled={disabled}
+    />
+  );
 }
 
 export function AlertActionItem({ accessReview, ...props }: AlertActionItemProps) {
