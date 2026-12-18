@@ -15,7 +15,11 @@ export default defineConfig({
         inline: [/@patternfly\/react-styles\/css\/components\/MenuToggle\//],
       },
     },
-    include: ['src/**/*.spec.{ts,tsx}', 'eslint-rules/**/*.spec.ts'],
+    include: [
+      'src/**/*.spec.{ts,tsx}',
+      'eslint-rules/**/*.spec.ts',
+      'i18n-scripts/i18n-to-po.spec.js',
+    ],
     exclude: [...configDefaults.exclude, 'src/**/*.browser.spec.tsx'],
     coverage: {
       provider: 'v8',
