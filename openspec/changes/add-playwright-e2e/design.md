@@ -21,7 +21,7 @@ See proposal.md for motivation. Constraints from the current code:
 
 **Non-Goals:**
 
-- A Prow job for e2e. Running the suite in the CI test image against a cluster (D9) stands in for CI until then.
+- A Prow job for e2e. The repo exposes `make e2e-ci` for future job wiring (D9).
 - Testing the working-tree plugin against a remote console. The remote run tests the deployed image; image patching comes later as a cluster component.
 - Comparing run times with Cypress.
 
@@ -60,7 +60,7 @@ This is the `alert-fixtures` component, which the `monitoring` suite requires (D
 
 `check.sh` queries Thanos Querier once, through its route, for `ALERTS{namespace="monitoring-plugin-e2e",alertstate="firing"}`, and exits non-zero naming the fixture alerts that are not firing. The bearer token comes from `oc create token` for a `monitoring-plugin-e2e` service account bound to `cluster-monitoring-view`, which setup creates. This also works with certificate-based admin kubeconfigs, which have no user token.
 
-`setup.sh` (cluster access is checked by the dispatcher first) runs `oc apply` on the resources, which is idempotent, then runs `check.sh` every 10 seconds until it passes, for up to `CLUSTER_SETUP_TIMEOUT` seconds (300 by default).
+`setup.sh` applies the fixtures idempotently, then checks readiness at up to 10-second intervals. Requests and retry sleeps use the remaining `CLUSTER_SETUP_TIMEOUT` budget (300 seconds by default).
 
 `teardown.sh` deletes the cluster role binding and the namespace with `--ignore-not-found`, which removes the rule and the service account with it. The alert names are also TS constants in `web/e2e/monitoring/fixtures/alerts.ts`. The readiness check (D4) looks up those exact names, so a mismatch with the YAML fails fast.
 
@@ -211,13 +211,9 @@ With auth disabled, the bridge sends every request with the developer's `oc` tok
 
 The `dnf` library list in `Dockerfile.test` is checked by building the image and running `npm run test:component` inside it, adding packages only if Chromium fails to start. `@vitest/browser-playwright` stays at its current version unless the upgrade breaks it.
 
-### D9. E2E runs in the CI test image
+### D9. Stable CI entry point
 
-`Dockerfile.test` already has Node, the Playwright headless shell and its system libraries, so e2e runs in it as is. CI will run the suite in this image; locally, `make build-test-image` builds it as `TEST_IMAGE` (default `localhost/monitoring-plugin-test:latest`), and `make test-e2e-image` runs `npm run test:e2e` in it with `CI=true`, which turns on retries and `forbidOnly`:
-
-- The container gets `E2E_SUITES`, `E2E_BASE_URL`, `E2E_LOGIN_USERS` and `E2E_LOGIN_IDP` from the environment. `E2E_BASE_URL` is required: the local console runs on the host, not in the container, so in the image the suite always runs against a cluster console with UI login.
-- `web/playwright-report/` and `web/test-results/` are mounted from the working tree, so the report and failure traces are kept after the container exits. `--userns=keep-id` maps the image user (1001) to the host user, so the files are writable on both sides.
-- Cluster setup stays outside the image: it needs `oc`, which the image doesn't have. Locally, `make e2e-setup` runs on the host first. In CI, ci-operator injects `oc` into the test container, so the same image can run setup and tests.
+`make e2e-ci` takes an explicit `E2E_SUITES` list and runs setup, Playwright, and teardown in the current environment. It attempts teardown after setup or test failure and preserves the original failure. Future CI wiring supplies `oc`, cluster credentials, and the remote console URL; Node and Chromium are already in `Dockerfile.test`. The Make target does not build or start a container.
 
 ## Risks / Trade-offs
 

@@ -54,7 +54,7 @@ The e2e suite SHALL verify that the console's navigation reaches every monitorin
 - **THEN** the Metrics page opens with a project selector
 
 ### Requirement: Pages open from a direct URL
-Monitoring pages SHALL render when opened directly from their URL, as from a bookmark or a shared link, including before the console has registered the plugin's state. The e2e suite SHALL open pages by URL where a flow starts on them.
+The e2e suite SHALL verify the filtered Alerting page when opened from a direct URL.
 
 #### Scenario: Filtered alerts list from a link
 - **WHEN** the user opens the Alerting page URL with an alert name filter in a new page load

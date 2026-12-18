@@ -4,6 +4,15 @@ import { AlertingPage } from '@/e2e/monitoring/pages/alerting-page';
 import { ConsoleNav } from '@/e2e/pages/nav';
 
 test.describe('Namespace scope', { tag: '@alerting' }, () => {
+  test.afterEach(async ({ page }) => {
+    const nav = new ConsoleNav(page);
+    // The selection persists for the user, even if the test fails.
+    if (await nav.projectSelector.isVisible()) {
+      await nav.selectAllProjects();
+      await expect(nav.projectSelector).toHaveText('Project: All Projects');
+    }
+  });
+
   test('selecting a project lists only its alerts', async ({ page }) => {
     const alerting = new AlertingPage(page);
     const nav = new ConsoleNav(page);
@@ -18,9 +27,5 @@ test.describe('Namespace scope', { tag: '@alerting' }, () => {
     await expect
       .poll(async () => (await alerting.ruleLinks.allTextContents()).sort())
       .toEqual(Object.values(FixtureAlert).sort());
-
-    // The selection persists for the user, so leave it as other tests expect.
-    await nav.selectAllProjects();
-    await expect(nav.projectSelector).toHaveText('Project: All Projects');
   });
 });

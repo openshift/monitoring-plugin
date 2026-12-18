@@ -13,7 +13,7 @@ export const availableSuites = (dir = E2E_DIR): string[] =>
     .sort();
 
 export const selectSuites = (requested: string | undefined, available: string[]): string[] => {
-  const names = (requested ?? '').split(/\s+/).filter(Boolean);
+  const names = [...new Set((requested ?? '').split(/\s+/).filter(Boolean))];
   if (names.length === 0) {
     return available;
   }

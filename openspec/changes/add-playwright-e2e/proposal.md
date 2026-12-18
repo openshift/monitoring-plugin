@@ -17,8 +17,7 @@
   - Page objects use `data-test` attributes and roles only. There are no fixed waits and no forced clicks.
   - Own tsconfig and ESLint scope, and a `lint:tsc:e2e` step in `pre-push`.
 - **First e2e specs**, replacing the overlapping Cypress coverage: the silence lifecycle (split into independent tests), alert → alerting rule → Inspect → Metrics, and Observe-menu and Overview navigation.
-- **Fix: plugin pages opened from a direct URL can crash.** The console registers the plugin's redux reducer asynchronously, so a deep link can render a page before `state.plugins.mp` exists, and `useAlerts` throws inside the error boundary, leaving the page on a spinner. The first silence specs found it. `getObserveState` falls back to the reducer's default state until the reducer is registered.
-- **E2E in the CI test image**: `make build-test-image` and `make test-e2e-image` run the suites inside `Dockerfile.test` against a cluster console, as CI will.
+- **CI entry point**: `make e2e-ci` sets up fixtures, runs selected suites, and attempts teardown even on failure. CI job wiring is deferred.
 - **Playwright upgrade** from 1.59.1 to 1.66.0, with `@playwright/test` pinned to the same version, so component tests and e2e share one browser download. `Dockerfile.test` (the CI image for lint and component tests) installs the browser through an npm script, and is checked against the new Chromium.
 - The Cypress monitoring specs stay until this change and `move-monitoring-e2e-to-component-tests` both land.
 
@@ -41,8 +40,7 @@
   - `web/package.json`: `playwright` 1.66.0, new `@playwright/test` 1.66.0 and `eslint-plugin-playwright`, and `test:e2e`, `lint:tsc:e2e` and `playwright:install` scripts. `lint` covers `./e2e`, and `pre-push` also runs `lint:tsc:e2e`.
   - `web/eslint.config.ts` and `web/tsconfig.json`: an e2e scope.
   - `Makefile`: `cluster-setup`, `cluster-check`, `cluster-teardown`, `e2e-setup` and `e2e-teardown`, and `lint-frontend` also runs `lint:tsc:e2e`.
-  - `web/src/shared/hooks/usePerspective.tsx`: `getObserveState` returns the default state before the reducer is registered, with a unit test.
   - `Dockerfile.test`: install the browser through `npm run playwright:install`, plus any system libraries the new Chromium needs.
   - `.gitignore` and `.dockerignore`: Playwright output and saved sessions (`web/e2e/.auth/`, `web/test-results/`, `web/playwright-report/`).
   - `AGENTS.md` and a new `web/e2e/README.md`: how to run the suite locally and against a remote cluster.
-- **Out of scope**: Prow job wiring, selecting suites from changed code, suites and components other than monitoring and `alert-fixtures`, plugin image patching, test-user creation, non-admin (RBAC) scenarios, and deleting Cypress specs.
+- **Out of scope**: Prow job wiring, selecting suites from changed code, the direct-link Redux state fallback, suites and components other than monitoring and `alert-fixtures`, plugin image patching, test-user creation, non-admin (RBAC) scenarios, and deleting Cypress specs.

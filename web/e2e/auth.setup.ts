@@ -14,11 +14,13 @@ setup('log in', async ({ page }) => {
       name: process.env.E2E_LOGIN_IDP || 'kube:admin',
       exact: true,
     });
+    const usernameInput = page.getByLabel('Username');
     // The provider chooser only appears when the cluster has more than one provider.
+    await expect(idpLink.or(usernameInput)).toBeVisible();
     if (await idpLink.isVisible()) {
       await idpLink.click();
     }
-    await page.getByLabel('Username').fill(username);
+    await usernameInput.fill(username);
     await page.getByLabel('Password').fill(password);
     await page.getByRole('button', { name: 'Log in' }).click();
 

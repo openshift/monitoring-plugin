@@ -56,7 +56,6 @@
 - [x] 4.2 Add `monitoring/alerting/silences.e2e.spec.ts` with independent tests for silence from the list, expire, edit, and silence from the rule page, each using its own fixture alert (spec: silence requirements). Verify: the file passes locally with `--workers=4`, and each test passes alone with `-g`.
 - [x] 4.3 Add `monitoring/alerting/alert-to-metrics.e2e.spec.ts` and `monitoring/alerting/namespace-scope.e2e.spec.ts` (spec: Alert to Metrics navigation, Namespace scoping). Verify: both pass locally.
 - [x] 4.4 Add `monitoring/navigation/console-navigation.e2e.spec.ts` (spec: Console navigation into monitoring). Verify: it passes locally.
-- [x] 4.5 Fix pages opened from a direct URL (spec: Pages open from a direct URL): `getObserveState` falls back to the reducer's default state until the console registers the plugin's reducer. Verify: a unit test covers both plugins with and without registered state, and the silence specs that open a silence or the Alerting page by URL pass with `--workers=4`.
 
 ## 5. Integration
 
@@ -71,14 +70,11 @@
 
 - [x] 6.1 Drive silences through the UI only (D6; spec: Silence lifecycle through the UI, Silence scenarios own their alerts and run one after another, Specs act and assert through the UI). Replace the create, expire and edit tests with one lifecycle test on a new `E2ESilenceLifecycle` alert. Drop `silences.create`, and run the silences `describe` with `mode: 'default'`. Verify: after `make e2e-setup E2E_SUITES=monitoring`, the file passes locally and remotely, twice in a row, and with `--repeat-each=3 --workers=1`. No E2E silences remain active afterwards.
 - [x] 6.2 Add `monitoring/dashboards/dashboards.e2e.spec.ts` (spec: Dashboards show cluster data). Verify: it passes locally and remotely, and fails when the panel's query is changed to one with no data.
-- [x] 6.3 Add `make build-test-image` and `make test-e2e-image` (D9; spec: E2E tests run in the CI test image). Verify:
-  - The image builds.
-  - `make lint-frontend` passes inside it.
-  - `make test-e2e-image E2E_SUITES=monitoring` passes against the test cluster, and the report is in `web/playwright-report/` on the host.
-  - It fails without `E2E_BASE_URL` before starting a container.
+- [x] 6.3 Add `make e2e-ci` (D9). Verify with stub commands that the same suites are set up, run, and torn down, with cleanup attempted on failure.
 
 ## Workflow follow-up
 
+- Handle direct-link renders before console Redux registration by adding a default state fallback to `getObserveState` in a separate PR.
 - Refresh silence details immediately after a successful expiration so the State changes to
   `Expired` without waiting for the 15-second alerting poll. Until deployed consoles have that
   fix, the Playwright silence lifecycle test allows 60 seconds overall and 30 seconds for the
@@ -86,4 +82,4 @@
 - Remove the Cypress monitoring specs and `test-cypress-monitoring` in a later change, once this change and `move-monitoring-e2e-to-component-tests` have landed.
 - Select suites from changed code: map changed paths to `E2E_SUITES` for setup and test runs, in a later change.
 - Add the `coo`, `perses`, `incidents` and `plugin-image` components with the suites that need them, in later changes.
-- Wire an e2e CI job (the test image with ci-operator's injected `oc`, `make e2e-setup`, `npm run test:e2e` with the `idp-htpasswd` users) in a later change.
+- Wire an e2e CI job to call `make e2e-ci` in the test image with ci-operator's injected `oc` and `idp-htpasswd` users.

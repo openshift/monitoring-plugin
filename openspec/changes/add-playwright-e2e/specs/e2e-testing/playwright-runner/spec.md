@@ -138,13 +138,9 @@ The e2e runner and the component-test browser provider SHALL use the same pinned
 - **WHEN** the CI test image is built and component tests run inside it
 - **THEN** they pass with the pinned browser
 
-### Requirement: E2E tests run in the CI test image
-The suite SHALL run inside the CI test image (`Dockerfile.test`) against a cluster console with UI login, using the browser installed in the image. A `make` target SHALL build the image and another SHALL run selected suites in it, writing the report and failure artifacts to the working tree.
+### Requirement: One CI lifecycle command
+`make e2e-ci` SHALL set up, run, and tear down the suites named in `E2E_SUITES` in the current environment. It SHALL NOT build or start a container.
 
-#### Scenario: Run in the image
-- **WHEN** the suite's components are set up and the user runs `make test-e2e-image` with `E2E_SUITES`, `E2E_BASE_URL` and `E2E_LOGIN_USERS`
-- **THEN** the suite runs inside the image with CI settings, and `web/playwright-report/` holds the report
-
-#### Scenario: Missing console URL
-- **WHEN** `make test-e2e-image` runs without `E2E_BASE_URL`
-- **THEN** it fails before starting a container, asking for the cluster console URL
+#### Scenario: Lifecycle failure
+- **WHEN** setup or Playwright fails after suite selection is validated
+- **THEN** teardown is attempted and the original failure takes precedence over teardown failure

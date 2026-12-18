@@ -5,6 +5,7 @@ kind: ServiceAccount
 metadata:
   name: monitoring-plugin-e2e
   namespace: monitoring-plugin-e2e
+automountServiceAccountToken: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
