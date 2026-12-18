@@ -19,12 +19,15 @@ CDPATH='' cd "$(dirname "$0")/.."
 
 # rg exits 1 when nothing matches and 2 on errors such as a missing path.
 rc=0
-list=$("$RG" --no-config --no-ignore-global --files --hidden --glob '*.sh' --ignore-file .shellignore -- "$@") || rc=$?
+# No --glob '*.sh' here: rg's glob overrides take precedence over --ignore-file
+# excludes, so a *.sh override would silently defeat any single-file (as opposed to
+# whole-directory) entry in .shellignore. Filtering to *.sh is done below instead.
+list=$("$RG" --no-config --no-ignore-global --files --hidden --ignore-file .shellignore -- "$@") || rc=$?
 ((rc <= 1)) || exit "$rc"
 
 files=()
 while IFS= read -r f; do
-    # --glob does not filter paths named explicitly.
+    # Explicitly-named paths on the command line are not filtered by .shellignore.
     if [[ $f == *.sh ]]; then files+=("$f"); fi
 done < <(printf '%s\n' "$list" | sort -u)
 

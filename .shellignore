@@ -11,6 +11,6 @@ web/dist/
 # Being removed.
 web/cypress/
 
-# Baseline: directories with scripts not yet lint-clean. Remove entries as they are fixed.
+# Baseline: directories/files with scripts not yet lint-clean. Remove entries as they
+# are fixed.
 /.agents/
-web/i18n-scripts/
