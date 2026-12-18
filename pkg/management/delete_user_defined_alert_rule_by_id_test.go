@@ -75,6 +75,31 @@ func TestDeleteAlertRuleById_NotFoundInRelabeledRules(t *testing.T) {
 	}
 }
 
+func TestDeleteAlertRuleById_AmbiguousCloneRefused(t *testing.T) {
+	mockK8s := &testutils.MockClient{}
+	mockK8s.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {
+		return &testutils.MockRelabeledRulesInterface{
+			AmbiguousByID: map[string]bool{deleteUserRule1Id: true},
+			GetFunc: func(_ context.Context, id string) (monitoringv1.Rule, bool) {
+				if id == deleteUserRule1Id {
+					return deleteUserRule1, true
+				}
+				return monitoringv1.Rule{}, false
+			},
+		}
+	}
+	client := newDeleteClient(mockK8s)
+
+	err := client.DeleteAlertRuleById(context.Background(), deleteUserRule1Id)
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	var conflictErr *management.ConflictError
+	if !errors.As(err, &conflictErr) {
+		t.Fatalf("expected ConflictError, got %T: %v", err, err)
+	}
+}
+
 func TestDeleteAlertRuleById_PlatformRuleNotOperatorManaged(t *testing.T) {
 	mockK8s := &testutils.MockClient{}
 	mockK8s.RelabeledRulesFunc = func() k8s.RelabeledRulesInterface {

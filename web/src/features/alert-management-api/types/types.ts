@@ -21,7 +21,9 @@ export type AlertFilters = {
 };
 
 export type RuleWithEnablement = Omit<Rule, 'alerts'> & {
-  // UI-only until the backend returns alertingRuleEnabled.
+  // The backend returns alertingRuleEnabled on alerting rules; the console
+  // SDK's Rule type predates the field, so it is re-declared here. Recording
+  // rules omit it and user workload rules always report true.
   alertingRuleEnabled?: boolean | null;
   alerts: (Rule['alerts'][number] & Pick<PrometheusAlert, 'alertComponent' | 'alertLayer'>)[];
 };

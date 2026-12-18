@@ -3,6 +3,7 @@ package management_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
@@ -301,6 +302,71 @@ func TestUpdateAlertRuleClassification_PlatformRule_CreatesARC(t *testing.T) {
 		}
 		if !hasManagedBy {
 			t.Error("ARC should have managed-by replace config")
+		}
+	}
+}
+
+// TestUpdateAlertRuleClassification_StampIncludesGroupLabels covers a
+// distinguishing label that lives on the rule group. The classification ARC's
+// ID stamp must be built from the effective (group-merged) labels so it stays
+// scoped to the target rule instead of widening to same-alertname peers.
+func TestUpdateAlertRuleClassification_StampIncludesGroupLabels(t *testing.T) {
+	client, mockK8s := newClassificationClient(t)
+
+	mockK8s.NamespaceFunc = func() k8s.NamespaceInterface {
+		return &testutils.MockNamespaceInterface{
+			MonitoringNamespaces: map[string]bool{clTestPlatformNamespace: true},
+		}
+	}
+
+	mockK8s.RelabeledRulesFunc = mockRelabeledRules(platformRuleId, makePlatformRelabeled())
+	pr := &monitoringv1.PrometheusRule{
+		ObjectMeta: metav1.ObjectMeta{Namespace: clTestPlatformNamespace, Name: clTestRuleName},
+		Spec: monitoringv1.PrometheusRuleSpec{
+			Groups: []monitoringv1.RuleGroup{{Name: "default", Labels: map[string]string{"team": "storage"}, Rules: []monitoringv1.Rule{platformOriginal}}},
+		},
+	}
+	mockK8s.PrometheusRulesFunc = func() k8s.PrometheusRuleInterface {
+		return &testutils.MockPrometheusRuleInterface{
+			PrometheusRules: map[string]*monitoringv1.PrometheusRule{
+				clTestPlatformNamespace + "/" + clTestRuleName: pr,
+			},
+		}
+	}
+	arcStore := &testutils.MockAlertRelabelConfigInterface{}
+	mockK8s.AlertRelabelConfigsFunc = func() k8s.AlertRelabelConfigInterface { return arcStore }
+
+	component := "networking"
+	if err := client.UpdateAlertRuleClassification(context.Background(), management.UpdateRuleClassificationRequest{
+		RuleId:       platformRuleId,
+		Component:    &component,
+		ComponentSet: true,
+	}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(arcStore.AlertRelabelConfigs) != 1 {
+		t.Fatalf("expected 1 ARC, got %d", len(arcStore.AlertRelabelConfigs))
+	}
+	for _, arc := range arcStore.AlertRelabelConfigs {
+		var stampFound bool
+		for _, rc := range arc.Spec.Configs {
+			if rc.Action == "Replace" && string(rc.TargetLabel) == k8s.AlertRuleLabelId {
+				stampFound = true
+				var sources []string
+				for _, s := range rc.SourceLabels {
+					sources = append(sources, string(s))
+				}
+				if !slices.Equal(sources, []string{"alertname", "severity", "team"}) {
+					t.Errorf("expected stamp source labels [alertname severity team], got %v", sources)
+				}
+				if rc.Regex != "^CannotRetrieveUpdates;warning;storage$" {
+					t.Errorf("expected group label value in stamp regex, got %q", rc.Regex)
+				}
+			}
+		}
+		if !stampFound {
+			t.Error("expected id-stamp config in classification ARC")
 		}
 	}
 }

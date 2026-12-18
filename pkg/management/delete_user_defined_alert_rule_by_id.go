@@ -14,10 +14,11 @@ import (
 )
 
 func (c *client) DeleteAlertRuleById(ctx context.Context, alertRuleId string) error {
-	rule, found := c.k8sClient.RelabeledRules().Get(ctx, alertRuleId)
-	if !found {
-		return &NotFoundError{Resource: "AlertRule", Id: alertRuleId}
+	entry, err := c.writableRelabeledRule(ctx, alertRuleId)
+	if err != nil {
+		return err
 	}
+	rule := entry.Rule
 
 	namespace := rule.Labels[k8s.PrometheusRuleLabelNamespace]
 	name := rule.Labels[k8s.PrometheusRuleLabelName]
@@ -178,7 +179,7 @@ func (c *client) deleteAssociatedARC(ctx context.Context, namespace, prName, ale
 	if gitOpsManaged, _ := k8s.IsExternallyManagedObject(arc); gitOpsManaged {
 		return nil
 	}
-	return c.k8sClient.AlertRelabelConfigs().Delete(ctx, namespace, arcName)
+	return c.k8sClient.AlertRelabelConfigs().Delete(ctx, *arc)
 }
 
 // removeAlertFromAlertingRuleGroups removes all instances of an alert by alert name across groups.
