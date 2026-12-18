@@ -19,6 +19,7 @@ type PageWithSidepanelProps = {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  headerActions?: ReactNode;
   panel: ReactNode;
   children: ReactNode;
 };
@@ -27,6 +28,7 @@ export function PageWithSidepanel({
   isOpen,
   onClose,
   title,
+  headerActions,
   panel,
   children,
 }: PageWithSidepanelProps) {
@@ -57,13 +59,16 @@ export function PageWithSidepanel({
             >
               {isOpen && (
                 <>
-                  <DrawerHead>
+                  <DrawerHead className="alert-management-api__page-with-sidepanel__head">
                     <Title headingLevel="h2" size="xl" tabIndex={-1}>
                       {title}
                     </Title>
-                    <DrawerActions>
-                      <DrawerCloseButton aria-label={t('Close panel')} onClick={onClose} />
-                    </DrawerActions>
+                    {headerActions && <DrawerActions>{headerActions}</DrawerActions>}
+                    <DrawerCloseButton
+                      aria-label={t('Close panel')}
+                      onClose={onClose}
+                      style={{ gridRow: 1, gridColumn: headerActions ? 3 : 2 }}
+                    />
                   </DrawerHead>
                   <DrawerPanelBody className="alert-management-api__page-with-sidepanel__body">
                     {panel}

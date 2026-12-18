@@ -8,7 +8,10 @@ import {
   resetPageQueries,
   tableNames,
 } from '@/features/alert-management-api/pages/silences-page/tests/SilencesManagementPageTestUtils';
-import { getMockSilencesPageResponse } from '@/features/alert-management-api/tests/fixtures/mock-responses';
+import {
+  getMockSilencesPageResponse,
+  getMockSilencesResponse,
+} from '@/features/alert-management-api/tests/fixtures/mock-responses';
 import { toManagedSilence } from '@/features/alert-management-api/utils/silences';
 import { QueryParams } from '@/shared/constants/query-params';
 
@@ -135,6 +138,21 @@ it('does not offer editing for a silence without an ID', async () => {
     menu.queryByRole('menuitem', { name: 'Edit silence' }),
     'Silences without IDs should not show an edit action',
   ).toBeNull();
+});
+
+it('explains why an expired silence without an ID has no actions and keeps its menu closed', async () => {
+  query.data = getMockSilencesResponse();
+  mount('?state=expired');
+
+  const toggle = screen.getByRole('button', { name: 'Actions for ExpiredWithoutID' });
+  fireEvent.mouseEnter(toggle);
+  expect(
+    (await screen.findByRole('tooltip')).textContent,
+    'The tooltip should explain why the silence has no actions',
+  ).toBe('No available actions');
+
+  await act(async () => fireEvent.click(toggle));
+  expect(screen.queryByRole('menu'), 'Clicking the toggle must not open an empty menu').toBeNull();
 });
 
 it('preserves refresh and filters when sorting and removes redundant default sort parameters', () => {

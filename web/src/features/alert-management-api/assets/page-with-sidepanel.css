@@ -19,6 +19,16 @@
   background-color: var(--pf-t--global--background--color--backdrop--default);
 }
 
+.alert-management-api__page-with-sidepanel__head {
+  align-items: center;
+}
+
+/* The close button is a sibling, so the actions don't need PatternFly's edge offsets. */
+.alert-management-api__page-with-sidepanel__head > .pf-v6-c-drawer__actions {
+  align-self: center;
+  margin: 0;
+}
+
 .alert-management-api__page-with-sidepanel__body {
   padding-block: var(--pf-t--global--spacer--md);
   padding-inline: var(--pf-t--global--spacer--lg);

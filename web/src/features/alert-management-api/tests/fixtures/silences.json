@@ -39,5 +39,16 @@
       }
     ],
     "startsAt": "2026-09-29T13:02:00.055Z"
+  },
+  {
+    "status": { "state": "expired" },
+    "updatedAt": "2026-09-28T15:00:00Z",
+    "comment": "Expired silence with a missing ID",
+    "createdBy": "mock-user",
+    "startsAt": "2026-09-28T13:00:00Z",
+    "endsAt": "2026-09-28T15:00:00Z",
+    "matchers": [
+      { "name": "alertname", "value": "ExpiredWithoutID", "isEqual": true, "isRegex": false }
+    ]
   }
 ]

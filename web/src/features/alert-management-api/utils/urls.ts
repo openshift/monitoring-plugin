@@ -1,4 +1,4 @@
-import type { PrometheusLabels, Rule } from '@openshift-console/dynamic-plugin-sdk';
+import type { Alert, PrometheusLabels, Rule } from '@openshift-console/dynamic-plugin-sdk';
 
 import { QueryParams } from '@/shared/constants/query-params';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
@@ -22,8 +22,15 @@ export function getAlertRuleDetailsSearch(search: string, rule: Pick<Rule, 'id'>
   return `?${params}`;
 }
 
+export function getSilenceDetailsSearch(search: string, silenceID: string) {
+  const params = new URLSearchParams(search);
+  params.set(QueryParams.SilenceID, silenceID);
+  params.delete(QueryParams.Tab);
+  return `?${params}`;
+}
+
 export const getSilencesPageUrl = (silenceID: string): string => {
-  return `${SILENCES_PATH}?${new URLSearchParams({ silenceID })}`;
+  return `${SILENCES_PATH}${getSilenceDetailsSearch('', silenceID)}`;
 };
 
 export const getEditSilenceUrl = (silenceID: string): string => {
@@ -34,6 +41,10 @@ export const getCreateSilenceUrl = (labels?: PrometheusLabels): string => {
   const search = labels ? labelsToParams(labels) : '';
   return `${SILENCES_PATH}/~new${search ? `?${search}` : ''}`;
 };
+
+export function getAlertDetails(alert: Alert) {
+  return `${ALERTS_PATH}${getAlertDetailsSearch('', alert.rule.id, alert.labels)}`;
+}
 
 export function getAlertDetailsSearch(
   search: string,

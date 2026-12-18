@@ -1,5 +1,6 @@
 import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import {
+  getAlertDetails,
   getAlertDetailsSearch,
   getAlertRuleDetailsSearch,
   getAlertRuleDetailsUrl,
@@ -34,6 +35,19 @@ it('carries the saved silence ID on the v2 silences page', () => {
   const url = new URL(getSilencesPageUrl(silenceID), 'https://console.example.com');
   expect(url.pathname).toBe(SILENCES_PATH);
   expect(url.searchParams.get('silenceID')).toBe(silenceID);
+});
+
+it('links directly to a v2 alert using its rule ID and label fingerprint', () => {
+  const id = 'rule/with spaces?&=#';
+  const url = new URL(
+    getAlertDetails({ ...alert, rule: { ...alert.rule, id } }),
+    'https://console.example.com',
+  );
+  expect(url.pathname, 'The link should open the v2 alerts page').toBe('/monitoring/v2/alerts');
+  expect([...url.searchParams], 'The link should identify only the selected alert').toEqual([
+    ['alertRuleID', id],
+    ['alertID', computeAlertFingerprint(alert.labels)],
+  ]);
 });
 
 it('preserves table state and replaces the selected alert', () => {

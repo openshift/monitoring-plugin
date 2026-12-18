@@ -31,16 +31,14 @@ import type { FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
-import {
-  ExpireSilenceModal,
-  SilenceMatchersList,
-} from '@/features/alerts/components/SilencesUtils';
+import { ExpireSilenceModal } from '@/features/alerts/components/SilencesUtils';
 import {
   filterSilences,
   SilenceFilterOptions,
   SilenceFilters,
 } from '@/features/alerts/pages/silences-page/filter-silences';
 import { SeverityCounts } from '@/shared/components/SeverityCounts';
+import { SilenceMatchersList } from '@/shared/components/silences/SilenceMatchersList';
 import { SilenceStateWithTimestamp } from '@/shared/components/SilenceStateWithTimestamp';
 import { useTableColumns } from '@/shared/components/table/hooks/useTableColumns';
 import { rowFilter, useTableFilters } from '@/shared/components/table/hooks/useTableFilters';
@@ -210,7 +208,7 @@ const SilencesPage_: FC = () => {
                       </Link>
                     </FlexItem>
                   </Flex>
-                  <SilenceMatchersList silence={silence} />
+                  <SilenceMatchersList matchers={silence.matchers} />
                 </>
               ),
             },
