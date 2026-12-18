@@ -28,8 +28,11 @@ func (c *client) EnrichRules(ctx context.Context, req k8s.GetRulesRequest) ([]k8
 		return nil, nil, fmt.Errorf("failed to get prometheus rules: %w", err)
 	}
 
-	configs := c.k8sClient.RelabeledRules().Config()
-	relabeledByAlert := indexRelabeledRules(c.k8sClient.RelabeledRules().List(ctx))
+	rules, configs, err := c.k8sClient.RelabeledRules().Snapshot(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	relabeledByAlert := indexRelabeledRules(rules)
 	labelFilters := k8s.LabelsWithoutNamespace(req.Labels)
 	applyFilters := req.State != "" || len(labelFilters) > 0
 

@@ -7,8 +7,6 @@ import (
 
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	"github.com/prometheus/common/model"
-	"github.com/prometheus/prometheus/model/labels"
-	"github.com/prometheus/prometheus/model/relabel"
 	"k8s.io/apimachinery/pkg/types"
 
 	alertrule "github.com/openshift/monitoring-plugin/pkg/alert_rule"
@@ -29,20 +27,21 @@ func (c *client) EnrichAlerts(ctx context.Context, req k8s.GetAlertsRequest) ([]
 		return nil, nil, fmt.Errorf("failed to get prometheus alerts: %w", err)
 	}
 
-	configs := c.k8sClient.RelabeledRules().Config()
-	rules := c.k8sClient.RelabeledRules().List(ctx)
+	rules, configs, err := c.k8sClient.RelabeledRules().Snapshot(ctx)
+	if err != nil && (req.Metrics == nil || req.Metrics.Source == k8s.AlertSourcePlatform) {
+		return nil, nil, err
+	}
 
 	result := make([]k8s.PrometheusAlert, 0, len(alerts))
 	for _, alert := range alerts {
 		// Only apply relabel configs for platform alerts. User workload alerts
 		// already come from their own stack and should not be relabeled here.
 		if alert.Labels[k8s.AlertSourceLabel] != k8s.AlertSourceUser {
-			lb := labels.NewBuilder(labels.FromMap(alert.Labels))
-			keep := relabel.ProcessBuilder(lb, configs...)
+			enriched, keep := alert.ApplyRelabelConfigs(configs...)
 			if !keep {
 				continue
 			}
-			alert.Labels = lb.Labels().Map()
+			alert = *enriched
 		}
 
 		// Add calculated rule ID and source when not present (labels enrichment)
