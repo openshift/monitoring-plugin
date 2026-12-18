@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"github.com/openshift/monitoring-plugin/pkg/managementlabels"
 )
 
@@ -74,7 +76,7 @@ func (rrm *relabeledRulesManager) gcOrphanedARCs(ctx context.Context, liveRuleID
 			continue
 		}
 
-		if err := rrm.alertRelabelConfigs.Delete(ctx, arc.Namespace, arc.Name); err != nil {
+		if err := rrm.alertRelabelConfigs.Delete(ctx, arc.Namespace, arc.Name, metav1.DeleteOptions{}); err != nil {
 			log.Errorf("orphan AlertRelabelConfig cleanup: failed to delete AlertRelabelConfig %s/%s: %v", arc.Namespace, arc.Name, err)
 			continue
 		}

@@ -188,6 +188,33 @@ Location: `pkg/management/get_alerts.go`, `pkg/k8s/prometheus_alerts.go`
   - Base response matches Prometheus `/api/v1/alerts`.
   - Additional fields are additive and safe for clients like Perses.
 
+## Rules API Enrichment
+Location: `pkg/management/get_rules.go`
+
+- Endpoint: `GET /api/v1/alerting/rules`
+- Every alerting rule is enriched with `alertComponent` and `alertLayer` using
+  the same matcher tables as alerts. Rules use one static label set per rule,
+  rather than each firing alert's labels. The tables run against the
+  cached post-relabel labels when a rule matches the cache (so ARC-stored
+  override labels apply). When no cache match is established, classification
+  uses the served labels without adding cached overrides. For matched user
+  workload rules the served namespace replaces the cached value, or is removed
+  when absent, before classification. The classifier uses the
+  namespace taken from `openshift_io_prometheus_rule_namespace` when the rule
+  carries no `namespace` label.
+- User workload rows with extra business labels are shown without a management
+  ID when the API cannot distinguish labels added by Thanos from labels on an
+  older rule definition. Those rows cannot be edited or deleted through this API.
+- Static classification only: `_from` labels are not resolved on rules because
+  they need live alert label values; per-alert resolution stays on the alerts
+  endpoint.
+  Rules and their alerts can also differ even without `_from` overrides:
+  a platform `TargetDown` rule can have layer `cluster`, while an alert firing
+  for an entity in a user namespace has layer `namespace`.
+- Rules that match no component classify as `others` with the layer derived from the
+  rule's source (platform or `openshift-monitoring` → `cluster`, otherwise
+  `namespace`).
+
 ## Prometheus/Thanos Sources
 Location: `pkg/k8s/prometheus_alerts.go`
 

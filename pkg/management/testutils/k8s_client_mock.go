@@ -6,6 +6,7 @@ import (
 	osmv1 "github.com/openshift/api/monitoring/v1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	"github.com/prometheus/prometheus/model/relabel"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
@@ -265,11 +266,12 @@ func (m *MockPrometheusRuleInterface) AddRule(ctx context.Context, namespacedNam
 
 // MockAlertRelabelConfigInterface is a mock implementation of k8s.AlertRelabelConfigInterface
 type MockAlertRelabelConfigInterface struct {
-	ListFunc   func(ctx context.Context, namespace string) ([]osmv1.AlertRelabelConfig, error)
-	GetFunc    func(ctx context.Context, namespace string, name string) (*osmv1.AlertRelabelConfig, bool, error)
-	CreateFunc func(ctx context.Context, arc osmv1.AlertRelabelConfig) (*osmv1.AlertRelabelConfig, error)
-	UpdateFunc func(ctx context.Context, arc osmv1.AlertRelabelConfig) error
-	DeleteFunc func(ctx context.Context, namespace string, name string) error
+	ListFunc              func(ctx context.Context, namespace string) ([]osmv1.AlertRelabelConfig, error)
+	GetFunc               func(ctx context.Context, namespace string, name string) (*osmv1.AlertRelabelConfig, bool, error)
+	CreateFunc            func(ctx context.Context, arc osmv1.AlertRelabelConfig) (*osmv1.AlertRelabelConfig, error)
+	UpdateFunc            func(ctx context.Context, arc osmv1.AlertRelabelConfig) error
+	DeleteFunc            func(ctx context.Context, namespace string, name string) error
+	DeleteWithOptionsFunc func(ctx context.Context, namespace, name string, opts metav1.DeleteOptions) error
 
 	// Storage for test data
 	AlertRelabelConfigs map[string]*osmv1.AlertRelabelConfig
@@ -341,7 +343,10 @@ func (m *MockAlertRelabelConfigInterface) Update(ctx context.Context, arc osmv1.
 }
 
 // Delete mocks the Delete method
-func (m *MockAlertRelabelConfigInterface) Delete(ctx context.Context, namespace string, name string) error {
+func (m *MockAlertRelabelConfigInterface) Delete(ctx context.Context, namespace string, name string, opts metav1.DeleteOptions) error {
+	if m.DeleteWithOptionsFunc != nil {
+		return m.DeleteWithOptionsFunc(ctx, namespace, name, opts)
+	}
 	if m.DeleteFunc != nil {
 		return m.DeleteFunc(ctx, namespace, name)
 	}
@@ -445,9 +450,15 @@ func (m *MockAlertingRuleInterface) Delete(ctx context.Context, name string) err
 
 // MockRelabeledRulesInterface is a mock implementation of k8s.RelabeledRulesInterface
 type MockRelabeledRulesInterface struct {
-	ListFunc   func(ctx context.Context) []monitoringv1.Rule
-	GetFunc    func(ctx context.Context, id string) (monitoringv1.Rule, bool)
-	ConfigFunc func() []*relabel.Config
+	ListFunc                func(ctx context.Context) []monitoringv1.Rule
+	SnapshotRules           []monitoringv1.Rule
+	UserWorkloadByID        map[string]bool
+	OriginalLabelsByID      map[string]map[string]string
+	SpecLabelsByID          map[string]map[string]string
+	PrometheusRuleFilesByID map[string][]string
+	GetFunc                 func(ctx context.Context, id string) (monitoringv1.Rule, bool)
+	GetForSourceFunc        func(ctx context.Context, id, source string) (monitoringv1.Rule, bool)
+	ConfigFunc              func() []*relabel.Config
 }
 
 func (m *MockRelabeledRulesInterface) List(ctx context.Context) []monitoringv1.Rule {
@@ -455,6 +466,27 @@ func (m *MockRelabeledRulesInterface) List(ctx context.Context) []monitoringv1.R
 		return m.ListFunc(ctx)
 	}
 	return []monitoringv1.Rule{}
+}
+
+func (m *MockRelabeledRulesInterface) Snapshot(ctx context.Context) ([]k8s.CachedRule, []*relabel.Config) {
+	rules := m.SnapshotRules
+	if rules == nil {
+		rules = m.List(ctx)
+	}
+	var entries []k8s.CachedRule
+	for _, rule := range rules {
+		id := rule.Labels[k8s.AlertRuleLabelId]
+		original, ok := m.OriginalLabelsByID[id]
+		if !ok {
+			original = rule.Labels
+		}
+		spec, ok := m.SpecLabelsByID[id]
+		if !ok {
+			spec = rule.Labels
+		}
+		entries = append(entries, k8s.CachedRule{Rule: rule, OriginalLabels: original, SpecLabels: spec, UserWorkload: m.UserWorkloadByID[id], PrometheusRuleFiles: m.PrometheusRuleFilesByID[id]})
+	}
+	return entries, m.Config()
 }
 
 func (m *MockRelabeledRulesInterface) Get(ctx context.Context, id string) (monitoringv1.Rule, bool) {
@@ -469,6 +501,13 @@ func (m *MockRelabeledRulesInterface) Config() []*relabel.Config {
 		return m.ConfigFunc()
 	}
 	return []*relabel.Config{}
+}
+
+func (m *MockRelabeledRulesInterface) GetForSource(ctx context.Context, id, source string) (monitoringv1.Rule, bool) {
+	if m.GetForSourceFunc != nil {
+		return m.GetForSourceFunc(ctx, id, source)
+	}
+	return m.Get(ctx, id)
 }
 
 // MockNamespaceInterface is a mock implementation of k8s.NamespaceInterface

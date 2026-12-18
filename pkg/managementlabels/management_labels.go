@@ -25,6 +25,8 @@ const (
 	ARCLabelAlertNameKey = "monitoring.openshift.io/alertname"
 	// ARCAnnotationAlertRuleIDKey stores the computed alert rule ID for cross-referencing.
 	ARCAnnotationAlertRuleIDKey = "monitoring.openshift.io/alertRuleId"
+	// ARCAnnotationDropRemovedReasonKey explains automatic alert re-enablement.
+	ARCAnnotationDropRemovedReasonKey = "monitoring.openshift.io/drop-removed-reason"
 )
 
 // Classification labels and provenance

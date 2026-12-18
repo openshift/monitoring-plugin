@@ -412,3 +412,125 @@ func TestCreateUserDefinedAlertRule_EquivalentSpecDenied(t *testing.T) {
 		t.Fatalf("expected equivalent spec error, got %v", err)
 	}
 }
+
+// TestCreateUserDefinedAlertRule_GroupLabelsAreNotASpecConflict covers cached
+// rules from labeled groups: the cache merges group labels into the rule, but
+// the merge must not affect duplicate detection. A new rule whose own labels
+// happen to match another rule's merged labels is not a duplicate of it.
+func TestCreateUserDefinedAlertRule_GroupLabelsAreNotASpecConflict(t *testing.T) {
+	forDuration := monitoringv1.Duration("5m")
+	// Cached rule: own spec labels are severity only; the group contributes
+	// team, which the cache merges into the served labels.
+	cached := monitoringv1.Rule{
+		Alert: "ExistingAlert",
+		Expr:  intstr.FromString("up == 0"),
+		For:   &forDuration,
+		Labels: map[string]string{
+			"severity":                       "warning",
+			"team":                           "storage",
+			k8s.AlertRuleLabelId:             "rid-existing",
+			k8s.PrometheusRuleLabelNamespace: "user-namespace",
+			k8s.PrometheusRuleLabelName:      "user-rule",
+		},
+	}
+	specLabels := map[string]string{"severity": "warning"}
+
+	// Candidate: same expression and duration, but its own labels carry both
+	// severity and team, so it is not equivalent to the cached rule's spec.
+	candidate := monitoringv1.Rule{
+		Alert: "NewAlert",
+		Expr:  intstr.FromString("up == 0"),
+		For:   &forDuration,
+		Labels: map[string]string{
+			"severity": "warning",
+			"team":     "storage",
+		},
+	}
+
+	mockK8s := &testutils.MockClient{
+		NamespaceFunc: func() k8s.NamespaceInterface {
+			return &testutils.MockNamespaceInterface{
+				IsClusterMonitoringNamespaceFunc: func(name string) bool { return false },
+			}
+		},
+		RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+			return &testutils.MockRelabeledRulesInterface{
+				SnapshotRules: []monitoringv1.Rule{cached},
+				SpecLabelsByID: map[string]map[string]string{
+					"rid-existing": specLabels,
+				},
+				ListFunc: func(_ context.Context) []monitoringv1.Rule {
+					return []monitoringv1.Rule{cached}
+				},
+				GetFunc: func(_ context.Context, id string) (monitoringv1.Rule, bool) {
+					return monitoringv1.Rule{}, false
+				},
+			}
+		},
+		PrometheusRulesFunc: func() k8s.PrometheusRuleInterface {
+			return &testutils.MockPrometheusRuleInterface{
+				AddRuleFunc: func(_ context.Context, _ types.NamespacedName, _ string, _ monitoringv1.Rule) error {
+					return nil
+				},
+			}
+		},
+	}
+	client := management.New(context.Background(), mockK8s)
+	_, err := client.CreateUserDefinedAlertRule(context.Background(), candidate, management.PrometheusRuleOptions{Name: "user-rule", Namespace: "user-namespace"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestCreateUserDefinedAlertRule_EquivalentSpecDeniedDespiteGroupLabels is
+// the counterpart: a rule that duplicates another rule's own spec labels must
+// still be denied even though the cached copy also carries group labels.
+func TestCreateUserDefinedAlertRule_EquivalentSpecDeniedDespiteGroupLabels(t *testing.T) {
+	forDuration := monitoringv1.Duration("5m")
+	cached := monitoringv1.Rule{
+		Alert: "ExistingAlert",
+		Expr:  intstr.FromString("up == 0"),
+		For:   &forDuration,
+		Labels: map[string]string{
+			"severity":                       "warning",
+			"team":                           "storage",
+			k8s.AlertRuleLabelId:             "rid-existing",
+			k8s.PrometheusRuleLabelNamespace: "user-namespace",
+			k8s.PrometheusRuleLabelName:      "user-rule",
+		},
+	}
+	specLabels := map[string]string{"severity": "warning"}
+
+	candidate := monitoringv1.Rule{
+		Alert: "NewAlert",
+		Expr:  intstr.FromString("up == 0"),
+		For:   &forDuration,
+		Labels: map[string]string{
+			"severity": "warning",
+		},
+	}
+
+	mockK8s := &testutils.MockClient{
+		NamespaceFunc: func() k8s.NamespaceInterface {
+			return &testutils.MockNamespaceInterface{
+				IsClusterMonitoringNamespaceFunc: func(name string) bool { return false },
+			}
+		},
+		RelabeledRulesFunc: func() k8s.RelabeledRulesInterface {
+			return &testutils.MockRelabeledRulesInterface{
+				SnapshotRules: []monitoringv1.Rule{cached},
+				SpecLabelsByID: map[string]map[string]string{
+					"rid-existing": specLabels,
+				},
+				GetFunc: func(_ context.Context, id string) (monitoringv1.Rule, bool) {
+					return monitoringv1.Rule{}, false
+				},
+			}
+		},
+	}
+	client := management.New(context.Background(), mockK8s)
+	_, err := client.CreateUserDefinedAlertRule(context.Background(), candidate, management.PrometheusRuleOptions{Name: "user-rule", Namespace: "user-namespace"})
+	if err == nil || !containsString(err.Error(), "equivalent spec already exists") {
+		t.Fatalf("expected equivalent spec error, got %v", err)
+	}
+}
