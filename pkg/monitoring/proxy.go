@@ -68,6 +68,8 @@ func FilterHeaders(r *http.Response) error {
 		"Server",
 		"Cookie",
 		"X-CSRFToken",
+		"X-Content-Type-Options",
+		"Strict-Transport-Security",
 	}
 	for _, h := range badHeaders {
 		r.Header.Del(h)

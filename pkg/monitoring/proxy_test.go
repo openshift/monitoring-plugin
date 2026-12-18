@@ -85,6 +85,50 @@ func TestProxyHandlerDoesNotServeCORS(t *testing.T) {
 	}
 }
 
+func TestFilterHeadersStripsSecurityHeaders(t *testing.T) {
+	resp := &http.Response{Header: http.Header{
+		"X-Content-Type-Options":    {"sniff-anyway"},
+		"Strict-Transport-Security": {"max-age=1"},
+		"Content-Type":              {"application/json"},
+	}}
+
+	require.NoError(t, FilterHeaders(resp))
+
+	require.Empty(t, resp.Header.Values("X-Content-Type-Options"))
+	require.Empty(t, resp.Header.Values("Strict-Transport-Security"))
+	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+}
+
+func TestProxyHandlerStripsUpstreamSecurityHeaders(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "sniff-anyway")
+		w.Header().Set("Strict-Transport-Security", "max-age=1")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		if _, err := w.Write([]byte(`{"status":"success"}`)); err != nil {
+			t.Errorf("write: %v", err)
+		}
+	}))
+	defer upstream.Close()
+
+	caFile := filepath.Join(t.TempDir(), "ca.crt")
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw})
+	require.NoError(t, os.WriteFile(caFile, certPEM, 0600))
+
+	handler := NewProxyHandler(nil, caFile, ThanosQuerierKind, upstream.URL)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v2/status", nil)
+	rec := httptest.NewRecorder()
+	rec.Header().Set("X-Content-Type-Options", "nosniff")
+	rec.Header().Set("Strict-Transport-Security", "max-age=31536000")
+	handler.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	result := rec.Result()
+	require.Equal(t, []string{"nosniff"}, result.Header.Values("X-Content-Type-Options"))
+	require.Equal(t, []string{"max-age=31536000"}, result.Header.Values("Strict-Transport-Security"))
+}
+
 func TestGetProxyInvalidURLDoesNotLeakURL(t *testing.T) {
 	for name, proxyURL := range map[string]string{
 		"invalid escape":         "https://user:s3cret@alertmanager.example:9095/%zz",
