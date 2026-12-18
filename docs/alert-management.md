@@ -45,11 +45,40 @@ The plugin intentionally reads from only the in-cluster Alertmanager endpoints. 
 
 ## Managing alert rules via the Management API
 
-| Operation                                     | Single                                   | Bulk                            |
-| --------------------------------------------- | ---------------------------------------- | ------------------------------- |
-| Create                                        | `POST /api/v1/alerting/rules`            | n/a                             |
-| Update (labels, drop/restore, classification) | `PATCH /api/v1/alerting/rules/{ruleId}`  | `PATCH /api/v1/alerting/rules`  |
-| Delete                                        | `DELETE /api/v1/alerting/rules/{ruleId}` | `DELETE /api/v1/alerting/rules` |
+| Operation                                     | Single                                       | Bulk                            |
+| --------------------------------------------- | -------------------------------------------- | ------------------------------- |
+| Create                                        | `POST /api/v1/alerting/rules`                | n/a                             |
+| Preview create                                | `POST /api/v1/alerting/rules/preview/create` | n/a                             |
+| Preview update                                | `POST /api/v1/alerting/rules/preview/update` | n/a                             |
+| Update (labels, drop/restore, classification) | `PATCH /api/v1/alerting/rules/{ruleId}`      | `PATCH /api/v1/alerting/rules`  |
+| Delete                                        | `DELETE /api/v1/alerting/rules/{ruleId}`     | `DELETE /api/v1/alerting/rules` |
+
+**Preview create** (`POST /rules/preview/create`):
+- Dry-run create without persisting cluster changes.
+- Request: `alertingRule` (required) plus `prometheusRule` — `prometheusRule`
+  is required for user-defined alert rules and omitted for platform alert rules.
+
+**Preview update** (`POST /rules/preview/update`):
+- Dry-run update without persisting cluster changes.
+- Request: `ruleId` (required) plus at least one of `labels`,
+  `alertingRuleEnabled`, or `classification`.
+- Both preview responses include `writable`, optional `managedBy`,
+  `resources[]` (per-resource `changes[]` and `desiredObject`), and
+  `desiredRule`.
+- Externally managed rules return `writable: false` with `managedBy` set
+  so UIs can show the plan without implying the API will apply it.
+
+**Ownership checks**:
+- Updates are rejected with `405 Not Allowed` when the rule, its
+  PrometheusRule, or its AlertingRule is GitOps-managed, or when the
+  per-rule AlertRelabelConfig is externally managed. Previews report the
+  same cases as `writable: false` with `managedBy` set.
+- Classification is written through the per-rule AlertRelabelConfig, so it
+  is additionally rejected when the source rule or its PrometheusRule is
+  GitOps-managed; the ARC path never edits a GitOps-owned source.
+- A request whose labels are all protected or provenance keys is a no-op:
+  the preview reports `writable: true` with no changes, and the update
+  succeeds without touching any resource.
 
 **Single update** (`PATCH /rules/{ruleId}`):
 - Request body uses `UpdateAlertRuleRequest` (labels and/or classification, or
