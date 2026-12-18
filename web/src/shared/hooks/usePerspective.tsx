@@ -11,7 +11,7 @@ import {
 } from '@/shared/constants/perspective';
 import { QueryParams } from '@/shared/constants/query-params';
 import { useMonitoring } from '@/shared/hooks/useMonitoring';
-import { MonitoringState } from '@/shared/store/store';
+import { MonitoringState, ObserveState } from '@/shared/store/store';
 import { AlertSource } from '@/shared/types/types';
 import { GraphUnits } from '@/shared/utils/units';
 import {
@@ -239,7 +239,10 @@ export const getFetchSilenceUrl = (
 };
 
 // Redux state defined in the openshift/console repo
-export const getObserveState = (plugin: MonitoringPlugins, state: MonitoringState) => {
+export const getObserveState = (
+  plugin: MonitoringPlugins,
+  state: MonitoringState,
+): ObserveState => {
   switch (plugin) {
     case 'monitoring-console-plugin':
       return state.plugins?.mcp;

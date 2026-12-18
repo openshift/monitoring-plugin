@@ -55,7 +55,8 @@ RUN make tools
 # `all` also caches the modules `go mod tidy` needs.
 RUN go mod download all
 
-RUN cd web && npx --no-install playwright install chromium
+# Headless shell only: CI never runs a headed browser.
+RUN cd web && npm run playwright:install -- --only-shell
 
 COPY . .
 

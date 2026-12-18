@@ -1,0 +1,20 @@
+# Lets check.sh query Thanos Querier with a token, which also works with
+# certificate-based admin kubeconfigs that have no user token.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: monitoring-plugin-e2e
+  namespace: monitoring-plugin-e2e
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: monitoring-plugin-e2e
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-monitoring-view
+subjects:
+  - kind: ServiceAccount
+    name: monitoring-plugin-e2e
+    namespace: monitoring-plugin-e2e

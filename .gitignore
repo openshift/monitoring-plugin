@@ -10,6 +10,8 @@ web/dist/
 web/node_modules/
 web/coverage/
 web/test-results/
+web/playwright-report/
+web/e2e/.auth/
 web/.vitest/attachments/
 e2e.test
 plugin-backend

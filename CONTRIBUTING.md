@@ -471,7 +471,7 @@ For testing individual React components in isolation (no cluster required):
 ```bash
 cd web
 
-npx playwright install chromium
+npm run playwright:install
 
 npm run test:component
 npm run test:component -- Labels.browser.spec.tsx
