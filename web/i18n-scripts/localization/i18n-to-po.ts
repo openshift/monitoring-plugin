@@ -1,0 +1,237 @@
+/* eslint-disable no-console */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import { i18nextToPo } from 'i18next-conv';
+import {
+  hasOwn,
+  LANGUAGE_CODE_PATTERN,
+  NAMESPACE_PATTERN,
+  readCatalogFile,
+  TranslationCatalog,
+  validateLanguages,
+} from './check-pending-translations';
+import { LANGUAGES, localeDirFor } from './languages';
+import { countPoFile } from './validate-po-output';
+
+export interface ProcessFileOptions {
+  webRoot?: string;
+}
+
+export interface ExportAllOptions {
+  webRoot?: string;
+  languages?: readonly string[];
+}
+
+export type ProcessFileResult =
+  | { status: 'created' }
+  | { status: 'skipped'; reason: string }
+  | { status: 'failed'; error: string };
+
+interface CliArgs {
+  help: boolean;
+  files: string[];
+  language?: string;
+}
+
+export function buildTemplateCatalog(
+  englishCatalog: TranslationCatalog,
+  existingCatalog: TranslationCatalog | null,
+): TranslationCatalog {
+  const template: TranslationCatalog = Object.create(null);
+  for (const key of Object.keys(englishCatalog)) {
+    template[key] =
+      existingCatalog && hasOwn(existingCatalog, key) ? (existingCatalog[key] ?? '') : '';
+  }
+  return template;
+}
+
+export async function processFile(
+  fileName: string,
+  language: string,
+  options: ProcessFileOptions = {},
+): Promise<ProcessFileResult> {
+  if (!NAMESPACE_PATTERN.test(fileName)) {
+    return { status: 'failed', error: `Invalid namespace "${fileName}"` };
+  }
+  if (!LANGUAGE_CODE_PATTERN.test(language)) {
+    return { status: 'failed', error: `Invalid language code "${language}"` };
+  }
+
+  const webRoot = options.webRoot || path.join(__dirname, '..', '..');
+  const i18nFile = path.join(webRoot, 'locales', 'en', `${fileName}.json`);
+  const outputDir = path.join(webRoot, 'po-files', language);
+  const outputPath = path.join(outputDir, `${path.basename(fileName)}.po`);
+
+  let tmpOutputPath: string | undefined;
+
+  try {
+    if (!fs.existsSync(i18nFile)) {
+      const reason = `i18n file does not exist: ${i18nFile}`;
+      console.warn(reason);
+      return { status: 'skipped', reason };
+    }
+
+    const englishCatalog = readCatalogFile(i18nFile);
+    const expectedTotal = Object.keys(englishCatalog).length;
+
+    const existingTranslationsPath = path.join(
+      webRoot,
+      'locales',
+      localeDirFor(language),
+      `${fileName}.json`,
+    );
+    const existingCatalog = fs.existsSync(existingTranslationsPath)
+      ? readCatalogFile(existingTranslationsPath)
+      : null;
+
+    const templateCatalog = buildTemplateCatalog(englishCatalog, existingCatalog);
+    const expectedUntranslated = Object.values(templateCatalog).filter((v) => v === '').length;
+
+    fs.mkdirSync(outputDir, { recursive: true });
+    const poContent = await i18nextToPo(language, JSON.stringify(templateCatalog), {
+      language,
+      foldLength: 0,
+      ctxSeparator: '~',
+    });
+
+    tmpOutputPath = path.join(
+      outputDir,
+      `.${path.basename(fileName)}.po.tmp-${process.pid}-${Date.now()}`,
+    );
+    fs.writeFileSync(tmpOutputPath, poContent);
+
+    const poResult = countPoFile(tmpOutputPath);
+
+    if (poResult.total !== expectedTotal) {
+      throw new Error(
+        `PO export for ${fileName}/${language} has ${poResult.total} entries, expected ` +
+          `${expectedTotal} English keys. Keys may have been dropped, merged, duplicated, or ` +
+          'are not representable by the converter (e.g. "__proto__").',
+      );
+    }
+
+    if (poResult.untranslated !== expectedUntranslated) {
+      throw new Error(
+        `PO export for ${fileName}/${language} has ${poResult.untranslated} untranslated ` +
+          `entries, expected ${expectedUntranslated} from the template catalog.`,
+      );
+    }
+
+    fs.renameSync(tmpOutputPath, outputPath);
+    tmpOutputPath = undefined;
+
+    console.log(`Created po-files/${language}/${fileName}.po`);
+    return { status: 'created' };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`Failed to processFile ${fileName}: ${message}`);
+    return { status: 'failed', error: message };
+  } finally {
+    if (tmpOutputPath && fs.existsSync(tmpOutputPath)) {
+      fs.unlinkSync(tmpOutputPath);
+    }
+  }
+}
+
+export async function exportAllPoFiles(options: ExportAllOptions = {}): Promise<ProcessFileResult> {
+  const webRoot = options.webRoot || path.join(__dirname, '..', '..');
+  const languages = options.languages ?? LANGUAGES;
+  validateLanguages(languages);
+
+  const enDir = path.join(webRoot, 'locales', 'en');
+  if (!fs.existsSync(enDir)) {
+    throw new Error(`English locale directory not found: ${enDir}`);
+  }
+
+  const namespaceFiles = fs
+    .readdirSync(enDir)
+    .filter((f) => f.endsWith('.json'))
+    .sort();
+
+  if (namespaceFiles.length === 0) {
+    throw new Error(`No English namespace files (*.json) found in ${enDir}`);
+  }
+
+  const namespaces = namespaceFiles.map((f) => path.basename(f, '.json'));
+  for (const namespace of namespaces) {
+    if (!NAMESPACE_PATTERN.test(namespace)) {
+      throw new Error(`Invalid namespace "${namespace}" discovered in ${enDir}`);
+    }
+  }
+
+  for (const namespace of namespaces) {
+    for (const language of languages) {
+      const result = await processFile(namespace, language, { webRoot });
+
+      if (result.status !== 'created') {
+        const detail = result.status === 'failed' ? result.error : result.reason;
+        return { status: 'failed', error: `${namespace}/${language}: ${detail}` };
+      }
+    }
+  }
+
+  return { status: 'created' };
+}
+
+function parseArgs(argv: string[]): CliArgs {
+  const args: CliArgs = { help: false, files: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '-h' || arg === '--help') {
+      args.help = true;
+    } else if (arg === '-f' || arg === '--files') {
+      i++;
+      const value = argv[i];
+      if (value !== undefined) args.files.push(value);
+    } else if (arg === '-l' || arg === '--language') {
+      i++;
+      args.language = argv[i];
+    }
+  }
+  return args;
+}
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+
+  if (args.help) {
+    console.log("-h: help\n-l: language (i.e. 'ja')\n-f: file name to convert (i.e. 'nav')");
+    return;
+  }
+
+  if (args.files.length === 0 || !args.language) {
+    console.log('Invalid arguments. Use -h for help.');
+    process.exitCode = 1;
+    return;
+  }
+
+  if (!LANGUAGE_CODE_PATTERN.test(args.language)) {
+    console.log(`Invalid -l/--language "${args.language}". Use -h for help.`);
+    process.exitCode = 1;
+    return;
+  }
+
+  for (const fileName of args.files) {
+    if (!NAMESPACE_PATTERN.test(fileName)) {
+      console.log(`Invalid -f/--files "${fileName}". Use -h for help.`);
+      process.exitCode = 1;
+      return;
+    }
+  }
+
+  for (const fileName of args.files) {
+    const result = await processFile(fileName, args.language);
+    if (result.status === 'failed') {
+      process.exitCode = 1;
+    }
+  }
+}
+
+if (require.main === module) {
+  main().catch((e) => {
+    const message = e instanceof Error ? e.message : String(e);
+    console.error(`i18n-to-po failed: ${message}`);
+    process.exitCode = 1;
+  });
+}

@@ -64,6 +64,7 @@ lint-frontend:
 	cd web && npm run lint
 	cd web && npm run lint:tsc
 	cd web && npm run lint:tsc:cypress
+	cd web && npm run lint:tsc:i18n
 
 .PHONY: lint-shell
 lint-shell: require-tools $(SHELLCHECK) $(SHFMT) $(RG)
