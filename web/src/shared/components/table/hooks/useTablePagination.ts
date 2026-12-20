@@ -3,7 +3,7 @@ import {
   UseDataViewPaginationProps,
 } from '@patternfly/react-data-view/dist/dynamic/Hooks';
 import { KeyboardEvent, MouseEvent as ReactMouseEvent, useCallback, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { NavigateOptions, useSearchParams } from 'react-router';
 
 const parsePositiveInt = (value: string | null, fallback: number) => {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -24,17 +24,20 @@ export const useTablePagination = ({
   });
 
   const updateSearchParams = useCallback(
-    (page: number, perPage: number) => {
-      setSearchParams?.((prev) => {
-        const prevParams = new URLSearchParams(prev);
-        prevParams.set(pageParam, `${page}`);
-        prevParams.set(perPageParam, `${perPage}`);
-        // Only update if there is a change in parameters to avoid unnecessary re-renders
-        if (prev.toString() !== prevParams.toString()) {
-          return prevParams;
-        }
-        return prev;
-      });
+    (page: number, perPage: number, options?: NavigateOptions) => {
+      setSearchParams?.(
+        (prev) => {
+          const prevParams = new URLSearchParams(prev);
+          prevParams.set(pageParam, `${page}`);
+          prevParams.set(perPageParam, `${perPage}`);
+          // Only update if there is a change in parameters to avoid unnecessary re-renders
+          if (prev.toString() !== prevParams.toString()) {
+            return prevParams;
+          }
+          return prev;
+        },
+        { replace: true, ...options },
+      );
     },
     [setSearchParams, pageParam, perPageParam],
   );
