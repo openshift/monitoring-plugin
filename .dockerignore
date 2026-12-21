@@ -35,6 +35,8 @@ web/dist-logging/
 web/po-files/
 web/coverage/
 web/test-results/
+web/playwright-report/
+web/e2e/.auth/
 web/screenshots/
 web/.vitest/attachments/
 web/cypress/screenshots/

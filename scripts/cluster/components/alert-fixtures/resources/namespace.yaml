@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring-plugin-e2e
+  labels:
+    # Platform Prometheus only loads rules from namespaces with this label.
+    openshift.io/cluster-monitoring: "true"

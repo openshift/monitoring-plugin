@@ -301,6 +301,21 @@ Pattern: \*\_test.go files in the same directory as source code
 - Security settings (TLS versions, cipher suites)
 - Endpoint availability
 
+### Playwright E2E Testing
+
+New e2e tests are written in Playwright under `web/e2e/`, grouped in suites (`monitoring` first),
+and gradually replace the Cypress suites. Read `web/e2e/README.md` before adding or changing them.
+
+- **Cluster setup** is shell, in reusable components under `scripts/cluster/components/`, each
+  with `setup.sh`, `check.sh`, `teardown.sh` and a `requires` list. A suite lists the components it
+  needs in `web/e2e/<suite>/requires`; `make e2e-setup E2E_SUITES=<suite>` sets them up with their
+  dependencies. Playwright never runs setup scripts; it only checks the suite's resources.
+- **Run**: `cd web && E2E_SUITES=<suite> npm run test:e2e`, against the local console by default,
+  or a cluster console with `E2E_BASE_URL` and `E2E_LOGIN_USERS`.
+- **Rules**: `data-test`, role, label or text locators only; no fixed waits or forced clicks (lint
+  enforces them); independent tests; per-test data through fixtures.
+- Prefer a component test when the behavior fits on one page without a cluster.
+
 ### Cypress E2E Testing
 
 #### Overview
@@ -363,7 +378,7 @@ Vitest Browser Mode mounts individual React components in Playwright Chromium wi
 ```bash
 cd web
 
-npx playwright install chromium
+npm run playwright:install
 
 # Headless mode - all component tests
 npm run test:component

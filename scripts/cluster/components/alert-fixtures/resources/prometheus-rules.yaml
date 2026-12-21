@@ -1,0 +1,39 @@
+# One always-firing alert per e2e scenario, so scenarios that change an alert's
+# silence state never share it. Keep in sync with web/e2e/monitoring/fixtures/alerts.ts.
+# Platform rules get no namespace label automatically, so each sets one.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: monitoring-plugin-e2e
+  namespace: monitoring-plugin-e2e
+spec:
+  groups:
+    - name: monitoring-plugin-e2e
+      rules:
+        - alert: E2ESilenceLifecycle
+          expr: vector(1)
+          for: 0s
+          labels:
+            namespace: monitoring-plugin-e2e
+            severity: warning
+          annotations:
+            summary: Monitoring plugin e2e fixture
+            description: "Silence created, edited and expired through the UI (monitoring plugin e2e)."
+        - alert: E2ESilenceFromRule
+          expr: vector(1)
+          for: 0s
+          labels:
+            namespace: monitoring-plugin-e2e
+            severity: warning
+          annotations:
+            summary: Monitoring plugin e2e fixture
+            description: "Silence created from the alerting rule page (monitoring plugin e2e)."
+        - alert: E2EAlertToMetrics
+          expr: vector(1)
+          for: 0s
+          labels:
+            namespace: monitoring-plugin-e2e
+            severity: warning
+          annotations:
+            summary: Monitoring plugin e2e fixture
+            description: "Navigation from an alert to the Metrics page (monitoring plugin e2e)."

@@ -64,6 +64,8 @@ lint-frontend:
 	cd web && npm run lint
 	cd web && npm run lint:tsc
 	cd web && npm run lint:tsc:cypress
+	cd web && npm run lint:tsc:e2e
+	./scripts/e2e/check-suites.sh
 
 .PHONY: lint-shell
 lint-shell: require-tools $(SHELLCHECK) $(SHFMT) $(RG)
@@ -126,6 +128,34 @@ build-e2e:
 .PHONY: test-e2e
 test-e2e:
 	go test -tags e2e -v -timeout=150m -count=1 ./test/e2e
+
+.PHONY: cluster-setup
+cluster-setup:
+	CLUSTER_COMPONENTS="$(CLUSTER_COMPONENTS)" ./scripts/cluster/setup.sh
+
+.PHONY: cluster-check
+cluster-check:
+	CLUSTER_COMPONENTS="$(CLUSTER_COMPONENTS)" ./scripts/cluster/check.sh
+
+.PHONY: cluster-teardown
+cluster-teardown:
+	CLUSTER_COMPONENTS="$(CLUSTER_COMPONENTS)" ./scripts/cluster/teardown.sh
+
+.PHONY: e2e-setup
+e2e-setup:
+	E2E_SUITES="$(E2E_SUITES)" ./scripts/e2e/setup.sh
+
+.PHONY: e2e-run
+e2e-run:
+	cd web && npm run test:e2e
+
+.PHONY: e2e-teardown
+e2e-teardown:
+	E2E_SUITES="$(E2E_SUITES)" ./scripts/e2e/teardown.sh
+
+.PHONY: e2e-ci
+e2e-ci:
+	+./scripts/e2e/ci.sh "$(MAKE)"
 
 .PHONY: test-frontend
 test-frontend:
