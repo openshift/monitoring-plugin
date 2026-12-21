@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { Provider } from 'react-redux';
 import { createMemoryRouter, RouterProvider } from 'react-router';
+import { legacy_createStore } from 'redux';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
@@ -20,6 +21,7 @@ const rules = Array.from({ length: 21 }, (_, index) => {
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@openshift-console/dynamic-plugin-sdk/lib/api/common-types')),
   ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),
+  consoleFetch: vi.fn(),
   consoleFetchJSON,
   DocumentTitle: () => null,
   k8sListItems: vi.fn(),
@@ -27,17 +29,9 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   Timestamp: () => null,
   useAccessReview: () => [true, false],
   useActiveNamespace: () => [namespace, vi.fn()],
+  useK8sWatchResource: vi.fn(),
+  useToast: () => ({ addToast: vi.fn() }),
 }));
-
-vi.mock('react-i18next', () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, string>) =>
-      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values?.[name] ?? name),
-  }),
-}));
-
-vi.mock('react-redux', () => ({ useSelector: () => ({ username: 'admin' }) }));
 
 vi.mock('@/shared/hooks/useMonitoring', () => ({
   useMonitoring: () => ({ prometheus: 'cmo', useAlertsTenancy: false, accessCheckLoading: false }),
@@ -61,12 +55,15 @@ it('opens a prefilled silence without a page reload and returns to the same rule
     ],
     { initialEntries: [`${ALERT_RULES_PATH}${search}`] },
   );
+  const store = legacy_createStore(() => ({ sdkCore: { user: { username: 'admin' } } }));
   const result = await render(
-    <QueryClientProvider client={new QueryClient()}>
-      <div data-test="app-shell">
-        <RouterProvider router={router} />
-      </div>
-    </QueryClientProvider>,
+    <Provider store={store}>
+      <QueryClientProvider client={new QueryClient()}>
+        <div data-test="app-shell">
+          <RouterProvider router={router} />
+        </div>
+      </QueryClientProvider>
+    </Provider>,
   );
   const shell = page.getByTestId('app-shell').element();
   const timeOriginMs = performance.timeOrigin;
