@@ -11,8 +11,6 @@ import {
 } from '@patternfly/react-core';
 import { MagicIcon } from '@patternfly/react-icons';
 import { useDataQueries } from '@perses-dev/plugin-system';
-import { dump as dumpYAML } from 'js-yaml';
-import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router';
 import { StringParam, useQueryParam } from 'use-query-params';
@@ -24,13 +22,8 @@ import {
   PersesWrapper,
 } from '@/features/tracing/components/PersesWrapper';
 import { TracingApp } from '@/features/tracing/components/TracingApp';
-import {
-  AttachmentTypes,
-  isOpenOLSHandlerExtension,
-  OpenOLSHandlerProps,
-} from '@/features/tracing/hooks/ols';
-import { useTempoInstance } from '@/features/tracing/hooks/useTempoInstance';
-import { transformTrace } from '@/features/tracing/pages/TraceDetailPage/transform-trace';
+import { isOpenOLSHandlerExtension, OpenOLSHandlerProps } from '@/features/tracing/hooks/ols';
+import { TempoInstance, useTempoInstance } from '@/features/tracing/hooks/useTempoInstance';
 import { linkToSpan, linkToTrace, spanAttributeLinks } from '@/features/tracing/utils/links';
 import { QueryParams } from '@/shared/constants/query-params';
 
@@ -95,7 +88,7 @@ interface GanttChartProps {
 }
 
 function GanttChart({ traceId, selectedSpanId }: GanttChartProps) {
-  const traceName = useTraceName();
+  const [tempo] = useTempoInstance();
   const { queryResults } = useDataQueries('TraceQuery');
   const trace = queryResults[0]?.data?.trace;
 
@@ -104,36 +97,15 @@ function GanttChart({ traceId, selectedSpanId }: GanttChartProps) {
     ? (extensions[0]?.properties?.provider as OpenOLSHandlerProps['provider'])
     : undefined;
 
-  // Due to some Perses <Panel> internals, useMemo() doesn't work reliably inside panelOptions.extra
-  // Therefore we'll perform the trace transformation in this component and pass it to
-  // <LightspeedButton> as a prop.
-  const lightspeedBtn = useMemo(() => {
-    if (!useOpenOLS) return null;
-    if (!trace) return null;
-
-    let traceYaml = '';
-    try {
-      const transformedTrace = transformTrace(trace);
-      if (!transformedTrace) {
-        return null;
-      }
-
-      traceYaml = dumpYAML(transformedTrace, { lineWidth: -1 });
-    } catch (e) {
-      // eslint-disable-next-line no-console -- Imported error logging, kept as-is.
-      console.error('Error while transforming trace', e);
-      return null;
-    }
-
-    return <LightspeedButton useOpenOLS={useOpenOLS} traceName={traceName} traceYaml={traceYaml} />;
-  }, [useOpenOLS, traceName, trace]);
-
   return (
     <div className="dt-plugin-perses-panel dt-plugin-gantt-chart">
       <PersesTracePanelWrapper
         panelOptions={{
           showIcons: 'always',
-          extra: lightspeedBtn ? () => lightspeedBtn : undefined,
+          extra:
+            useOpenOLS && traceId && tempo && trace
+              ? () => <LightspeedButton useOpenOLS={useOpenOLS} traceId={traceId} tempo={tempo} />
+              : undefined,
         }}
         definition={{
           kind: 'Panel',
@@ -198,49 +170,24 @@ function useTraceName(): string {
   return traceId ?? '';
 }
 
-const defaultPrompt =
-  'Analyze this distributed trace from my OpenShift cluster and summarize: errors, services needing investigation and performance bottlenecks.';
-const MAX_TRACE_SIZE_MB = 1;
-
 interface LightspeedButtonProps {
   useOpenOLS: OpenOLSHandlerProps['provider'];
-  traceName: string;
-  traceYaml: string;
+  traceId: string;
+  tempo: TempoInstance;
 }
 
-function LightspeedButton({ useOpenOLS, traceName, traceYaml }: LightspeedButtonProps) {
+function LightspeedButton({ useOpenOLS, traceId, tempo }: LightspeedButtonProps) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const openOLS = useOpenOLS();
 
   const handleTraceAISummaryClick = () => {
-    const traceAttachment = {
-      attachmentType: AttachmentTypes.YAML,
-      kind: 'Trace',
-      name: traceName,
-      value: traceYaml,
-      namespace: '',
-    };
-    openOLS(defaultPrompt, [traceAttachment]);
-
-    // Workaround to trigger resizing of Lightspeed UI input field
-    setTimeout(() => {
-      window.dispatchEvent(new Event('resize'));
-    }, 0);
+    const tenant = tempo.tenant ? `, tenant "${tempo.tenant}"` : '';
+    openOLS(
+      `Analyze the distributed trace "${traceId}" from the Tempo instance "${tempo.name}" ` +
+        `(namespace "${tempo.namespace}"${tenant}) and highlight errors, ` +
+        'services that need attention, and performance bottlenecks.',
+    );
   };
-
-  // Sanity check to avoid sending large traces to the LLM
-  if (traceYaml.length > MAX_TRACE_SIZE_MB * 1024 * 1024) {
-    const errorMsg = t(
-      'Trace is too large to be analyzed by OpenShift Lightspeed. Max size is {{max}} MB.',
-      { max: MAX_TRACE_SIZE_MB },
-    );
-
-    return (
-      <Tooltip content={errorMsg}>
-        <Button isAriaDisabled variant="plain" aria-label={errorMsg} icon={<MagicIcon />} />
-      </Tooltip>
-    );
-  }
 
   return (
     <Tooltip content={t('Ask OpenShift Lightspeed')}>

@@ -1123,17 +1123,16 @@ describe(
       cy.contains('h1', 'Red Hat OpenShift Lightspeed').should('be.visible');
 
       cy.log('Verify the prompt input textarea has the expected text');
-      cy.get(OLS_SELECTORS.promptInput)
-        .should('be.visible')
-        .and(
-          'have.value',
-          'Analyze this distributed trace from my OpenShift cluster and summarize: errors, services needing investigation and performance bottlenecks.',
-        );
-
-      cy.log('Verify the trace context attachment is present');
-      cy.get('.ols-plugin__context-label-text')
-        .should('be.visible')
-        .and('have.text', 'frontend: GET /dispatch');
+      cy.location('pathname').then((pathname) => {
+        const traceId = pathname.split('/').pop();
+        cy.get(OLS_SELECTORS.promptInput)
+          .should('be.visible')
+          .and(
+            'have.value',
+            `Analyze the distributed trace "${traceId}" ` +
+              'from the Tempo instance "simplst" (namespace "chainsaw-rbac", tenant "dev") and highlight errors, services that need attention, and performance bottlenecks.',
+          );
+      });
 
       olsHelpers.submitPrompt();
 
