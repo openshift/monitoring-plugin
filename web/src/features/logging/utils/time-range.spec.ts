@@ -5,8 +5,11 @@ import {
   numericTimeRange,
   spanFromTimeRange,
 } from '@/features/logging/utils/time-range';
+import { fixtureTimeMs } from '@/shared/test-utils/fixture-time';
 
-const mockNow = new Date('2022-10-17T10:37:40+0000').getTime();
+const hourMs = 60 * 60 * 1000;
+const numericRange = { start: fixtureTimeMs - hourMs, end: fixtureTimeMs };
+const stringRange = { start: String(numericRange.start), end: String(numericRange.end) };
 
 describe('Time Range', () => {
   it('uses the configured default only when URL and saved ranges are absent', () => {
@@ -38,26 +41,20 @@ describe('Time Range', () => {
     [
       {
         timeRange: { start: 'now-1h', end: '1h' },
-        expected: { start: 1665999460000, end: 1666003060000 },
+        expected: numericRange,
+      },
+      { timeRange: numericRange, expected: numericRange },
+      { timeRange: stringRange, expected: numericRange },
+      {
+        timeRange: { ...stringRange, start: 'invalid start' },
+        expected: defaultTimeRange(fixtureTimeMs),
       },
       {
-        timeRange: { start: 1665999460000, end: 1666003060000 },
-        expected: { start: 1665999460000, end: 1666003060000 },
-      },
-      {
-        timeRange: { start: '1665999460000', end: '1666003060000' },
-        expected: { start: 1665999460000, end: 1666003060000 },
-      },
-      {
-        timeRange: { start: 'invalid start', end: '1666003060000' },
-        expected: defaultTimeRange(mockNow),
-      },
-      {
-        timeRange: { start: '1665999460000', end: 'invalid end' },
-        expected: defaultTimeRange(mockNow),
+        timeRange: { ...stringRange, end: 'invalid end' },
+        expected: defaultTimeRange(fixtureTimeMs),
       },
     ].forEach(({ timeRange, expected }) => {
-      expect(numericTimeRange(timeRange, mockNow)).toEqual(expected);
+      expect(numericTimeRange(timeRange, fixtureTimeMs)).toEqual(expected);
     });
   });
 
@@ -72,11 +69,11 @@ describe('Time Range', () => {
         expected: 24 * 60 * 1000, // Every 24 minutes
       },
       {
-        timeRange: { start: '1665999460000', end: '1666003060000' },
+        timeRange: stringRange,
         expected: 60 * 1000, // Every minute
       },
     ].forEach(({ timeRange, expected }) => {
-      expect(intervalFromTimeRange(timeRange, mockNow)).toEqual(expected);
+      expect(intervalFromTimeRange(timeRange, fixtureTimeMs)).toEqual(expected);
     });
   });
 
@@ -87,15 +84,15 @@ describe('Time Range', () => {
         expected: 2 * 60 * 60 * 1000,
       },
       {
-        timeRange: { start: 1665999460000, end: 1666003060000 },
-        expected: 1666003060000 - 1665999460000,
+        timeRange: numericRange,
+        expected: hourMs,
       },
       {
-        timeRange: { start: '1665999460000', end: '1666003060000' },
-        expected: 1666003060000 - 1665999460000,
+        timeRange: stringRange,
+        expected: hourMs,
       },
     ].forEach(({ timeRange, expected }) => {
-      expect(spanFromTimeRange(timeRange, mockNow)).toEqual(expected);
+      expect(spanFromTimeRange(timeRange, fixtureTimeMs)).toEqual(expected);
     });
   });
 });

@@ -16,6 +16,7 @@ import {
 import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import { toManagedSilence } from '@/features/alert-management-api/utils/silences';
 import type { PrometheusAlert } from '@/shared/clients/alert-management-api/generated/api';
+import { daysOffset, fixtureTimeIso } from '@/shared/test-utils/fixture-time';
 
 export const makeRule = (overrides: Partial<RuleWithEnablement> = {}): RuleWithEnablement => ({
   id: 'rid_example',
@@ -36,7 +37,7 @@ export const makeManagedRule = (overrides: Partial<ManagedRule> = {}): ManagedRu
 });
 
 export const makeAlert = (overrides: Partial<Alert> = {}): Alert => ({
-  activeAt: '2026-01-01T00:00:00Z',
+  activeAt: fixtureTimeIso,
   annotations: {},
   labels: { alertname: 'Example' },
   rule: makeRule(),
@@ -54,8 +55,8 @@ export const makeSilence = (overrides: Partial<Silence> = {}): Silence => ({
   id: 'silence-example',
   comment: '',
   createdBy: 'admin',
-  startsAt: '2026-01-01T00:00:00Z',
-  endsAt: '2026-01-02T00:00:00Z',
+  startsAt: fixtureTimeIso,
+  endsAt: daysOffset(1),
   firingAlerts: [],
   matchers: [{ name: 'alertname', value: 'Example', isEqual: true, isRegex: false }],
   status: { state: SilenceStates.Active },
@@ -68,7 +69,7 @@ export const makeManagedSilence = (overrides: Partial<ManagedSilence> = {}): Man
 });
 
 export const makePrometheusAlert = (overrides: Partial<PrometheusAlert> = {}): PrometheusAlert => ({
-  activeAt: '2026-01-01T00:00:00Z',
+  activeAt: fixtureTimeIso,
   annotations: {},
   labels: { alertname: 'Example' },
   state: 'firing',

@@ -1,4 +1,5 @@
 import { insertPaddingPointsForChart, roundDateToInterval } from '@/features/incidents/utils/utils';
+import { fixtureTimeMs, minutesOffset } from '@/shared/test-utils/fixture-time';
 
 describe('insertPaddingPointsForChart', () => {
   describe('edge cases', () => {
@@ -229,18 +230,24 @@ describe('insertPaddingPointsForChart', () => {
     });
 
     it('should handle very large timestamps', () => {
+      const toEpochSeconds = (timestampIso: string) => Date.parse(timestampIso) / 1000;
       const input: Array<[number, string]> = [
-        [1704067200, 'critical'], // 2024-01-01 00:00:00 UTC
-        [1704067500, 'critical'], // 5 minutes later
+        [toEpochSeconds(minutesOffset(-10)), 'critical'],
+        [toEpochSeconds(minutesOffset(-5)), 'critical'],
       ];
-      const currentTime = 1704067800 * 1000; // 5 minutes after last point
-      const result = insertPaddingPointsForChart(input, currentTime);
+      const result = insertPaddingPointsForChart(input, fixtureTimeMs);
 
       expect(result).toHaveLength(4);
-      expect(result[0]).toEqual([1704066900, 'critical']); // 5 min before first
-      expect(result[1]).toEqual([1704067200, 'critical']);
-      expect(result[2]).toEqual([1704067500, 'critical']);
-      expect(result[3]).toEqual([1704067800, 'critical']); // 5 min after last
+      expect(
+        result[0],
+        'The first padding point should be five minutes before the first sample',
+      ).toEqual([toEpochSeconds(minutesOffset(-15)), 'critical']);
+      expect(result[1]).toEqual(input[0]);
+      expect(result[2]).toEqual(input[1]);
+      expect(result[3], 'The last padding point should be at the fixture time').toEqual([
+        fixtureTimeMs / 1000,
+        'critical',
+      ]);
     });
 
     it('should preserve original array order', () => {
@@ -290,25 +297,25 @@ describe('insertPaddingPointsForChart', () => {
 
 describe('roundDateToInterval', () => {
   describe('exact 5-minute boundaries', () => {
-    it('should return unchanged date for 23:55:00', () => {
-      const date = new Date('2026-01-26T23:55:00.000Z');
+    it('should return an unchanged date on a five-minute boundary', () => {
+      const date = new Date(fixtureTimeMs);
       const rounded = roundDateToInterval(date);
       expect(rounded.getTime()).toBe(date.getTime());
     });
   });
 
   describe('rounding to nearest 5-minute boundary', () => {
-    it('should round 22:57:00 down to 22:55:00', () => {
-      const date = new Date('2026-01-26T22:57:00.000Z');
+    it('should round down two minutes after a five-minute boundary', () => {
+      const date = new Date(minutesOffset(-3));
       const rounded = roundDateToInterval(date);
-      const expected = new Date('2026-01-26T22:55:00.000Z');
+      const expected = new Date(minutesOffset(-5));
       expect(rounded.getTime()).toBe(expected.getTime());
     });
 
-    it('should round 22:59:00 up to 23:00:00', () => {
-      const date = new Date('2026-01-26T22:59:00.000Z');
+    it('should round up one minute before a five-minute boundary', () => {
+      const date = new Date(minutesOffset(-1));
       const rounded = roundDateToInterval(date);
-      const expected = new Date('2026-01-26T23:00:00.000Z');
+      const expected = new Date(fixtureTimeMs);
       expect(rounded.getTime()).toBe(expected.getTime());
     });
   });

@@ -2,6 +2,7 @@ import {
   parseFilterParams,
   serializeFilterParams,
 } from '@/features/alert-management-api/utils/filter-params';
+import { fixtureTimeMs } from '@/shared/test-utils/fixture-time';
 
 const filterKeys = ['severity', 'labels'] as const;
 const defaults = {
@@ -77,9 +78,20 @@ describe('serializeFilterParams', () => {
   });
 
   it('removes empty filters and preserves unrelated parameters, including repeated values', () => {
-    const current = new URLSearchParams(
-      'name=old&severity=critical&labels=old&page=3&sort=name&sortDirection=desc&columns=%5B%22name%22%5D&refreshInterval=30000&timeRange=3600000&endTime=1790000000000&extra=one&extra=two',
-    );
+    const current = new URLSearchParams([
+      ['name', 'old'],
+      ['severity', 'critical'],
+      ['labels', 'old'],
+      ['page', '3'],
+      ['sort', 'name'],
+      ['sortDirection', 'desc'],
+      ['columns', '["name"]'],
+      ['refreshInterval', '30000'],
+      ['timeRange', '3600000'],
+      ['endTime', String(fixtureTimeMs)],
+      ['extra', 'one'],
+      ['extra', 'two'],
+    ]);
 
     const next = serializeFilterParams(current, defaults, filterKeys);
 

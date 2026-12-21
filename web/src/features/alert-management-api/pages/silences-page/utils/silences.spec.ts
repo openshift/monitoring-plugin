@@ -17,6 +17,7 @@ import {
   makeManagedSilence,
 } from '@/features/alert-management-api/tests/utils/object-factories';
 import { toManagedSilence } from '@/features/alert-management-api/utils/silences';
+import { daysOffset, minutesOffset } from '@/shared/test-utils/fixture-time';
 
 it('filters managed silences by name and all three backend states', () => {
   const silences = [SilenceStates.Active, SilenceStates.Pending, SilenceStates.Expired].map(
@@ -181,7 +182,7 @@ it('formats every matcher operator including omitted equality', () => {
 it('sorts chronologically without mutating the source', () => {
   const silences = [
     makeManagedSilence({ id: '1' }),
-    makeManagedSilence({ id: '2', startsAt: '2025-12-31T23:59:00Z' }),
+    makeManagedSilence({ id: '2', startsAt: minutesOffset(-1) }),
   ];
   expect(
     sortSilences(silences, { column: 'startsAt', direction: 'asc' }).map(({ id }) => id),
@@ -203,8 +204,8 @@ it.each(['name', 'createdBy', 'state', 'matchers', 'startsAt', 'endsAt'] as cons
         name: 'Zulu',
         createdBy: 'zulu',
         status: { state: SilenceStates.Pending },
-        startsAt: '2026-01-02T00:00:00Z',
-        endsAt: '2026-01-03T00:00:00Z',
+        startsAt: daysOffset(1),
+        endsAt: daysOffset(2),
         matchers: [{ name: 'alertname', value: 'Zulu', isRegex: false }],
       }),
       makeManagedSilence({

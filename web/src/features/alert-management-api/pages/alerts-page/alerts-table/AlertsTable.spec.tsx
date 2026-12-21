@@ -19,6 +19,7 @@ import {
 import { aggregateAlerts, toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import { defaultAlertSort } from '@/features/alert-management-api/utils/sort-alerts';
 import { DataTestIDs } from '@/shared/constants/data-test';
+import { minutesOffset } from '@/shared/test-utils/fixture-time';
 import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 
 vi.mock('@/shared/hooks/agentic-runs/useAgenticRunCheck', () => ({
@@ -213,7 +214,7 @@ it('shows ordered state counts for aggregates and single counts for their alert 
     AlertStates.Firing,
   ].map((state, index) => ({
     ...testAlerts[0],
-    activeAt: `2026-01-01T00:00:0${index}Z`,
+    activeAt: minutesOffset(index - 4),
     state,
   }));
   render(

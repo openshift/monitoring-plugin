@@ -3,6 +3,7 @@ import { SilenceStates } from '@openshift-console/dynamic-plugin-sdk';
 import { render, screen } from '@testing-library/react';
 
 import { SilenceStateWithTimestamp } from '@/shared/components/SilenceStateWithTimestamp';
+import { minutesOffset } from '@/shared/test-utils/fixture-time';
 
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),
@@ -24,8 +25,8 @@ it.each([
       id: 'silence',
       comment: '',
       createdBy: 'admin',
-      startsAt: '2026-01-01T00:00:00Z',
-      endsAt: '2026-01-02T00:00:00Z',
+      startsAt: minutesOffset(-60),
+      endsAt: minutesOffset(60),
       matchers: [],
       firingAlerts: [],
       status: { state },

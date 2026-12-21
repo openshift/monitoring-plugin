@@ -6,10 +6,11 @@ import {
   getIncidentsTimeRanges,
   processIncidentsForAlerts,
 } from '@/features/incidents/utils/process-incidents';
-import { getCurrentTime } from '@/features/incidents/utils/utils';
+import * as incidentUtils from '@/features/incidents/utils/utils';
+import { fixtureTimeMs } from '@/shared/test-utils/fixture-time';
 
 describe('convertToIncidents', () => {
-  const now = getCurrentTime();
+  const now = fixtureTimeMs;
   const nowSeconds = Math.floor(now / 1000);
 
   describe('edge cases', () => {
@@ -605,7 +606,7 @@ describe('getIncidents', () => {
 
 describe('getIncidentsTimeRanges', () => {
   const ONE_DAY = 24 * 60 * 60 * 1000;
-  const now = getCurrentTime();
+  const now = fixtureTimeMs;
 
   describe('basic functionality', () => {
     it('should return single range for timespan less than one day', () => {
@@ -626,23 +627,26 @@ describe('getIncidentsTimeRanges', () => {
       });
     });
 
-    it('should use provided maxEndTime', () => {
-      const maxEndTime = new Date('2024-01-01T00:00:00Z').getTime();
-      const timespan = ONE_DAY;
-      const result = getIncidentsTimeRanges(timespan, maxEndTime);
+    it('ends a one-day range at the supplied timestamp', () => {
+      const endTimeMs = fixtureTimeMs - ONE_DAY;
+      const result = getIncidentsTimeRanges(ONE_DAY, endTimeMs);
 
-      expect(result[result.length - 1].endTime).toBeLessThanOrEqual(maxEndTime + ONE_DAY);
+      expect(result, 'The one-day range should end at the supplied timestamp').toEqual([
+        { endTime: endTimeMs, duration: ONE_DAY },
+      ]);
     });
 
-    it('should default to current time when maxEndTime not provided', () => {
-      const before = getCurrentTime();
-      const timespan = ONE_DAY;
-      const result = getIncidentsTimeRanges(timespan, now);
-      const after = getCurrentTime();
+    it('ends a one-day range at the current time supplied by the caller', () => {
+      const clock = vi.spyOn(incidentUtils, 'getCurrentTime').mockReturnValue(fixtureTimeMs);
+      try {
+        const result = getIncidentsTimeRanges(ONE_DAY, incidentUtils.getCurrentTime());
 
-      const lastEndTime = result[result.length - 1].endTime;
-      expect(lastEndTime).toBeGreaterThanOrEqual(before);
-      expect(lastEndTime).toBeLessThanOrEqual(after + ONE_DAY);
+        expect(result, 'The one-day range should end at the mocked current time').toEqual([
+          { endTime: fixtureTimeMs, duration: ONE_DAY },
+        ]);
+      } finally {
+        clock.mockRestore();
+      }
     });
   });
 

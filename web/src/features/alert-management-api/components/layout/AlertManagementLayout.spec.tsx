@@ -14,14 +14,15 @@ import { AlertRulesManagementPage } from '@/features/alert-management-api/pages/
 import { SilencesManagementPage } from '@/features/alert-management-api/pages/silences-page/SilencesManagementPage';
 import { CREATE_ALERT_RULE_PATH } from '@/features/alert-management-api/utils/urls';
 import { McpCmoAlertingPage } from '@/features/incidents/pages/IncidentsPage';
+import { fixtureTimeMs } from '@/shared/test-utils/fixture-time';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
 const flags = vi.hoisted(() => ({ incidents: false }));
-const queryTimes = vi.hoisted(() => ({
-  rules: Date.UTC(2026, 8, 29, 12, 15, 0),
-  alerts: Date.UTC(2026, 8, 29, 12, 17, 0),
-  silences: Date.UTC(2026, 8, 29, 12, 16, 15),
-}));
+const queryTimes = {
+  rules: fixtureTimeMs - 2 * 60_000,
+  alerts: fixtureTimeMs,
+  silences: fixtureTimeMs - 45_000,
+};
 
 vi.mock('@/features/incidents/pages/IncidentsPage', () => ({
   McpCmoAlertingPage: () => (

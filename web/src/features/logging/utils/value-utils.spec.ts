@@ -8,6 +8,7 @@ import {
   ONE_HOUR_IN_NS,
   valueWithScalePrefix,
 } from '@/features/logging/utils/value-utils';
+import { fixtureTimeMs } from '@/shared/test-utils/fixture-time';
 
 describe('value utils', () => {
   it('should add the propoer prefix to the value', () => {
@@ -56,7 +57,7 @@ describe('value utils', () => {
   });
 
   describe('getPaginationRange', () => {
-    const lastTs = '1666003060000000000';
+    const lastTs = String(BigInt(fixtureTimeMs) * 1_000_000n);
     const last = BigInt(lastTs);
 
     it('uses an exclusive upper bound when paginating backward to avoid overlap', () => {

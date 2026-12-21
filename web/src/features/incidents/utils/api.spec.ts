@@ -2,6 +2,7 @@ import { consoleFetchJSON, PrometheusResponse } from '@openshift-console/dynamic
 import type { Mock, MockedFunction } from 'vitest';
 
 import { createAlertsQuery, fetchDataForIncidentsAndAlerts } from '@/features/incidents/utils/api';
+import { fixtureTimeMs } from '@/shared/test-utils/fixture-time';
 import { buildPrometheusUrl } from '@/shared/utils/utils';
 
 // Mock the SDK
@@ -78,7 +79,7 @@ describe('createAlertsQuery', () => {
 describe('fetchDataForIncidentsAndAlerts', () => {
   it('should fetch data for incidents and alerts', async () => {
     (buildPrometheusUrl as Mock).mockReturnValue('@/shared/mock/url');
-    const now = Date.now();
+    const now = fixtureTimeMs;
 
     const result1 = {
       metric: {

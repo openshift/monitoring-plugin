@@ -1,6 +1,7 @@
 import { MetricDomain } from '@/features/troubleshooting/korrel8r/metric';
 import { Constraint, Query, URIRef } from '@/features/troubleshooting/korrel8r/types';
 import { Range } from '@/features/troubleshooting/utils/time';
+import { fixtureTimeMs, minutesOffset } from '@/shared/test-utils/fixture-time';
 
 /**
  * Bad deployment is the suggested deployment from korrel8r to show its functionality within the
@@ -64,8 +65,8 @@ describe('metric', () => {
     const q = Query.parse('metric:metric:{namespace="test"}');
 
     it('includes start and end for a Range constraint', () => {
-      const start = new Date('2026-09-15T10:00:00Z');
-      const end = new Date('2026-09-15T11:00:00Z');
+      const start = new Date(minutesOffset(-60));
+      const end = new Date(fixtureTimeMs);
       const constraint = new Constraint({ period: new Range(start, end) });
       const link = metric.queryToLink(q, constraint);
       expect(link.searchParams.get('start')).toBe(String(start.getTime()));
@@ -82,8 +83,8 @@ describe('metric', () => {
 
   describe('linkToPeriod', () => {
     it('parses timestamps to Range', () => {
-      const start = new Date('2026-09-15T10:00:00Z');
-      const end = new Date('2026-09-15T11:00:00Z');
+      const start = new Date(minutesOffset(-60));
+      const end = new Date(fixtureTimeMs);
       const link = new URIRef(
         `monitoring/query-browser?query0=up&start=${start.getTime()}&end=${end.getTime()}`,
       );

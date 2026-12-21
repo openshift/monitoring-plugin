@@ -12,16 +12,20 @@ import {
   Unit,
   units,
 } from '@/features/troubleshooting/utils/time';
+import { fixtureTimeMs } from '@/shared/test-utils/fixture-time';
+
+beforeEach(() => vi.setSystemTime(fixtureTimeMs));
+afterEach(() => vi.useRealTimers());
 
 describe('Range', () => {
   it('constructs', () => {
-    const [start, end] = [new Date(1969, 3, 21), new Date(1969, 3, 22)];
+    const [start, end] = [new Date(fixtureTimeMs - Unit.DAY), new Date(fixtureTimeMs)];
     const range = new Range(start, end);
     expect(range.startEnd()).toEqual([start, end]);
   });
 
   it('swaps start/end if reversed', () => {
-    const [start, end] = [new Date(1969, 3, 22), new Date(1969, 3, 21)];
+    const [start, end] = [new Date(fixtureTimeMs), new Date(fixtureTimeMs - Unit.DAY)];
     const range = new Range(start, end);
     expect(range.startEnd()).toEqual([end, start]);
   });
@@ -34,12 +38,9 @@ describe('parseRange', () => {
   });
 
   it('defaults end to now when omitted', () => {
-    const before = Date.now();
     const range = parseRange('1000');
-    const after = Date.now();
     expect(range?.start).toEqual(new Date(1000));
-    expect(range?.end.getTime()).toBeGreaterThanOrEqual(before);
-    expect(range?.end.getTime()).toBeLessThanOrEqual(after);
+    expect(range?.end.getTime(), 'The end should default to the current time').toBe(fixtureTimeMs);
   });
 
   it('applies a scale factor, e.g. seconds to milliseconds', () => {
@@ -64,27 +65,27 @@ describe('periodFrom', () => {
   });
 
   it('returns undefined when end is before start', () => {
-    const start = new Date(2024, 0, 2);
-    const end = new Date(2024, 0, 1);
+    const start = new Date(fixtureTimeMs);
+    const end = new Date(fixtureTimeMs - Unit.DAY);
     expect(periodFrom(start, end)).toBeUndefined();
   });
 
   it('returns a Duration to now when end is omitted', () => {
-    const start = new Date(Date.now() - 10 * Unit.MINUTE);
+    const start = new Date(fixtureTimeMs - 10 * Unit.MINUTE);
     const period = periodFrom(start, undefined as unknown as Date);
     expect(Duration.isDuration(period!)).toBe(true);
   });
 
   it('returns a Duration when end is within tolerance of now', () => {
-    const end = new Date(Date.now() - (END_NOW_TOLERANCE_MS - 1000));
+    const end = new Date(fixtureTimeMs - (END_NOW_TOLERANCE_MS - 1000));
     const start = new Date(end.getTime() - Unit.HOUR);
     const period = periodFrom(start, end);
     expect(Duration.isDuration(period!)).toBe(true);
   });
 
   it('returns a Range when end is not close to now', () => {
-    const start = new Date(2024, 0, 1);
-    const end = new Date(2024, 0, 2);
+    const start = new Date(fixtureTimeMs - 2 * Unit.DAY);
+    const end = new Date(fixtureTimeMs - Unit.DAY);
     expect(periodFrom(start, end)).toEqual(new Range(start, end));
   });
 });
@@ -93,10 +94,9 @@ describe('Duration', () => {
   it('constructs', () => {
     const duration = new Duration(1000, Unit.SECOND);
     const [start, end] = duration.startEnd();
-    const now = Date.now();
     expect(duration.duration()).toEqual(1000 * SECOND);
     expect(end.getTime() - start.getTime()).toEqual(1000 * SECOND);
-    expect(Math.floor(end.getTime() / 100)).toEqual(Math.floor(now / 100));
+    expect(end.getTime(), 'The duration should end at the current time').toBe(fixtureTimeMs);
   });
 
   describe('parse', () => {
@@ -191,10 +191,11 @@ describe('Duration', () => {
 
   describe('since', () => {
     it('returns a Duration from start until now', () => {
-      const start = new Date(Date.now() - 5 * Unit.MINUTE);
+      const start = new Date(fixtureTimeMs - 5 * Unit.MINUTE);
       const d = Duration.since(start);
-      expect(d).toBeDefined();
-      expect(d!.duration()).toBeGreaterThanOrEqual(5 * Unit.MINUTE - 1000);
+      expect(d?.duration(), 'The duration should span five minutes up to now').toBe(
+        5 * Unit.MINUTE,
+      );
     });
 
     it('returns undefined for no start', () => {
@@ -226,7 +227,7 @@ describe('Unit', () => {
 
 describe('setTime', () => {
   it('sets time-of-day fields', () => {
-    const date = new Date(2024, 5, 15, 0, 0, 0, 0);
+    const date = new Date(fixtureTimeMs);
     setTime(date, 10, 30, 45, 500);
     expect(date.getHours()).toEqual(10);
     expect(date.getMinutes()).toEqual(30);
@@ -235,7 +236,7 @@ describe('setTime', () => {
   });
 
   it('defaults to midnight', () => {
-    const date = new Date(2024, 5, 15, 13, 45, 30, 999);
+    const date = new Date(fixtureTimeMs + 999);
     setTime(date);
     expect(date.getHours()).toEqual(0);
     expect(date.getMinutes()).toEqual(0);
@@ -244,7 +245,7 @@ describe('setTime', () => {
   });
 
   it('returns the modified date', () => {
-    const date = new Date(2024, 5, 15);
+    const date = new Date(fixtureTimeMs);
     const result = setTime(date, 8);
     expect(result).toBe(date);
   });
@@ -259,12 +260,14 @@ describe('setTime', () => {
 
 describe('copyTime', () => {
   it('copies time-of-day from one date to another', () => {
-    const to = new Date(2024, 5, 15, 0, 0, 0, 0);
-    const from = new Date(2020, 0, 1, 14, 25, 50, 123);
+    const to = new Date(fixtureTimeMs);
+    const from = new Date(fixtureTimeMs - Unit.DAY);
+    from.setHours(14, 25, 50, 123);
+    const original = new Date(to);
     copyTime(to, from);
-    expect(to.getFullYear()).toEqual(2024);
-    expect(to.getMonth()).toEqual(5);
-    expect(to.getDate()).toEqual(15);
+    expect(to.getFullYear()).toEqual(original.getFullYear());
+    expect(to.getMonth()).toEqual(original.getMonth());
+    expect(to.getDate()).toEqual(original.getDate());
     expect(to.getHours()).toEqual(14);
     expect(to.getMinutes()).toEqual(25);
     expect(to.getSeconds()).toEqual(50);
@@ -276,7 +279,7 @@ describe('isValidDate', () => {
   it('returns true for valid dates', () => {
     expect(isValidDate(new Date())).toBe(true);
     expect(isValidDate(new Date(0))).toBe(true);
-    expect(isValidDate(new Date(2024, 0, 1))).toBe(true);
+    expect(isValidDate(new Date(fixtureTimeMs - Unit.DAY))).toBe(true);
   });
 
   it('returns false for invalid dates', () => {
