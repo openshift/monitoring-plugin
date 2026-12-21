@@ -3,10 +3,6 @@ import { UseQueryResult } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { useSilencesQuery } from '@/features/alert-management-api/hooks/useSilencesQuery';
-import {
-  getMockAlertsResponse,
-  getMockRulesResponse,
-} from '@/features/alert-management-api/tests/fixtures/mock-responses';
 import { AlertManagementData } from '@/features/alert-management-api/types/types';
 import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import { combineAlertsAndRules } from '@/features/alert-management-api/utils/combine-management-data';
@@ -19,25 +15,10 @@ import {
 } from '@/shared/clients/alert-management-api/generated/api';
 import { applySilences } from '@/shared/utils/alerts/apply-silences';
 
-const useMockResponses = process.env.NODE_ENV === 'development';
-
 export const useAlertManagementData = (refreshIntervalMs: number | false = false) => {
-  const rulesQuery = useGetRules({
-    options: {
-      query: {
-        ...(useMockResponses ? { queryFn: () => Promise.resolve(getMockRulesResponse()) } : {}),
-        refetchInterval: refreshIntervalMs,
-      },
-    },
-  });
-  const alertsQuery = useGetAlerts({
-    options: {
-      query: {
-        ...(useMockResponses ? { queryFn: () => Promise.resolve(getMockAlertsResponse()) } : {}),
-        refetchInterval: refreshIntervalMs,
-      },
-    },
-  });
+  const options = { query: { refetchInterval: refreshIntervalMs } };
+  const rulesQuery = useGetRules({ options });
+  const alertsQuery = useGetAlerts({ options });
   const silencesQuery = useSilencesQuery(refreshIntervalMs);
 
   const data = useMemo(
