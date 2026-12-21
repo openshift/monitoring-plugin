@@ -59,6 +59,7 @@ const makeRule = (overrides: Partial<RuleResponse> = {}): RuleResponse => ({
   health: 'ok',
   evaluationTime: 0,
   lastEvaluation: '2026-01-01T00:00:00Z',
+  alertingRuleEnabled: true,
   ...overrides,
 });
 const makeAlert = (overrides: Partial<PrometheusAlert> = {}): PrometheusAlert => ({

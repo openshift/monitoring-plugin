@@ -74,7 +74,7 @@ func (rrm *relabeledRulesManager) gcOrphanedARCs(ctx context.Context, liveRuleID
 			continue
 		}
 
-		if err := rrm.alertRelabelConfigs.Delete(ctx, arc.Namespace, arc.Name); err != nil {
+		if err := rrm.alertRelabelConfigs.Delete(ctx, *arc); err != nil {
 			log.Errorf("orphan AlertRelabelConfig cleanup: failed to delete AlertRelabelConfig %s/%s: %v", arc.Namespace, arc.Name, err)
 			continue
 		}
