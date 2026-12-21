@@ -676,6 +676,7 @@
   "Query result is a string, which cannot be graphed.": "Query result is a string, which cannot be graphed.",
   "Query results include range vectors, which cannot be graphed. Try adding a function to transform the data.": "Query results include range vectors, which cannot be graphed. Try adding a function to transform the data.",
   "query results table": "query results table",
+  "Query timed out": "Query timed out",
   "Query: {{query}}": "Query: {{query}}",
   "Quickly diagnose and resolve issues by exploring correlated observability signals for resources.": "Quickly diagnose and resolve issues by exploring correlated observability signals for resources.",
   "Ready": "Ready",
