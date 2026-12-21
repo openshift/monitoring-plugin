@@ -397,6 +397,13 @@ describe('computePendingReport', () => {
     ).toThrow(/Duplicate language code "es"/);
   });
 
+  it('identifies an empty English namespace even when nothing else is pending', () => {
+    const { localesDir } = makeFixture({ namespaces: { 'empty.json': { en: {} } } });
+    expect(() => computePendingReport({ localesDir })).toThrow(
+      `Empty English namespace: ${path.join(localesDir, 'en', 'empty.json')}`,
+    );
+  });
+
   it('rejects an empty injected language list', () => {
     const fixture = makeFixture({ languages: ['es'], namespaces: {} });
 
@@ -411,7 +418,7 @@ describe('module import safety', () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       vi.resetModules();
-      await import('./check-pending-translations');
+      await vi.importActual('./check-pending-translations');
       expect(logSpy).not.toHaveBeenCalled();
     } finally {
       logSpy.mockRestore();

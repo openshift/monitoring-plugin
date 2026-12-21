@@ -369,7 +369,7 @@ describe('module import safety', () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       vi.resetModules();
-      await import('./i18n-to-po');
+      await vi.importActual('./i18n-to-po');
       expect(logSpy).not.toHaveBeenCalled();
     } finally {
       logSpy.mockRestore();
@@ -395,6 +395,7 @@ describe('CLI', () => {
   function runCli(args: string[], cwd: string = webDir, scriptPath: string = realScriptPath) {
     const result = spawnSync(tsNodeBin, ['--project', tsconfigPath, scriptPath, ...args], {
       cwd,
+      env: { ...process.env, NODE_OPTIONS: '--no-experimental-require-module' },
       encoding: 'utf8',
       timeout: CLI_TIMEOUT_MS,
     });
@@ -465,6 +466,20 @@ describe('CLI', () => {
 
     expect(result.status).not.toBe(0);
     expect(result.stdout).toMatch(/Invalid -l/);
+  });
+
+  it('fails a missing export, preserves its old PO and still exports later files', () => {
+    const { root, scriptPath } = makeCliFixture({ englishCatalog: { a: 'A' } });
+    const dir = path.join(root, 'po-files', 'es');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'missing.po'), 'old');
+
+    const result = runCli(['-f', 'missing', '-f', 'ns', '-l', 'es'], root, scriptPath);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('missing.json');
+    expect(fs.readFileSync(path.join(dir, 'missing.po'), 'utf8')).toBe('old');
+    expect(fs.existsSync(path.join(dir, 'ns.po'))).toBe(true);
   });
 
   it('exports a real PO file end-to-end through the CLI entry point', () => {

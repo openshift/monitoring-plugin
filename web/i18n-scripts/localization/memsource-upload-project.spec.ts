@@ -757,7 +757,7 @@ describe('module import safety', () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
     vi.resetModules();
-    await import('./memsource-upload-project');
+    await vi.importActual('./memsource-upload-project');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
@@ -849,6 +849,11 @@ describe('CLI', () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/--name requires a value/);
+  });
+
+  it('rejects an empty inline name and duplicates across both forms', () => {
+    expect(runCli(['--name=']).stderr).toMatch(/--name requires a value/);
+    expect(runCli(['--name=-release', '--name', 'B']).stderr).toMatch(/--name may only/);
   });
 
   it('rejects an ambiguous duplicate option', () => {
@@ -947,7 +952,7 @@ describe('CLI', () => {
         status: 200,
         body: { content: [], pageNumber: 0, pageSize: 50, totalElements: 0, totalPages: 0 },
       },
-      { status: 201, body: { uid: 'proj-1', name: 'Proj' } },
+      { status: 201, body: { uid: 'proj-1', name: '-release' } },
       ...languages.flatMap((lang, i) => {
         const uid = `job-${i}`;
         const targetLang = lang === 'zh-cn' ? 'zh_cn' : lang;
@@ -976,8 +981,7 @@ describe('CLI', () => {
         fixtureScriptPath,
         '--po-dir',
         poDir,
-        '--name',
-        'Proj',
+        '--name=-release',
       ],
       {
         cwd: webDir,

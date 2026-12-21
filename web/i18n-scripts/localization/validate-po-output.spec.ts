@@ -54,7 +54,7 @@ describe('countPoFile', () => {
     const file = path.join(root, 'es.po');
     writePoFile(file, { a: 'A es', b: '', c: 'C es' });
 
-    expect(countPoFile(file)).toEqual({ total: 3, untranslated: 1 });
+    expect(countPoFile(file, po)).toEqual({ total: 3, untranslated: 1 });
   });
 
   it('treats a plural entry as untranslated only when every form is empty', () => {
@@ -62,23 +62,23 @@ describe('countPoFile', () => {
     const file = path.join(root, 'es.po');
     writePoFile(file, { partial: ['', 'translated plural'], empty: ['', ''] });
 
-    expect(countPoFile(file)).toEqual({ total: 2, untranslated: 1 });
+    expect(countPoFile(file, po)).toEqual({ total: 2, untranslated: 1 });
   });
 
   it('rejects an entry missing msgstr entirely, but accepts an explicit empty msgstr', () => {
     const root = mkTempRoot();
     const missing = path.join(root, 'missing-msgstr.po');
     fs.writeFileSync(missing, 'msgid ""\nmsgstr ""\n\nmsgid "a"\n');
-    expect(() => countPoFile(missing)).toThrow(/not valid PO content/);
+    expect(() => countPoFile(missing, po)).toThrow(/not valid PO content/);
 
     const empty = path.join(root, 'empty-msgstr.po');
     fs.writeFileSync(empty, 'msgid ""\nmsgstr ""\n\nmsgid "a"\nmsgstr ""\n');
-    expect(countPoFile(empty)).toEqual({ total: 1, untranslated: 1 });
+    expect(countPoFile(empty, po)).toEqual({ total: 1, untranslated: 1 });
   });
 
   it('throws when the PO file does not exist', () => {
     const root = mkTempRoot();
-    expect(() => countPoFile(path.join(root, 'missing.po'))).toThrow(/does not exist/);
+    expect(() => countPoFile(path.join(root, 'missing.po'), po)).toThrow(/does not exist/);
   });
 
   it('throws when the PO file is empty', () => {
@@ -86,7 +86,7 @@ describe('countPoFile', () => {
     const file = path.join(root, 'empty.po');
     fs.writeFileSync(file, '');
 
-    expect(() => countPoFile(file)).toThrow(/is empty/);
+    expect(() => countPoFile(file, po)).toThrow(/is empty/);
   });
 
   it('throws when the PO file is not valid PO content', () => {
@@ -94,7 +94,7 @@ describe('countPoFile', () => {
     const file = path.join(root, 'corrupt.po');
     fs.writeFileSync(file, 'this is not a po file at all @#$%^&*');
 
-    expect(() => countPoFile(file)).toThrow(/not valid PO content/);
+    expect(() => countPoFile(file, po)).toThrow(/not valid PO content/);
   });
 
   it('throws when the PO file has no translatable entries', () => {
@@ -102,7 +102,7 @@ describe('countPoFile', () => {
     const file = path.join(root, 'blank.po');
     writePoFile(file, {});
 
-    expect(() => countPoFile(file)).toThrow(/no translatable entries/);
+    expect(() => countPoFile(file, po)).toThrow(/no translatable entries/);
   });
 });
 
@@ -235,40 +235,40 @@ describe('assertValidPendingReport', () => {
 });
 
 describe('validatePoOutput', () => {
-  it('rejects a report with zero languages even when the PO directory does not exist', () => {
+  it('rejects a report with zero languages before reading PO files', async () => {
     const root = mkTempRoot();
 
-    expect(() =>
+    await expect(
       validatePoOutput({
         poFilesDir: path.join(root, 'po-files'),
         pendingReport: { languages: {} },
       }),
-    ).toThrow(/no entries/);
+    ).rejects.toThrow(/no entries/);
   });
 
-  it('rejects "languages" given as an array even when the PO directory does not exist', () => {
+  it('rejects "languages" given as an array before reading PO files', async () => {
     const root = mkTempRoot();
 
-    expect(() =>
+    await expect(
       validatePoOutput({
         poFilesDir: path.join(root, 'po-files'),
         pendingReport: { languages: [] },
       }),
-    ).toThrow(/expected an object/);
+    ).rejects.toThrow(/expected an object/);
   });
 
-  it('rejects a language with zero namespaces even when the PO directory does not exist', () => {
+  it('rejects a language with zero namespaces before reading PO files', async () => {
     const root = mkTempRoot();
 
-    expect(() =>
+    await expect(
       validatePoOutput({
         poFilesDir: path.join(root, 'po-files'),
         pendingReport: { languages: { es: { namespaces: {} } } },
       }),
-    ).toThrow(/has no namespaces/);
+    ).rejects.toThrow(/has no namespaces/);
   });
 
-  it('reports ok for every language/namespace when all counts match', () => {
+  it('reports ok for every language/namespace when all counts match', async () => {
     const root = mkTempRoot();
     writePoFile(path.join(root, 'po-files', 'es', 'ns.po'), { a: 'A es', b: '' });
     writePoFile(path.join(root, 'po-files', 'fr', 'ns.po'), { a: 'A fr', b: 'B fr' });
@@ -300,14 +300,17 @@ describe('validatePoOutput', () => {
       translationRequired: true,
     };
 
-    const result = validatePoOutput({ poFilesDir: path.join(root, 'po-files'), pendingReport });
+    const result = await validatePoOutput({
+      poFilesDir: path.join(root, 'po-files'),
+      pendingReport,
+    });
 
     expect(result.ok).toBe(true);
     expect(result.languages.es?.status).toBe('ok');
     expect(result.languages.fr?.status).toBe('ok');
   });
 
-  it('fails any language on a mismatch, with no special-cased language code', () => {
+  it('fails any language on a mismatch, with no special-cased language code', async () => {
     const root = mkTempRoot();
     writePoFile(path.join(root, 'po-files', 'es', 'ns.po'), { a: 'A es', b: 'B es' });
     writePoFile(path.join(root, 'po-files', 'zh-cn', 'ns.po'), { a: '', b: '' });
@@ -339,14 +342,17 @@ describe('validatePoOutput', () => {
       translationRequired: true,
     };
 
-    const result = validatePoOutput({ poFilesDir: path.join(root, 'po-files'), pendingReport });
+    const result = await validatePoOutput({
+      poFilesDir: path.join(root, 'po-files'),
+      pendingReport,
+    });
 
     expect(result.ok).toBe(false);
     expect(result.languages.es?.status).toBe('ok');
     expect(result.languages['zh-cn']?.status).toBe('error');
   });
 
-  it('fails overall validation on an unexpected mismatch', () => {
+  it('fails overall validation on an unexpected mismatch', async () => {
     const root = mkTempRoot();
     writePoFile(path.join(root, 'po-files', 'fr', 'ns.po'), { a: '', b: 'B fr' });
 
@@ -367,13 +373,16 @@ describe('validatePoOutput', () => {
       translationRequired: false,
     };
 
-    const result = validatePoOutput({ poFilesDir: path.join(root, 'po-files'), pendingReport });
+    const result = await validatePoOutput({
+      poFilesDir: path.join(root, 'po-files'),
+      pendingReport,
+    });
 
     expect(result.ok).toBe(false);
     expect(result.languages.fr?.status).toBe('error');
   });
 
-  it('a single bad namespace fails the whole language, even if another namespace is fine', () => {
+  it('fails the language if one namespace fails', async () => {
     const root = mkTempRoot();
     writePoFile(path.join(root, 'po-files', 'fr', 'good.po'), { a: 'A fr', b: '' });
     writePoFile(path.join(root, 'po-files', 'fr', 'bad.po'), { a: 'A fr' });
@@ -398,7 +407,10 @@ describe('validatePoOutput', () => {
       translationRequired: true,
     };
 
-    const result = validatePoOutput({ poFilesDir: path.join(root, 'po-files'), pendingReport });
+    const result = await validatePoOutput({
+      poFilesDir: path.join(root, 'po-files'),
+      pendingReport,
+    });
 
     expect(result.ok).toBe(false);
     expect(result.languages.fr?.status).toBe('error');
@@ -406,7 +418,7 @@ describe('validatePoOutput', () => {
     expect(result.languages.fr?.namespaces.bad?.status).toBe('error');
   });
 
-  it('keeps a namespace literally named "__proto__" as its own entry, surviving validation', () => {
+  it('keeps "__proto__" as its own namespace', async () => {
     const root = mkTempRoot();
     writePoFile(path.join(root, 'po-files', 'fr', '__proto__.po'), { a: '' });
     writePoFile(path.join(root, 'po-files', 'fr', 'nav.po'), { home: 'Accueil' });
@@ -432,7 +444,10 @@ describe('validatePoOutput', () => {
       translationRequired: true,
     };
 
-    const result = validatePoOutput({ poFilesDir: path.join(root, 'po-files'), pendingReport });
+    const result = await validatePoOutput({
+      poFilesDir: path.join(root, 'po-files'),
+      pendingReport,
+    });
 
     expect(result.ok).toBe(true);
     expect(Object.keys(result.languages.fr?.namespaces ?? {}).sort()).toEqual(['__proto__', 'nav']);
@@ -442,7 +457,7 @@ describe('validatePoOutput', () => {
     expect(Object.keys(roundTripped.languages.fr.namespaces).sort()).toEqual(['__proto__', 'nav']);
   });
 
-  it('throws (hard failure) when an expected PO file is missing entirely', () => {
+  it('throws (hard failure) when an expected PO file is missing entirely', async () => {
     const root = mkTempRoot();
     const pendingReport = {
       languages: {
@@ -461,9 +476,9 @@ describe('validatePoOutput', () => {
       translationRequired: true,
     };
 
-    expect(() =>
+    await expect(
       validatePoOutput({ poFilesDir: path.join(root, 'po-files'), pendingReport }),
-    ).toThrow(/does not exist/);
+    ).rejects.toThrow(/does not exist/);
   });
 });
 

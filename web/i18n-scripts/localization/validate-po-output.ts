@@ -2,7 +2,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { GetTextTranslations, po } from 'gettext-parser';
+import type { GetTextTranslations } from 'gettext-parser';
 import {
   LANGUAGE_CODE_PATTERN,
   NAMESPACE_PATTERN,
@@ -113,7 +113,7 @@ export function assertValidPendingReport(value: unknown): asserts value is PoVal
   }
 }
 
-export function countPoFile(poFilePath: string): PoCount {
+export function countPoFile(poFilePath: string, po: typeof import('gettext-parser').po): PoCount {
   if (!fs.existsSync(poFilePath)) {
     throw new Error(`Expected PO file does not exist: ${poFilePath}`);
   }
@@ -184,11 +184,12 @@ export function classifyNamespace(
   };
 }
 
-export function validatePoOutput({
+export async function validatePoOutput({
   poFilesDir,
   pendingReport,
-}: ValidatePoOutputOptions): ValidatePoOutputResult {
+}: ValidatePoOutputOptions): Promise<ValidatePoOutputResult> {
   assertValidPendingReport(pendingReport);
+  const { po } = await import('gettext-parser');
 
   const languages: Record<string, LanguageValidationResult> = {};
   let ok = true;
@@ -198,7 +199,7 @@ export function validatePoOutput({
     let langStatus: 'ok' | 'error' = 'ok';
 
     for (const [ns, reportedNs] of Object.entries(reportedLang.namespaces)) {
-      const poResult = countPoFile(path.join(poFilesDir, lang, `${ns}.po`));
+      const poResult = countPoFile(path.join(poFilesDir, lang, `${ns}.po`), po);
       const classification = classifyNamespace(lang, poResult, reportedNs);
 
       namespaces[ns] = {
@@ -286,7 +287,7 @@ function parseArgs(argv: string[]): CliArgs {
   return args;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
 
   if (args.help) {
@@ -303,7 +304,7 @@ function main(): void {
   }
 
   const pendingReport: unknown = JSON.parse(fs.readFileSync(args.report, 'utf8'));
-  const result = validatePoOutput({ poFilesDir: args.poDir, pendingReport });
+  const result = await validatePoOutput({ poFilesDir: args.poDir, pendingReport });
 
   printHumanReadable(result);
 
@@ -313,11 +314,9 @@ function main(): void {
 }
 
 if (require.main === module) {
-  try {
-    main();
-  } catch (e) {
+  main().catch((e) => {
     const message = e instanceof Error ? e.message : String(e);
     console.error(`validate-po-output failed: ${message}`);
     process.exitCode = 1;
-  }
+  });
 }

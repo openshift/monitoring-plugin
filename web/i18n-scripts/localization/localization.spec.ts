@@ -77,7 +77,6 @@ describe('localization workflow', () => {
       output.push(parts.join(' '));
     });
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'dry-run-test-'));
-    // Git is mocked. Only the fixture executable can resolve as sendmail.
     vi.stubEnv('PATH', root);
     catalog('en', 'Welcome');
   });
@@ -244,7 +243,7 @@ printf '%s\\n' "$@" > "$PATH/args"
 
   it('never uploads when PO validation fails', async () => {
     installMailer();
-    vi.mocked(validatePoOutput).mockReturnValueOnce({ ok: false, languages: {} });
+    vi.mocked(validatePoOutput).mockResolvedValueOnce({ ok: false, languages: {} });
     await expect(runLocalization(live, root)).rejects.toThrow(/validation failed/);
     expect(upload).not.toHaveBeenCalled();
     expect(spawn).not.toHaveBeenCalled();
@@ -379,20 +378,15 @@ printf '%s\\n' "$@" > "$PATH/args"
     expect(exportAllPoFiles).not.toHaveBeenCalled();
   });
 
-  it('stops on skipped or failed exports', async () => {
-    vi.mocked(exportAllPoFiles)
-      .mockResolvedValueOnce({ status: 'skipped', reason: 'missing' })
-      .mockResolvedValueOnce({ status: 'failed', error: 'invalid' });
-    await expect(runLocalization(args, root)).rejects.toThrow(/missing/);
-    expectCleanup();
-    vi.mocked(exportAllPoFiles).mockClear();
+  it('stops on failed exports', async () => {
+    vi.mocked(exportAllPoFiles).mockResolvedValueOnce({ status: 'failed', error: 'invalid' });
     await expect(runLocalization(args, root)).rejects.toThrow(/invalid/);
     expectCleanup();
     expect(validatePoOutput).not.toHaveBeenCalled();
   });
 
   it('never previews a failed validation', async () => {
-    vi.mocked(validatePoOutput).mockReturnValueOnce({ ok: false, languages: {} });
+    vi.mocked(validatePoOutput).mockResolvedValueOnce({ ok: false, languages: {} });
     await expect(runLocalization(mailArgs, root)).rejects.toThrow(/validation failed/);
     expect(spawn).not.toHaveBeenCalled();
     expect(output.join('\n')).not.toContain('Would create project');

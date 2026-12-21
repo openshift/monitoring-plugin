@@ -92,7 +92,6 @@ function currentBranch(webRoot: string): string {
   return branch;
 }
 
-// Resolve the executable before creating a remote project.
 function findSendmail(): string {
   for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
     if (!path.isAbsolute(dir)) continue;
@@ -101,7 +100,7 @@ function findSendmail(): string {
       fs.accessSync(candidate, fs.constants.X_OK);
       if (fs.statSync(candidate).isFile()) return candidate;
     } catch {
-      // Try the next PATH entry.
+      continue;
     }
   }
   throw new Error('sendmail: not found on PATH.');
@@ -141,7 +140,6 @@ function submitEmail(
   });
 }
 
-// Snapshot only locale data. Detection and export must see the same catalogs.
 function copyLocales(webRoot: string, workspace: string): void {
   fs.cpSync(path.join(webRoot, 'locales'), path.join(workspace, 'locales'), {
     recursive: true,
@@ -205,12 +203,11 @@ export async function runLocalization(
     }
 
     const result = await exportAllPoFiles({ webRoot: workspace });
-    if (result.status !== 'created') {
-      const reason = result.status === 'failed' ? result.error : result.reason;
-      throw new Error(`PO export failed: ${reason}`);
+    if (result.status === 'failed') {
+      throw new Error(`PO export failed: ${result.error}`);
     }
     const poFilesDir = path.join(workspace, 'po-files');
-    const validation = validatePoOutput({ poFilesDir, pendingReport });
+    const validation = await validatePoOutput({ poFilesDir, pendingReport });
     printHumanReadable(validation);
     if (!validation.ok) throw new Error('PO validation failed.');
 

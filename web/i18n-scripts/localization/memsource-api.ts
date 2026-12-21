@@ -113,6 +113,7 @@ async function apiFetch(
   }
 
   if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
     const safeStatusText = redact(res.statusText, secrets);
     throw new Error(`Memsource ${operation} failed: HTTP ${res.status} ${safeStatusText}`);
   }
@@ -154,6 +155,7 @@ export async function login(): Promise<string> {
   }
 
   if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
     throw new Error(
       `Memsource login failed: HTTP ${res.status} ${redact(res.statusText, [password])}`,
     );

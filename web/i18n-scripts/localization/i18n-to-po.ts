@@ -2,7 +2,6 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { i18nextToPo } from 'i18next-conv';
 import {
   hasOwn,
   LANGUAGE_CODE_PATTERN,
@@ -89,6 +88,8 @@ export async function processFile(
     const expectedUntranslated = Object.values(templateCatalog).filter((v) => v === '').length;
 
     fs.mkdirSync(outputDir, { recursive: true });
+    const { i18nextToPo } = await import('i18next-conv');
+    const { po } = await import('gettext-parser');
     const poContent = await i18nextToPo(language, JSON.stringify(templateCatalog), {
       language,
       foldLength: 0,
@@ -101,7 +102,7 @@ export async function processFile(
     );
     fs.writeFileSync(tmpOutputPath, poContent);
 
-    const poResult = countPoFile(tmpOutputPath);
+    const poResult = countPoFile(tmpOutputPath, po);
 
     if (poResult.total !== expectedTotal) {
       throw new Error(
@@ -134,7 +135,9 @@ export async function processFile(
   }
 }
 
-export async function exportAllPoFiles(options: ExportAllOptions = {}): Promise<ProcessFileResult> {
+export async function exportAllPoFiles(
+  options: ExportAllOptions = {},
+): Promise<Exclude<ProcessFileResult, { status: 'skipped' }>> {
   const webRoot = options.webRoot || path.join(__dirname, '..', '..');
   const languages = options.languages ?? LANGUAGES;
   validateLanguages(languages);
@@ -222,7 +225,7 @@ async function main(): Promise<void> {
 
   for (const fileName of args.files) {
     const result = await processFile(fileName, args.language);
-    if (result.status === 'failed') {
+    if (result.status !== 'created') {
       process.exitCode = 1;
     }
   }

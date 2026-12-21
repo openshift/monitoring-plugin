@@ -144,10 +144,14 @@ export function computePendingReport(options: ComputePendingReportOptions = {}):
     throw new Error(`No English namespace files (*.json) found in ${enDir}`);
   }
 
-  const englishNamespaces = namespaceFiles.map((file) => ({
-    file,
-    catalog: readCatalogFile(path.join(enDir, file)),
-  }));
+  const englishNamespaces = namespaceFiles.map((file) => {
+    const filePath = path.join(enDir, file);
+    const catalog = readCatalogFile(filePath);
+    if (Object.keys(catalog).length === 0) {
+      throw new Error(`Empty English namespace: ${filePath}`);
+    }
+    return { file, catalog };
+  });
 
   const report: PendingReport = { languages: {}, totalPending: 0, translationRequired: false };
 

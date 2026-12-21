@@ -135,7 +135,7 @@ export async function run(options: UploadProjectOptions): Promise<UploadProjectR
   try {
     const stagedPlan = stagePlan(uploadPlan, stagingDir);
 
-    const validation = validatePoOutput({ poFilesDir: stagingDir, pendingReport });
+    const validation = await validatePoOutput({ poFilesDir: stagingDir, pendingReport });
     if (!validation.ok) {
       throw new Error(
         `PO output under ${poDir} failed validation; aborting before creating any Memsource ` +
@@ -210,19 +210,20 @@ function parseArgs(argv: string[]): CliArgs {
       continue;
     }
 
-    if (arg !== undefined && VALUE_FLAGS.has(arg)) {
-      if (seen.has(arg)) {
-        throw new Error(`${arg} may only be given once.`);
+    const inlineName = arg?.startsWith('--name=') ? arg.slice('--name='.length) : undefined;
+    const flag = inlineName === undefined ? arg : '--name';
+    if (flag !== undefined && VALUE_FLAGS.has(flag)) {
+      if (seen.has(flag)) {
+        throw new Error(`${flag} may only be given once.`);
       }
-      seen.add(arg);
+      seen.add(flag);
 
-      const value = argv[i + 1];
-      if (value === undefined || looksLikeFlag(value)) {
-        throw new Error(`${arg} requires a value.`);
+      const value = inlineName ?? argv[++i];
+      if (!value || (inlineName === undefined && looksLikeFlag(value))) {
+        throw new Error(`${flag} requires a value.`);
       }
-      if (arg === '--po-dir') args.poDir = value;
+      if (flag === '--po-dir') args.poDir = value;
       else args.name = value;
-      i += 1;
       continue;
     }
 
@@ -240,7 +241,7 @@ async function main(): Promise<void> {
       'Validate, then create a Memsource project from the OCP UI template and upload PO ' +
         'files.\n\n' +
         '--po-dir <path>: directory of already-generated PO files (<po-dir>/<lang>/<ns>.po)\n' +
-        '--name <name>:   exact Memsource project name to create\n\n' +
+        '--name <name>:   exact project name (use --name=-release for a leading hyphen)\n\n' +
         'Requires MEMSOURCE_TOKEN, or both MEMSOURCE_USERNAME and MEMSOURCE_PASSWORD.\n',
     );
     return;

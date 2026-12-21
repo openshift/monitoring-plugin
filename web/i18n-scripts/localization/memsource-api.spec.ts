@@ -226,9 +226,12 @@ describe('login', () => {
   it('throws when auth/login responds with a non-2xx status', async () => {
     vi.stubEnv('MEMSOURCE_USERNAME', 'user@example.com');
     vi.stubEnv('MEMSOURCE_PASSWORD', 'wrong');
-    queueFetch([jsonResponse(401, { errorCode: 'UNAUTHORIZED' })]);
+    const cancel = vi.fn(async () => undefined);
+    const response = { ...jsonResponse(401, {}), body: { cancel } };
+    queueFetch([response]);
 
     await expect(login()).rejects.toThrow(/Memsource login failed: HTTP 401/);
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('throws when auth/login succeeds but no token is returned', async () => {
@@ -1120,6 +1123,15 @@ describe('error messages never leak credentials', () => {
     expect(caught?.message).not.toMatch(/Unrecognized/);
   });
 
+  it('preserves the HTTP error if cancelling the response body fails', async () => {
+    const cancel = vi.fn().mockRejectedValue(new Error('cancel failed'));
+    const response = { ...jsonResponse(503, {}), body: { cancel } };
+    queueFetch([response]);
+
+    await expect(findProjectByName('token', 'project')).rejects.toThrow(/HTTP 503/);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it('redacts the token if it is echoed back via statusText', async () => {
     queueFetch([
       {
@@ -1252,7 +1264,7 @@ describe('module import safety', () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
     vi.resetModules();
-    await import('./memsource-api');
+    await vi.importActual('./memsource-api');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
