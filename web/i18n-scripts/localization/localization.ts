@@ -265,11 +265,11 @@ Thanks!`;
           : `From: ${sender}\n${request(result.url)}`;
       recovery = `Project uploaded: ${result.url}. Check mail before resending manually.`;
       console.log(`Created Memsource project: ${result.url}`);
-      console.log(`Sending ${args.mode} email to: ${recipients.join(', ')}`);
+      console.log(`Submitting ${args.mode} email to sendmail.`);
       try {
         await submitEmail(executable, sender, recipients, message, controller.signal);
       } catch {
-        throw new Error(`sendmail submission failed. ${recovery}\n${message}`);
+        throw new Error(`sendmail submission failed. ${recovery}`);
       }
       const label = args.mode === 'live-test' ? 'Test email' : 'Localization request';
       console.log(`${label} submitted to sendmail. Delivery is unconfirmed.`);
@@ -293,11 +293,11 @@ Thanks!`;
       for (const ns of namespaces) console.log(`  po-files/${lang}/${ns}.po`);
     }
     console.log('Production email preview (not sent):');
-    console.log(request(placeholder));
+    console.log(`Subject: ${subject}\n\n${emailBody(placeholder)}`);
     if (args.testEmail) {
       const address = args.testEmail;
       const message = testMessage(address, 'DRY RUN', placeholder);
-      console.log(`Sending test email only to: ${address}`);
+      console.log('Sending test email only to the configured test address.');
       await submitEmail(findSendmail(), address, [address], message, controller.signal);
       console.log('Test email submitted to sendmail. Delivery is unconfirmed.');
       console.log('Dry run complete. No project created.');

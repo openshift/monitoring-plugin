@@ -108,6 +108,7 @@ describe('localization workflow', () => {
     for (const lang of LANGUAGES) expect(preview).toContain(`po-files/${lang}/common.po`);
     expect(output).toContain('Template UID: fixture-template');
     expect(preview).not.toContain('Live-test project');
+    expect(preview).not.toContain('@');
     expect(preview).not.toContain('stale.po');
     expect(preview).not.toContain('fixture-token');
     expect(fs.readdirSync(path.join(root, 'po-files'))).toEqual(['stale.po']);
@@ -154,7 +155,7 @@ printf '%s\\n' "$@" > "$PATH/args"
     const envelope = fs.readFileSync(path.join(root, 'args'), 'utf8');
     expect(envelope).toBe(`-f\n${recipient}\n${recipient}\n`);
     const message = fs.readFileSync(path.join(root, 'message'), 'utf8');
-    const preview = output.find((line) => line.startsWith('To: '));
+    const preview = output.find((line) => line.startsWith('Subject: '));
     if (!preview) throw new Error('Expected a preview.');
     const subjectAndBody = preview.slice(preview.indexOf('Translation request:'));
     expect(message).toBe(
@@ -168,7 +169,7 @@ printf '%s\\n' "$@" > "$PATH/args"
     expect(output).toContain('Template UID: fixture-template');
     expect(upload).not.toHaveBeenCalled();
     expect(output).toContain('Production email preview (not sent):');
-    expect(output).toContain(`Sending test email only to: ${recipient}`);
+    expect(output.join('\n')).not.toContain('@');
     expect(output.join('\n')).toContain('Delivery is unconfirmed');
     expectCleanup();
   });
@@ -270,6 +271,7 @@ printf '%s\\n' "$@" > "$PATH/args"
       'localization-requests@redhat.com',
       'team-observability-ui@redhat.com',
     ]);
+    expect(output.join('\n')).not.toContain('@');
     const message = fs.readFileSync(path.join(root, 'live-message'), 'utf8');
     expect(message).toContain('From: sender@example.org\nTo: localization-requests@redhat.com');
     expect(message).toContain('Cc: team-observability-ui@redhat.com\nSubject:');
@@ -290,6 +292,7 @@ printf '%s\\n' "$@" > "$PATH/args"
     );
     expect(spawn).toHaveBeenCalledOnce();
     expect(vi.mocked(spawn).mock.calls[0]?.[1]).toEqual(['-f', recipient, recipient]);
+    expect(output.join('\n')).not.toContain('@');
     const message = fs.readFileSync(path.join(root, 'live-message'), 'utf8');
     expect(message.split('\n\n')[0]).toBe(
       `From: ${recipient}\nTo: ${recipient}\nSubject: [TEST - LIVE] Translation request: ${name}`,
@@ -316,13 +319,16 @@ printf '%s\\n' "$@" > "$PATH/args"
     expectCleanup();
   });
 
-  it('keeps live-test recovery instructions isolated from production recipients', async () => {
+  it.each([
+    { mode: 'live', argv: live },
+    { mode: 'live-test', argv: liveTest },
+  ])('keeps the project link but omits mail details on $mode failure', async ({ argv }) => {
     installMailer('exit 1');
     upload.mockResolvedValueOnce(uploaded);
-    const result = runLocalization(liveTest, root);
+    const result = runLocalization(argv, root);
     await expect(result).rejects.toThrow(url);
-    await expect(result).rejects.toThrow(`To: ${recipient}`);
-    await expect(result).rejects.not.toThrow(/@redhat\.com|Cc:|Bcc:/);
+    await expect(result).rejects.not.toThrow(/@|From:|To:|Cc:|Subject:|Hi globalization/);
+    expect(output.join('\n')).not.toContain('@');
     expect(upload).toHaveBeenCalledOnce();
     expect(spawn).toHaveBeenCalledOnce();
     expectCleanup();
@@ -349,15 +355,6 @@ printf '%s\\n' "$@" > "$PATH/args"
       await expect(runLocalization(live, root)).rejects.toThrow(/Invalid upload confirmation/);
     }
     expect(spawn).not.toHaveBeenCalled();
-    expectCleanup();
-  });
-
-  it('preserves the project link after mail failure and never retries', async () => {
-    installMailer('exit 1');
-    upload.mockResolvedValueOnce(uploaded);
-    await expect(runLocalization(live, root)).rejects.toThrow(url);
-    expect(upload).toHaveBeenCalledOnce();
-    expect(spawn).toHaveBeenCalledOnce();
     expectCleanup();
   });
 
