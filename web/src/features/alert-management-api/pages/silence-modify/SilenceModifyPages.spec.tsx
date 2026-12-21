@@ -9,8 +9,8 @@ import type { MemoryRouterProps } from 'react-router';
 
 import { useSilenceAlertNavigation } from '@/features/alert-management-api/hooks/useSilenceAlertNavigation';
 import { AlertManagementRouter } from '@/features/alert-management-api/pages/AlertManagementRouter';
-import { makeSilence } from '@/features/alert-management-api/tests/utils/object-factories';
 import type { SilenceFormProps } from '@/shared/components/silences/SilenceForm';
+import { makeSilence } from '@/shared/test-utils/alert/utils/object-factories';
 
 const mocks = vi.hoisted(() => ({
   namespace: 'team-a',

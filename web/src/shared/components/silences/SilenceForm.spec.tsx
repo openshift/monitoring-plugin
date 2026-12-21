@@ -2,6 +2,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { SilenceFormContent } from '@/shared/components/silences/SilenceForm';
+import type { SilenceFormDefaults } from '@/shared/components/silences/SilenceForm';
+import { createSilences } from '@/shared/test-utils/alert/fixtures/silences';
+import { fixtureTimeMs, minutesOffset } from '@/shared/test-utils/fixture-time';
+import { getSilenceFormDefaults } from '@/shared/utils/alerts/get-silence-form-defaults';
 import { getAlertmanagerSilencesUrl } from '@/shared/utils/utils';
 
 const mocks = vi.hoisted(() => ({ post: vi.fn() }));
@@ -29,16 +33,16 @@ beforeEach(() => {
   mocks.post.mockResolvedValue({ silenceID: 'saved-id' });
 });
 
-function mount(isNamespaced = true) {
+function mount(isNamespaced = true, defaults: SilenceFormDefaults = {}) {
   const onSuccess = vi.fn();
   const onCancel = vi.fn();
-  const matchers = [
+  const matchers = defaults.matchers ?? [
     { name: 'namespace', value: 'team-b', isRegex: false, isEqual: true },
     { name: 'alertname', value: 'Example', isRegex: false, isEqual: true },
   ];
   render(
     <SilenceFormContent
-      defaults={{ matchers }}
+      defaults={{ ...defaults, matchers }}
       title="Create silence"
       isNamespaced={isNamespaced}
       onSuccess={onSuccess}
@@ -72,6 +76,42 @@ it.each([true, false])(
     expect(mocks.post.mock.calls[0][1].matchers).toHaveLength(2);
   },
 );
+
+describe('Start immediately', () => {
+  beforeEach(() => vi.setSystemTime(fixtureTimeMs));
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    { timing: 'past', id: 'seed-ServiceUnavailable', immediate: true },
+    { timing: 'future', id: 'seed-HighRequestLatency', immediate: false },
+  ])(
+    'uses the browser clock when editing a silence with a $timing start',
+    async ({ id, immediate }) => {
+      const silence = createSilences().find((item) => item.id === id)!;
+      const { onSuccess } = mount(false, getSilenceFormDefaults(silence));
+      const checkbox = screen.getByRole('checkbox', {
+        name: 'Start immediately',
+      }) as HTMLInputElement;
+      expect(checkbox.checked, 'Only a past start should default to starting immediately').toBe(
+        immediate,
+      );
+
+      const submittedAt = minutesOffset(5);
+      vi.setSystemTime(new Date(submittedAt));
+      fireEvent.click(screen.getByRole('button', { name: 'Silence' }));
+      await waitFor(() =>
+        expect(onSuccess, 'The edited silence should be saved').toHaveBeenCalledOnce(),
+      );
+      expect(
+        mocks.post.mock.calls[0][1],
+        'Saving should use the submission time for a past start but preserve a future schedule',
+      ).toMatchObject({
+        startsAt: immediate ? submittedAt : silence.startsAt,
+        endsAt: silence.endsAt,
+      });
+    },
+  );
+});
 
 it('keeps failed saves on the form and displays the error', async () => {
   mocks.post.mockRejectedValue(new Error('Save failed'));

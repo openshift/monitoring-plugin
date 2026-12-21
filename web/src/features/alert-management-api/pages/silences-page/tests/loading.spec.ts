@@ -66,6 +66,7 @@ it('hides the table during initial silence loading', () => {
 it.each(['rules', 'alerts'] as const)(
   'renders silences while %s loads and fills in the counts when it resolves',
   (endpoint) => {
+    const loadedData = managementQueries[endpoint].data;
     managementQueries[endpoint].data = undefined;
     managementQueries[endpoint].isLoading = true;
 
@@ -76,7 +77,7 @@ it.each(['rules', 'alerts'] as const)(
     expect(screen.getAllByText('Unavailable')).toHaveLength(2);
     expect(screen.queryByText('Error loading firing alert counts')).toBeNull();
 
-    managementQueries[endpoint].data = {};
+    managementQueries[endpoint].data = loadedData;
     managementQueries[endpoint].isLoading = false;
     rerenderPage(view);
 
@@ -101,9 +102,9 @@ it.each(['rules', 'alerts'] as const)(
       `The initial ${endpoint} error should be displayed`,
     ).toBeDefined();
     expect(screen.getByText('Error loading firing alert counts')).toBeDefined();
-    expect(tableNames(), 'All loaded silences should remain visible').toHaveLength(5);
+    expect(tableNames(), 'Active and pending silences should remain visible').toHaveLength(6);
     expect(screen.getAllByText('Unavailable'), 'Counts should not be shown as zero').toHaveLength(
-      5,
+      6,
     );
   },
 );
@@ -127,7 +128,7 @@ it.each(['rules', 'alerts'] as const)('keeps combined data on a %s refresh error
   expect(
     tableNames(),
     'Previously loaded silences should remain visible after a refresh error',
-  ).toHaveLength(5);
+  ).toHaveLength(6);
   expect(
     screen.queryByText('Unavailable'),
     'Previously loaded counts should remain visible',
@@ -144,7 +145,7 @@ it('keeps stale data visible with a refresh warning and handles empty data', () 
     screen.getByText('Error loading silences'),
     'A silence refresh failure should show a warning',
   ).toBeDefined();
-  expect(tableNames(), 'A silence refresh failure should preserve the stale rows').toHaveLength(5);
+  expect(tableNames(), 'A silence refresh failure should preserve the stale rows').toHaveLength(6);
 });
 
 it('shows empty state and clamps a stale page', () => {

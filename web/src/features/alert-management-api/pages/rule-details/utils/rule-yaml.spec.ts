@@ -4,7 +4,7 @@ import {
   getRuleResourceWatch,
   toResourceYaml,
 } from '@/features/alert-management-api/pages/rule-details/utils/rule-yaml';
-import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 
 it('watches the owning AlertingRule when the rule was generated from one', () => {
   expect(

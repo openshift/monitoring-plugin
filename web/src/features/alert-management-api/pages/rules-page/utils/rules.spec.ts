@@ -9,11 +9,11 @@ import {
   parseRuleColumns,
   toManagedRule,
 } from '@/features/alert-management-api/pages/rules-page/utils/rules';
-import { makeRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeRuleWithEnablement } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 
 it('retains inactive rules with no alert instances and uses valid static overrides', () => {
   const result = toManagedRule(
-    makeRule({
+    makeRuleWithEnablement({
       sourceId: 'platform',
       labels: {
         openshift_io_alert_rule_layer: 'namespace',
@@ -33,7 +33,7 @@ it('retains inactive rules with no alert instances and uses valid static overrid
 });
 
 it('uses enriched alert classification when static overrides are invalid', () => {
-  const rule = makeRule({
+  const rule = makeRuleWithEnablement({
     sourceId: 'user',
     labels: {
       openshift_io_alert_rule_component: 'invalid component',
@@ -57,7 +57,7 @@ it('uses enriched alert classification when static overrides are invalid', () =>
 });
 
 it('uses agreed dynamic values but falls back to static overrides for conflicting instances', () => {
-  const rule = makeRule({
+  const rule = makeRuleWithEnablement({
     sourceId: 'platform',
     labels: {
       openshift_io_alert_rule_component: 'version',
@@ -93,7 +93,7 @@ it('uses agreed dynamic values but falls back to static overrides for conflictin
 });
 
 it('uses rule resource metadata for namespace and management rather than alert labels', () => {
-  const rule = makeRule({
+  const rule = makeRuleWithEnablement({
     labels: {
       openshift_io_prometheus_rule_namespace: 'rule-namespace',
       openshift_io_rule_managed_by: 'operator',
@@ -108,7 +108,9 @@ it('uses rule resource metadata for namespace and management rather than alert l
     ],
   });
   expect(toManagedRule(rule)).toMatchObject({ namespace: 'rule-namespace', managedBy: 'operator' });
-  expect(toManagedRule(makeRule({ labels: { namespace: 'target-namespace' } }))).toMatchObject({
+  expect(
+    toManagedRule(makeRuleWithEnablement({ labels: { namespace: 'target-namespace' } })),
+  ).toMatchObject({
     namespace: '',
     managedBy: 'None',
   });
@@ -122,7 +124,7 @@ it('filters namespaces and managers with OR within a category and AND across cat
     { id: 'unmanaged', namespace: '', managedBy: '' },
   ].map(({ id, namespace, managedBy }) =>
     toManagedRule(
-      makeRule({
+      makeRuleWithEnablement({
         id,
         labels: {
           openshift_io_prometheus_rule_namespace: namespace,
@@ -161,28 +163,37 @@ it('filters namespaces and managers with OR within a category and AND across cat
 });
 
 it('falls back to source-based scope and Others rather than a fabricated component', () => {
-  expect(toManagedRule(makeRule({ sourceId: 'platform' }))).toMatchObject({
+  expect(toManagedRule(makeRuleWithEnablement({ sourceId: 'platform' }))).toMatchObject({
     scope: 'Cluster',
     component: 'Others',
     severity: 'none',
   });
   expect(
-    toManagedRule(makeRule({ sourceId: 'user', labels: { component: 'unclassified' } })),
+    toManagedRule(
+      makeRuleWithEnablement({ sourceId: 'user', labels: { component: 'unclassified' } }),
+    ),
   ).toMatchObject({ scope: 'Namespace', component: 'Others' });
   expect(
     toManagedRule(
-      makeRule({ labels: { openshift_io_prometheus_rule_namespace: 'openshift-monitoring' } }),
+      makeRuleWithEnablement({
+        labels: { openshift_io_prometheus_rule_namespace: 'openshift-monitoring' },
+      }),
     ).scope,
   ).toBe('Cluster');
   expect(
-    toManagedRule(makeRule({ labels: { prometheus: 'openshift-monitoring/other' } })).scope,
+    toManagedRule(makeRuleWithEnablement({ labels: { prometheus: 'openshift-monitoring/other' } }))
+      .scope,
   ).toBe('Cluster');
 });
 
 it('derives enablement from the API flag for rules with no alert instances', () => {
-  expect(toManagedRule(makeRule({ alertingRuleEnabled: true })).enablement).toBe('Enabled');
-  expect(toManagedRule(makeRule({ alertingRuleEnabled: false })).enablement).toBe('Disabled');
-  expect(toManagedRule(makeRule()).enablement).toBe('Unknown');
+  expect(toManagedRule(makeRuleWithEnablement({ alertingRuleEnabled: true })).enablement).toBe(
+    'Enabled',
+  );
+  expect(toManagedRule(makeRuleWithEnablement({ alertingRuleEnabled: false })).enablement).toBe(
+    'Disabled',
+  );
+  expect(toManagedRule(makeRuleWithEnablement()).enablement).toBe('Unknown');
 });
 
 it('does not infer enablement from alert instances', () => {
@@ -196,7 +207,7 @@ it('does not infer enablement from alert instances', () => {
       } as Rule['alerts'][number],
     ],
   ]) {
-    const rule = makeRule({ alerts });
+    const rule = makeRuleWithEnablement({ alerts });
     expect(toManagedRule({ ...rule, alertingRuleEnabled: true }).enablement).toBe('Enabled');
     expect(toManagedRule(rule).enablement).toBe('Unknown');
     expect(toManagedRule({ ...rule, alertingRuleEnabled: null }).enablement).toBe('Unknown');
@@ -209,7 +220,7 @@ it('counts firing alert instances without changing rule enablement', () => {
     labels: { alertname: 'Example' },
     state: 'firing',
   } as Rule['alerts'][number];
-  const rule = makeRule({
+  const rule = makeRuleWithEnablement({
     alerts: [alert],
     alertingRuleEnabled: true,
   });
@@ -217,7 +228,7 @@ it('counts firing alert instances without changing rule enablement', () => {
 });
 
 it('counts firing, silenced and pending instances separately', () => {
-  const rule = makeRule({
+  const rule = makeRuleWithEnablement({
     alertingRuleEnabled: true,
     alerts: ['firing', 'pending', 'silenced', 'firing'].map((state, index) => ({
       labels: { alertname: 'Example', pod: `pod-${index}` },
@@ -231,7 +242,7 @@ it('counts firing, silenced and pending instances separately', () => {
     silencedAlertCount: 1,
     pendingAlertCount: 1,
   });
-  expect(toManagedRule(makeRule())).toMatchObject({
+  expect(toManagedRule(makeRuleWithEnablement())).toMatchObject({
     firingAlertCount: 0,
     silencedAlertCount: 0,
     pendingAlertCount: 0,
@@ -240,10 +251,10 @@ it('counts firing, silenced and pending instances separately', () => {
 
 it('filters enablement independently of firing activity', () => {
   const rules = [
-    toManagedRule(makeRule({ id: 'enabled', alertingRuleEnabled: true })),
-    toManagedRule(makeRule({ id: 'disabled', alertingRuleEnabled: false })),
+    toManagedRule(makeRuleWithEnablement({ id: 'enabled', alertingRuleEnabled: true })),
+    toManagedRule(makeRuleWithEnablement({ id: 'disabled', alertingRuleEnabled: false })),
     toManagedRule(
-      makeRule({
+      makeRuleWithEnablement({
         id: 'firing',
         alertingRuleEnabled: true,
         alerts: [
@@ -255,7 +266,7 @@ it('filters enablement independently of firing activity', () => {
         ],
       }),
     ),
-    toManagedRule(makeRule({ id: 'unknown' })),
+    toManagedRule(makeRuleWithEnablement({ id: 'unknown' })),
   ];
   expect(
     filterRules(rules, { ...defaultRuleFilters, enablement: ['Enabled'] }).map(({ id }) => id),
@@ -282,7 +293,7 @@ it('matches alert states by instance counts independently of rule enablement', (
     { id: 'disabled', states: [] },
   ].map(({ id, states }) =>
     toManagedRule(
-      makeRule({
+      makeRuleWithEnablement({
         id,
         alertingRuleEnabled: id !== 'disabled',
         labels: { severity: id === 'mixed' ? 'critical' : 'warning' },
@@ -344,7 +355,7 @@ it('matches alert states by instance counts independently of rule enablement', (
 it('combines filter categories with AND and values within a category with OR', () => {
   const rules = ['critical', 'warning', 'info'].map((severity, index) =>
     toManagedRule(
-      makeRule({
+      makeRuleWithEnablement({
         id: String(index),
         name: `Example${index}`,
         labels: { severity },
@@ -364,7 +375,7 @@ it('combines filter categories with AND and values within a category with OR', (
 });
 
 it('exposes definition labels without internal metadata or instance-only labels', () => {
-  const rule = makeRule({
+  const rule = makeRuleWithEnablement({
     labels: {
       team: 'payments',
       expression: 'a=b',
@@ -388,13 +399,13 @@ it('exposes definition labels without internal metadata or instance-only labels'
     'severity=warning',
     'namespace=production',
   ]);
-  expect(getRuleLabelValues(makeRule())).toEqual([]);
+  expect(getRuleLabelValues(makeRuleWithEnablement())).toEqual([]);
 });
 
 it('requires every selected label to match and combines them with other filters', () => {
   const rules = [
     toManagedRule(
-      makeRule({
+      makeRuleWithEnablement({
         id: 'both',
         labels: {
           team: 'payments',
@@ -405,10 +416,15 @@ it('requires every selected label to match and combines them with other filters'
       }),
     ),
     toManagedRule(
-      makeRule({ id: 'team-only', labels: { team: 'payments', severity: 'critical' } }),
+      makeRuleWithEnablement({
+        id: 'team-only',
+        labels: { team: 'payments', severity: 'critical' },
+      }),
     ),
-    toManagedRule(makeRule({ id: 'environment-only', labels: { environment: 'production' } })),
-    toManagedRule(makeRule({ id: 'no-labels' })),
+    toManagedRule(
+      makeRuleWithEnablement({ id: 'environment-only', labels: { environment: 'production' } }),
+    ),
+    toManagedRule(makeRuleWithEnablement({ id: 'no-labels' })),
   ];
   const filters = { ...defaultRuleFilters, labels: ['team=payments', 'environment=production'] };
   expect(filterRules(rules, filters).map(({ id }) => id)).toEqual(['both']);
@@ -443,8 +459,11 @@ it('validates URL column configuration and preserves valid order without duplica
 
 it('exposes the PrometheusRule name from the rule metadata label', () => {
   expect(
-    toManagedRule(makeRule({ labels: { openshift_io_prometheus_rule_name: 'user-rules' } }))
-      .prometheusRuleName,
+    toManagedRule(
+      makeRuleWithEnablement({ labels: { openshift_io_prometheus_rule_name: 'user-rules' } }),
+    ).prometheusRuleName,
   ).toBe('user-rules');
-  expect(toManagedRule(makeRule({ labels: { team: 'platform' } })).prometheusRuleName).toBe('');
+  expect(
+    toManagedRule(makeRuleWithEnablement({ labels: { team: 'platform' } })).prometheusRuleName,
+  ).toBe('');
 });

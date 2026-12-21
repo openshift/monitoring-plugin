@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { SilencesFilterPanel } from '@/features/alert-management-api/pages/silences-page/components/SilencesFilterPanel';
 import { defaultSilenceFilters } from '@/features/alert-management-api/pages/silences-page/utils/silences';
-import { makeManagedSilence } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedSilence } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({

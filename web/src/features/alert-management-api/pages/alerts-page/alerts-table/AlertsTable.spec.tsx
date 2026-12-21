@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { AlertStates } from '@openshift-console/dynamic-plugin-sdk';
+import { AlertSeverity, AlertStates } from '@openshift-console/dynamic-plugin-sdk';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
 import type { ComponentPropsWithRef } from 'react';
@@ -19,8 +19,8 @@ import {
 import { aggregateAlerts, toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import { defaultAlertSort } from '@/features/alert-management-api/utils/sort-alerts';
 import { DataTestIDs } from '@/shared/constants/data-test';
+import { createSdkAlerts } from '@/shared/test-utils/alert/fixtures/alerts';
 import { minutesOffset } from '@/shared/test-utils/fixture-time';
-import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 
 vi.mock('@/shared/hooks/agentic-runs/useAgenticRunCheck', () => ({
   useAgenticRunCheck: () => ({
@@ -50,15 +50,17 @@ vi.mock('@/shared/hooks/useMonitoring', () => ({
   }),
 }));
 
-const testAlerts = alertFixtures.map(toManagedAlert);
-const rows = aggregateAlerts(testAlerts);
-const groups = groupAlerts(testAlerts, AlertGroupBy.Scope, true, defaultAlertSort);
+const testAlerts = createSdkAlerts().map(toManagedAlert);
 
-const table = (props: Partial<ComponentPropsWithRef<typeof AlertsTable>> = {}) => (
+const table = ({
+  aggregatedAlerts = aggregateAlerts(testAlerts),
+  pageGroups = groupAlerts(testAlerts, AlertGroupBy.Scope, true, defaultAlertSort),
+  ...props
+}: Partial<ComponentPropsWithRef<typeof AlertsTable>> = {}) => (
   <MemoryRouter>
     <AlertsTable
-      aggregatedAlerts={rows}
-      pageGroups={groups}
+      aggregatedAlerts={aggregatedAlerts}
+      pageGroups={pageGroups}
       groupBy={AlertGroupBy.Scope}
       isAggregated
       sort={defaultAlertSort}
@@ -93,13 +95,14 @@ it.each([true, false])(
     ).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Source' }));
     expect(onSort).toHaveBeenCalledWith({ column: 'source', direction: 'asc' });
-    const summary = screen.getByText('Alert scope: Cluster (4 alerts)').closest('tr')!;
+    const summary = screen.getByText(/^Alert scope: Namespace \(/).closest('tr')!;
     const cells = within(summary).getAllByRole('cell');
     expect(cells[1].textContent).toBe('');
-    expect(cells[isAggregated ? 4 : 3].textContent).toContain('Alert scope: Cluster');
+    expect(cells[isAggregated ? 4 : 3].textContent).toContain('Alert scope: Namespace');
     fireEvent.click(within(summary).getByRole('button'));
     if (isAggregated) {
-      fireEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]);
+      const aggregateRow = screen.getByText('HighRequestLatency').closest('tr')!;
+      fireEvent.click(within(aggregateRow).getByRole('button', { name: 'Details' }));
     }
     for (const row of screen.getAllByRole('row').slice(1)) {
       expect(within(row).getAllByRole('cell')).toHaveLength(headers.length);
@@ -108,9 +111,11 @@ it.each([true, false])(
 );
 
 it('expands an ungrouped aggregate into its individual rows', () => {
+  const alertName = 'HighRequestLatency';
+  const latencyAlerts = testAlerts.filter(({ labels }) => labels.alertname === alertName);
   render(
     table({
-      aggregatedAlerts: aggregateAlerts(testAlerts.slice(0, 2)),
+      aggregatedAlerts: aggregateAlerts(latencyAlerts),
       pageGroups: [],
       groupBy: AlertGroupBy.None,
     }),
@@ -146,21 +151,22 @@ it('expands an ungrouped aggregate into its individual rows', () => {
     'The alert name header should be offset past the expand control',
   ).toBe('3rem');
   expect(
-    screen.getAllByText('Alert1'),
-    'One collapsed aggregate row should show Alert1 once',
+    screen.getAllByText(alertName),
+    'The alert name should appear once when the aggregate is collapsed',
   ).toHaveLength(1);
   expect(
     screen.getAllByTestId(DataTestIDs.AlertResourceIcon).map((icon) => icon.textContent),
     'Each rendered alert row should show its alert resource icon',
   ).toEqual(['Alert']);
-  const aggregateRow = screen.getByText('Alert1').closest('tr')!;
+
+  const aggregateRow = screen.getByText(alertName).closest('tr')!;
   expect(
     within(aggregateRow).getByRole('cell', { name: 'User' }),
-    'The Alert1 aggregate row should show its source',
+    'The HighRequestLatency aggregate row should show its source',
   ).toBeDefined();
   expect(
     within(aggregateRow).getByRole('cell', { name: /Firing/ }),
-    'The Alert1 aggregate row should show its firing state',
+    'The HighRequestLatency aggregate row should show its firing state',
   ).toBeDefined();
   const expandButton = screen.getByRole('button', { name: 'Details' });
   expect(
@@ -177,10 +183,10 @@ it('expands an ungrouped aggregate into its individual rows', () => {
     'Clicking the details button should expand the aggregate',
   ).toBe('true');
   expect(
-    screen.getAllByText('Alert1'),
-    'Expanding the aggregate should reveal its three alert rows',
+    screen.getAllByText(alertName),
+    'The alert name should appear in the aggregate row and each of its alert rows',
   ).toHaveLength(3);
-  screen.getAllByText('Alert1').forEach((name) => {
+  screen.getAllByText(alertName).forEach((name) => {
     expect(
       name.closest('td')?.classList.contains('pf-v6-c-table__sticky-cell'),
       'Each expanded alert name cell should remain sticky',
@@ -191,29 +197,31 @@ it('expands an ungrouped aggregate into its individual rows', () => {
     'Each expanded alert row should show its alert resource icon',
   ).toEqual(['Alert', 'Alert', 'Alert']);
   const expandedRows = within(aggregateRow.closest('tbody')!).getAllByRole('row');
-  expect(expandedRows, 'The expanded Alert1 aggregate should show its two alert rows').toHaveLength(
-    3,
-  );
+  expect(
+    expandedRows,
+    'The expanded HighRequestLatency aggregate should show its two alert rows',
+  ).toHaveLength(3);
   expandedRows.forEach((row) => {
     expect(
       within(row).getByRole('cell', { name: 'User' }),
-      'Each row in the expanded Alert1 aggregate should show its source',
+      'Each row in the expanded HighRequestLatency aggregate should show its source',
     ).toBeDefined();
     expect(
       within(row).getByRole('cell', { name: /Firing/ }),
-      'Each row in the expanded Alert1 aggregate should show its firing state',
+      'Each row in the expanded HighRequestLatency aggregate should show its firing state',
     ).toBeDefined();
   });
 });
 
 it('shows ordered state counts for aggregates and single counts for their alert rows', () => {
+  const serviceAlert = testAlerts.find(({ labels }) => labels.alertname === 'ServiceUnavailable')!;
   const alerts = [
     AlertStates.Silenced,
     AlertStates.Firing,
     AlertStates.Pending,
     AlertStates.Firing,
   ].map((state, index) => ({
-    ...testAlerts[0],
+    ...serviceAlert,
     activeAt: minutesOffset(index - 4),
     state,
   }));
@@ -239,9 +247,12 @@ it('shows ordered state counts for aggregates and single counts for their alert 
 it.each([AlertStates.Firing, AlertStates.Pending, AlertStates.Silenced])(
   'shows a count of one for an unaggregated %s alert',
   (state) => {
+    const serviceAlert = testAlerts.find(
+      ({ labels }) => labels.alertname === 'ServiceUnavailable',
+    )!;
     render(
       table({
-        aggregatedAlerts: aggregateAlerts([{ ...testAlerts[0], state }]),
+        aggregatedAlerts: aggregateAlerts([{ ...serviceAlert, state }]),
         isAggregated: false,
         pageGroups: [],
         groupBy: AlertGroupBy.None,
@@ -252,6 +263,22 @@ it.each([AlertStates.Firing, AlertStates.Pending, AlertStates.Silenced])(
 );
 
 it('derives group counts from rows in aligned sibling bodies with optional columns', () => {
+  const namespaceAlerts = testAlerts.filter(({ alertScope }) => alertScope === 'Namespace');
+  const clusterAlerts = testAlerts.filter(({ alertScope }) => alertScope === 'Cluster');
+  const namespaceAggregates = aggregateAlerts(namespaceAlerts);
+  const severityCounts = [
+    AlertSeverity.Critical,
+    AlertSeverity.Warning,
+    AlertSeverity.Info,
+    AlertSeverity.None,
+  ]
+    .map((severity) => namespaceAggregates.filter((row) => row.severity === severity).length)
+    .filter((count) => count > 0)
+    .map(String);
+  const summaryLabel = (scope: string, count: number) =>
+    `Alert scope: ${scope} (${count} ${count === 1 ? 'alert' : 'alerts'})`;
+  const namespaceSummary = summaryLabel('Namespace', namespaceAlerts.length);
+
   const { container } = render(table({ columns: alertColumns.map(({ key }) => key) }));
   expect(
     container.querySelectorAll('table > tbody'),
@@ -261,7 +288,7 @@ it('derives group counts from rows in aligned sibling bodies with optional colum
     container.querySelector('tbody tbody'),
     'Grouped table bodies should not be nested',
   ).toBeNull();
-  const summary = screen.getByText('Alert scope: Cluster (4 alerts)').closest('tr')!;
+  const summary = screen.getByText(namespaceSummary).closest('tr')!;
   const cells = within(summary).getAllByRole('cell');
   expect(
     cells[1].classList.contains('pf-v6-c-table__sticky-cell'),
@@ -276,16 +303,19 @@ it('derives group counts from rows in aligned sibling bodies with optional colum
     'The summary row should offset its sticky label past the expand column',
   ).toBe('3rem');
   expect(
-    screen.getByRole('button', { name: 'Toggle group: Alert scope: Cluster (4 alerts)' }),
+    screen.getByRole('button', { name: `Toggle group: ${namespaceSummary}` }),
     'Each group summary should provide a control to expand or collapse it',
   ).toBeDefined();
-  expect(cells[2].textContent, 'The group summary should show the aggregate alert total').toBe(
-    '21',
-  );
+  expect(
+    within(cells[2])
+      .getAllByText(/^\d+$/)
+      .map((badge) => badge.textContent),
+    'The group summary should show aggregate row counts in severity order',
+  ).toEqual(severityCounts);
   expect(
     cells[3].textContent,
-    'The group summary should show the number of alerts in the group',
-  ).toBe('4');
+    'The group total should count individual alerts, including those in the same aggregate',
+  ).toBe(String(namespaceAlerts.length));
   const headers = screen.getAllByRole('columnheader');
   const columnCount = headers.length;
   headers.forEach((header, index) => {
@@ -306,8 +336,8 @@ it('derives group counts from rows in aligned sibling bodies with optional colum
       ).toBe(columnCount);
     });
   expect(
-    screen.getByText('Alert scope: Namespace (10 alerts)'),
-    'The namespace group summary should also be rendered',
+    screen.getByText(summaryLabel('Cluster', clusterAlerts.length)),
+    'The cluster group summary should also be rendered',
   ).toBeDefined();
 });
 
@@ -334,21 +364,24 @@ it('expands and collapses all groups through its ref', () => {
 });
 
 it('preserves aggregate expansion across group collapse and reordering', () => {
+  const alertName = 'HighRequestLatency';
+  const matchingAlerts = testAlerts.filter(({ labels }) => labels.alertname === alertName);
+  const aggregatedAlerts = aggregateAlerts(testAlerts);
+  const pageGroups = groupAlerts(testAlerts, AlertGroupBy.Scope, true, defaultAlertSort);
   const ref = createRef<AlertsTableRef>();
-  const { rerender } = render(table({ ref }));
+  const { rerender } = render(table({ aggregatedAlerts, pageGroups, ref }));
   act(() => ref.current?.expandAllGroups());
-  fireEvent.click(within(screen.getAllByText('Alert1')[0].closest('tr')!).getByRole('button'));
+  const aggregateRow = screen.getByText(alertName).closest('tr')!;
+  fireEvent.click(within(aggregateRow).getByRole('button', { name: 'Details' }));
   expect(
-    screen.getAllByRole('link', { name: rows[0].name }),
-    'The expanded aggregate should show links for both alerts',
-  ).toHaveLength(2);
+    screen.getAllByRole('link', { name: alertName }),
+    'The expanded aggregate should show a link for each matching alert',
+  ).toHaveLength(matchingAlerts.length);
   expect(
     screen.getAllByText('Since'),
     'The expanded aggregate should show a firing time for each alert',
-  ).toHaveLength(rows[0].alerts.length);
-  const groupToggle = within(
-    screen.getByText('Alert scope: Cluster (4 alerts)').closest('tr')!,
-  ).getByRole('button');
+  ).toHaveLength(matchingAlerts.length);
+  const groupToggle = screen.getByRole('button', { name: /^Toggle group: Alert scope: Namespace/ });
   expect(
     groupToggle.getAttribute('aria-expanded'),
     'The group should remain expanded before it is collapsed',
@@ -359,14 +392,14 @@ it('preserves aggregate expansion across group collapse and reordering', () => {
     'Clicking the group control should collapse the group',
   ).toBe('false');
   expect(
-    screen.queryByRole('link', { name: rows[0].name }),
+    screen.queryByRole('link', { name: alertName }),
     'Collapsing the group should hide its alert links',
   ).toBeNull();
   fireEvent.click(groupToggle);
   expect(
-    screen.getAllByRole('link', { name: rows[0].name }),
+    screen.getAllByRole('link', { name: alertName }),
     'Reopening the group should preserve the aggregate expansion',
-  ).toHaveLength(2);
+  ).toHaveLength(matchingAlerts.length);
   const summaryCells = within(groupToggle.closest('tr')!).getAllByRole('cell');
   const headers = screen.getAllByRole('columnheader');
   [summaryCells[0], headers[0]].forEach((cell) => {
@@ -376,19 +409,25 @@ it('preserves aggregate expansion across group collapse and reordering', () => {
     ).toBe(true);
   });
   rerender(
-    table({ pageGroups: [...groups].reverse(), aggregatedAlerts: [...rows].reverse(), ref }),
+    table({
+      pageGroups: [...pageGroups].reverse(),
+      aggregatedAlerts: [...aggregatedAlerts].reverse(),
+      ref,
+    }),
   );
   expect(
-    screen.getAllByRole('link', { name: rows[0].name }),
+    screen.getAllByRole('link', { name: alertName }),
     'Reordering groups should preserve the expanded aggregate',
-  ).toHaveLength(2);
+  ).toHaveLength(matchingAlerts.length);
   expect(
-    screen.queryByRole('link', { name: rows[1].name }),
+    screen.queryByRole('link', { name: 'ServiceUnavailable' }),
     'Reordering groups should not expand another aggregate',
   ).toBeNull();
 });
 
 it('shows alert state descriptions on individual rows', () => {
+  const alertName = 'ServiceUnavailable';
+  const serviceAlert = testAlerts.find(({ labels }) => labels.alertname === alertName)!;
   render(
     table({
       aggregatedAlerts: groupAlerts(testAlerts, AlertGroupBy.None, false, defaultAlertSort)[0].rows,
@@ -402,15 +441,15 @@ it('shows alert state descriptions on individual rows', () => {
     screen.getAllByText('Since'),
     'Each individual alert row should show its firing time',
   ).toHaveLength(testAlerts.length);
-  const row = screen.getByText('Alert3').closest('tr')!;
+  const row = screen.getByText(alertName).closest('tr')!;
   expect(
     within(row).queryByRole('button', { name: 'Details' }),
     'Individual alert rows should not have aggregate detail controls',
   ).toBeNull();
   expect(
-    within(row).getByRole('link', { name: 'Alert3' }).getAttribute('href'),
+    within(row).getByRole('link', { name: alertName }).getAttribute('href'),
     'Individual alert names should link to their sidepanel selection',
-  ).toContain('alertRuleID=Alert3&alertID=');
+  ).toContain(`alertRuleID=${serviceAlert.rule.id}&alertID=`);
   expect(row.cells, 'Each alert row should have one cell for every table column').toHaveLength(
     screen.getAllByRole('columnheader').length,
   );
@@ -431,7 +470,7 @@ it('shows alert state descriptions on individual rows', () => {
 });
 
 it('keeps the optional description column on a single line', () => {
-  const alert = testAlerts[0];
+  const alert = testAlerts.find(({ labels }) => labels.alertname === 'HighRequestLatency')!;
   render(
     table({
       aggregatedAlerts: aggregateAlerts([alert]),
@@ -484,7 +523,7 @@ it.each([AlertGroupBy.Severity, AlertGroupBy.Scope, AlertGroupBy.Component])(
       onSort,
       'Clicking the alert name header should request ascending name sorting',
     ).toHaveBeenCalledWith({ column: 'name', direction: 'asc' });
-    const row = screen.getByText('Alert3').closest('tr')!;
+    const row = screen.getByText('ServiceUnavailable').closest('tr')!;
     expect(
       row.cells[0].textContent,
       'A collapsed individual alert row should leave the group-control cell empty',

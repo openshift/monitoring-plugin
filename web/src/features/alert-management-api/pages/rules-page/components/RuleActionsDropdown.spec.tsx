@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { ComponentProps, ReactNode } from 'react';
 
 import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
-import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import { AlertSource } from '@/shared/types/types';
 
 const alertManagementFetch = vi.hoisted(() => vi.fn());

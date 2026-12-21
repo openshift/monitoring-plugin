@@ -4,7 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
 import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
-import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import type { BulkUpdateAlertRulesResponse } from '@/shared/clients/alert-management-api/generated/api';
 import { alertManagementFetch } from '@/shared/clients/alert-management-api/transport';
 import { AlertSource } from '@/shared/types/types';

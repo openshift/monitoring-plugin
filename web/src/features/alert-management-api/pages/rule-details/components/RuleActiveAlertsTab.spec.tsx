@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import { RuleActiveAlertsTab } from '@/features/alert-management-api/pages/rule-details/components/RuleActiveAlertsTab';
-import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import { fixtureTimeIso } from '@/shared/test-utils/fixture-time';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 

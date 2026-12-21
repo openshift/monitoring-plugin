@@ -1,16 +1,11 @@
-import { Silence, SilenceStates } from '@openshift-console/dynamic-plugin-sdk';
+import type { AlertStates, Rule, RuleStates } from '@openshift-console/dynamic-plugin-sdk';
 
-import rulesResponse from '@/features/alert-management-api/tests/fixtures/rules.json';
-import silencesResponse from '@/features/alert-management-api/tests/fixtures/silences.json';
-import {
-  makeAlert,
-  makeSilence,
-} from '@/features/alert-management-api/tests/utils/object-factories';
-import {
+import type {
   AlertingRule,
-  GetAlertsResponse,
   GetRulesResponse,
+  PrometheusRuleGroup,
 } from '@/shared/clients/alert-management-api/generated/api';
+import { createPrometheusAlert } from '@/shared/test-utils/alert/fixtures/prometheus-alert';
 import { fixtureTimeIso, minutesOffset } from '@/shared/test-utils/fixture-time';
 
 const alertNames = [
@@ -46,6 +41,67 @@ const components = [
   'Controller',
 ];
 
+const platformRules = {
+  name: 'platform-alerts',
+  file: 'platform-alerts-mock',
+  rules: [
+    {
+      name: 'ClusterNotUpgradeable',
+      query: 'cluster_operator_conditions{condition="Upgradeable"} == 0',
+      duration: 3600,
+      labels: { severity: 'info' },
+      alertNamespace: 'openshift-cluster-version',
+      state: 'pending',
+      activeAt: minutesOffset(-64),
+      value: '0',
+      summary: 'A cluster operator is blocking an upgrade.',
+    },
+    {
+      name: 'Watchdog',
+      query: 'vector(1)',
+      duration: 0,
+      labels: { severity: 'none', namespace: 'openshift-monitoring' },
+      state: 'firing',
+      activeAt: minutesOffset(-81),
+      value: '1',
+      summary: 'The alerting pipeline is functioning.',
+    },
+    {
+      name: 'AlertmanagerReceiversNotConfigured',
+      query: 'cluster:alertmanager_integrations:max == 0',
+      duration: 600,
+      labels: { severity: 'warning', namespace: 'openshift-monitoring' },
+      state: 'firing',
+      activeAt: minutesOffset(-80),
+      value: '0',
+      summary: 'Alertmanager has no notification receivers configured.',
+    },
+  ].map(({ name, query, duration, labels, alertNamespace, state, activeAt, value, summary }) => ({
+    name,
+    query,
+    duration,
+    labels: {
+      ...labels,
+      managed_cluster: 'mock-cluster-1',
+      prometheus: 'openshift-monitoring/k8s',
+    },
+    annotations: {},
+    alerts: [
+      {
+        labels: {
+          alertname: name,
+          namespace: alertNamespace ?? labels.namespace,
+          severity: labels.severity,
+        },
+        annotations: { summary },
+        state,
+        activeAt,
+        value,
+      },
+    ],
+  })),
+};
+
 const namespaceRules = {
   file: 'alert-management-api-mock',
   name: 'user-workload-alerts',
@@ -72,19 +128,22 @@ const namespaceRules = {
       type: 'alerting',
     },
     {
-      alerts: [
-        {
-          activeAt: minutesOffset(-8),
-          annotations: { summary: 'The payments service has high latency.' },
-          labels: {
-            alertname: 'HighRequestLatency',
-            namespace: 'payments',
-            severity: 'warning',
-          },
-          state: 'firing',
-          value: '1',
+      alerts: ['payments-1', 'payments-2'].map((pod) => ({
+        activeAt: minutesOffset(-8),
+        annotations: {
+          summary: 'The payments service has high latency.',
+          description: 'Requests to the payments service are exceeding the latency threshold.',
+          runbook_url: 'https://example.com/runbooks/payments-latency',
         },
-      ],
+        labels: {
+          alertname: 'HighRequestLatency',
+          namespace: 'payments',
+          severity: 'warning',
+          pod,
+        },
+        state: 'firing',
+        value: '1',
+      })),
       annotations: {},
       duration: 0,
       labels: { prometheus: 'openshift-user-workload-monitoring', severity: 'warning' },
@@ -124,7 +183,7 @@ const namespaceRules = {
         labels: {
           alertname: 'RepeatedRequestLatency',
           namespace: 'production',
-          severity: 'warning',
+          severity: index === 5 ? 'critical' : 'warning',
           pod: `api-${index + 1}`,
         },
         state: 'firing',
@@ -150,30 +209,26 @@ const namespaceRules = {
   ],
 };
 
-export const getMockRulesResponse = (): GetRulesResponse => {
-  const response: GetRulesResponse = {
-    data: {
-      groups: [...structuredClone(rulesResponse.data.groups), structuredClone(namespaceRules)].map(
-        (group) => ({
-          ...group,
-          interval: 30,
-          limit: 0,
-          evaluationTime: 0,
-          lastEvaluation: fixtureTimeIso,
-          rules: group.rules.map((rule) => ({
-            ...rule,
-            type: 'alerting',
-            state: 'state' in rule ? rule.state : (rule.alerts[0]?.state ?? 'inactive'),
-            keepFiringFor: 0,
-            health: 'ok',
-            evaluationTime: 0,
-            lastEvaluation: fixtureTimeIso,
-          })),
-        }),
-      ),
-    },
-  };
-  response.data.groups.forEach((group, groupIndex) => {
+export function createPrometheusRuleGroups(): PrometheusRuleGroup[] {
+  const groups: PrometheusRuleGroup[] = structuredClone([platformRules, namespaceRules]).map(
+    (group) => ({
+      ...group,
+      interval: 30,
+      limit: 0,
+      evaluationTime: 0,
+      lastEvaluation: fixtureTimeIso,
+      rules: group.rules.map((rule) => ({
+        ...rule,
+        type: 'alerting',
+        state: 'state' in rule ? rule.state : (rule.alerts[0]?.state ?? 'inactive'),
+        keepFiringFor: 0,
+        health: 'ok',
+        evaluationTime: 0,
+        lastEvaluation: fixtureTimeIso,
+      })),
+    }),
+  );
+  groups.forEach((group, groupIndex) => {
     group.rules.forEach((rule, ruleIndex) => {
       const component = components[(groupIndex + ruleIndex) % components.length];
       rule.labels.openshift_io_alert_rule_component = component;
@@ -206,7 +261,7 @@ export const getMockRulesResponse = (): GetRulesResponse => {
       });
     });
   });
-  response.data.groups[0].rules.push({
+  groups[0].rules.push({
     type: 'recording',
     name: 'job:up:sum',
     query: 'sum(up) by (job)',
@@ -215,76 +270,29 @@ export const getMockRulesResponse = (): GetRulesResponse => {
     evaluationTime: 0,
     lastEvaluation: fixtureTimeIso,
   });
-  return response;
-};
+  return groups;
+}
 
-export const getMockAlertingRulesResponse = (response = getMockRulesResponse()): AlertingRule[] =>
+export function createRulesResponse(groups = createPrometheusRuleGroups()): GetRulesResponse {
+  return { data: { groups } };
+}
+
+/** Selects the original rule objects from an existing response. */
+export const getAlertingRules = (response: GetRulesResponse): AlertingRule[] =>
   response.data.groups.flatMap((group) => group.rules).filter((rule) => rule.type === 'alerting');
 
-// Shared table scenarios cover state, scope, matcher, pagination, and count variations.
-export const getMockSilencesPageResponse = (): Silence[] => [
-  ...Array.from({ length: 5 }, (_, index) =>
-    makeSilence({
-      id: String(index),
-      name: 'ignored backend name',
-      matchers: [
-        {
-          name: 'alertname',
-          value:
-            index === 4 ? 'Alert4WithALongSilenceNameThatMustRemainOnASingleLine' : `Alert${index}`,
-          isEqual: true,
-          isRegex: false,
-        },
-        ...(index < 3
-          ? [
-              {
-                name: 'namespace',
-                value: index < 2 ? 'payments' : 'logging',
-                isRegex: false,
-                isEqual: true,
-              },
-            ]
-          : []),
-        {
-          name: 'team',
-          value: index === 2 || index === 4 ? 'ops' : 'sre',
-          isRegex: false,
-          isEqual: true,
-        },
-        ...(index === 0 ? [{ name: 'env', value: 'dev', isRegex: false, isEqual: false }] : []),
-      ],
-      status: { state: index === 1 ? SilenceStates.Pending : SilenceStates.Active },
-      // These are already-combined counts, intentionally independent of the matcher names.
-      firingAlerts: Array.from({ length: index < 2 ? index + 1 : 0 }, () =>
-        makeAlert({
-          labels: { alertname: 'AnotherName', severity: index === 0 ? 'critical' : 'warning' },
-        }),
-      ),
-    }),
-  ),
-  makeSilence({
-    id: 'expired',
-    matchers: [{ name: 'alertname', value: 'ExpiredAlert', isRegex: false }],
-    status: { state: SilenceStates.Expired },
-  }),
-];
+export const createAlertingRules = (): AlertingRule[] => getAlertingRules(createRulesResponse());
 
-export const getMockSilencesResponse = (): Silence[] => [
-  ...(structuredClone(silencesResponse) as Silence[]),
-  ...getMockSilencesPageResponse(),
-];
-
-export const getMockAlertsResponse = (): GetAlertsResponse => ({
-  data: {
-    alerts: getMockAlertingRulesResponse().flatMap((rule) =>
-      rule.alerts.map((alert, index) => ({
-        ...alert,
-        labels: { ...rule.labels, alertname: rule.name, ...alert.labels },
-        activeAt: alert.activeAt ?? minutesOffset(-1),
-        value: String(alert.value ?? ''),
-        state: alert.state === 'firing' && index % 2 === 0 ? 'silenced' : alert.state,
-        alertRuleId: rule.labels.openshift_io_alert_rule_id,
-      })),
-    ),
-  },
-});
+/** SDK rules for the same evaluations returned by the management API fixtures. */
+export function createSdkRules(response = createRulesResponse()): Rule[] {
+  return getAlertingRules(response).map((rule) => ({
+    ...rule,
+    id: rule.labels.openshift_io_alert_rule_id,
+    sourceId: rule.labels.openshift_io_alert_source,
+    state: rule.state as RuleStates,
+    alerts: rule.alerts.map((instance) => ({
+      ...createPrometheusAlert(rule, instance),
+      state: instance.state as AlertStates,
+    })),
+  }));
+}

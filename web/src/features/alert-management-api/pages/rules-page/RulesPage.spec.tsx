@@ -3,29 +3,21 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { QueryParamProvider } from 'use-query-params';
 
-import { processAlertManagementData } from '@/features/alert-management-api/hooks/useAlertManagementData';
 import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
 import { AlertRulesManagementPage } from '@/features/alert-management-api/pages/rules-page/RulesPage';
-import {
-  getMockAlertingRulesResponse,
-  getMockAlertsResponse,
-  getMockRulesResponse,
-} from '@/features/alert-management-api/tests/fixtures/mock-responses';
-import { testRules } from '@/features/alert-management-api/tests/fixtures/rules-test-data';
-import { RuleWithEnablement } from '@/features/alert-management-api/types/types';
+import type { AlertingRule } from '@/shared/clients/alert-management-api/generated/api';
 import { DataTestIDs } from '@/shared/constants/data-test';
+import {
+  createAlertingRules,
+  createPrometheusRuleGroups,
+  createRulesResponse,
+} from '@/shared/test-utils/alert/fixtures/rules';
+import { createMockAlertManagementBackend } from '@/shared/test-utils/alert/mock-alert-management-backend';
+import { mockManagementQueries } from '@/shared/test-utils/alert/utils/mock-management-queries';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
-const state = vi.hoisted(() => ({
-  rules: [] as RuleWithEnablement[],
-  loading: false,
-  error: false,
-  alertsLoading: false,
-  alertsError: false,
-  silencesLoading: false,
-  silencesError: false,
-  hasCachedData: false,
-}));
+type FixtureRule = AlertingRule & { alertingRuleEnabled?: boolean | null };
+let queries: ReturnType<typeof mockManagementQueries>;
 const addToast = vi.hoisted(() => vi.fn());
 
 vi.mock('@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown', () => ({
@@ -39,38 +31,18 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ResourceIcon: () => <span>AR</span>,
   useK8sWatchResource: () => [undefined, true, undefined],
 }));
-vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('@/features/alert-management-api/hooks/useAlertManagementData')
-  >()),
-  useAlertManagementData: () => ({
-    data:
-      state.hasCachedData ||
-      !(
-        state.loading ||
-        state.error ||
-        state.alertsLoading ||
-        state.alertsError ||
-        state.silencesLoading
-      )
-        ? { rules: state.rules }
-        : undefined,
-    alertsQuery: {
-      isLoading: state.alertsLoading,
-      isError: state.alertsError,
-      error: state.alertsError ? new Error('Alerts forbidden') : null,
-    },
-    silencesQuery: { isLoading: state.silencesLoading, isError: state.silencesError },
-    rulesQuery: {
-      isLoading: state.loading,
-      isError: state.error,
-      data: state.loading ? undefined : {},
-      error: state.error ? new Error('Forbidden') : null,
-    },
-  }),
+vi.mock('@/shared/clients/alert-management-api/generated/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/clients/alert-management-api/generated/api')>()),
+  useGetAlerts: () => queries.alerts,
+  useGetRules: () => queries.rules,
+}));
+vi.mock('@/features/alert-management-api/hooks/useSilencesQuery', () => ({
+  useSilencesQuery: () => queries.silences,
 }));
 
-function fixtureRule(name: string): RuleWithEnablement {
+const testRules = createAlertingRules();
+
+function fixtureRule(name: string): FixtureRule {
   const rule = testRules.find((rule) => rule.name === name);
   if (!rule) {
     throw new Error(`Missing rule fixture: ${name}`);
@@ -80,6 +52,13 @@ function fixtureRule(name: string): RuleWithEnablement {
 
 function Location() {
   return <output data-testid="query">{useLocation().search}</output>;
+}
+
+function setRuleFixtures(...rules: FixtureRule[]) {
+  const [group] = createPrometheusRuleGroups();
+  queries = mockManagementQueries(
+    createMockAlertManagementBackend({ rules: createRulesResponse([{ ...group, rules }]) }),
+  );
 }
 
 function renderPage(search = '') {
@@ -118,14 +97,7 @@ const tableRows = () => within(screen.getByRole('table')).getAllByRole('row').sl
 beforeEach(() => {
   vi.mocked(RuleActionsDropdown).mockClear();
   addToast.mockReset();
-  state.rules = structuredClone(testRules);
-  state.loading = false;
-  state.error = false;
-  state.alertsLoading = false;
-  state.alertsError = false;
-  state.silencesLoading = false;
-  state.silencesError = false;
-  state.hasCachedData = false;
+  queries = mockManagementQueries(createMockAlertManagementBackend());
 });
 
 it('lists inactive rules, paginates, and does not add cluster fields or a details sidebar', () => {
@@ -310,6 +282,8 @@ it('selects only the current page and indicates partial selection', () => {
 it('passes the filtered rules and cross-page selection to Actions and deselects confirmed rules', () => {
   const firstRule = fixtureRule('AlertmanagerReceiversNotConfigured');
   const laterRule = fixtureRule('WorkloadVolumeFull');
+  const firstId = firstRule.labels.openshift_io_alert_rule_id;
+  const laterId = laterRule.labels.openshift_io_alert_rule_id;
   const actions = vi.mocked(RuleActionsDropdown);
   renderPage();
 
@@ -319,17 +293,17 @@ it('passes the filtered rules and cross-page selection to Actions and deselects 
 
   const { filteredRules, selectedRuleIds, onRulesDisabled } = actions.mock.lastCall![0];
   expect(filteredRules, 'Actions receives the full result, not just the visible page').toHaveLength(
-    state.rules.length,
+    testRules.length,
   );
   expect(selectedRuleIds, 'Actions receives selected IDs across pages').toEqual(
-    new Set([firstRule.id, laterRule.id]),
+    new Set([firstId, laterId]),
   );
 
-  act(() => onRulesDisabled(new Set([laterRule.id])));
+  act(() => onRulesDisabled(new Set([laterId])));
   expect(
     actions.mock.lastCall![0].selectedRuleIds,
     'The page removes only the IDs reported as disabled',
-  ).toEqual(new Set([firstRule.id]));
+  ).toEqual(new Set([firstId]));
   expect(
     screen.getByRole<HTMLInputElement>('checkbox', { name: `Select ${laterRule.name}` }).checked,
     'The confirmed row is unchecked in the table',
@@ -343,7 +317,7 @@ it('passes the filtered rules and cross-page selection to Actions and deselects 
   expect(
     filteredActions.filteredRules.map(({ id }) => id),
     'Actions receives only the rows matching the filter',
-  ).toEqual([laterRule.id]);
+  ).toEqual([laterId]);
 });
 
 it('opens and closes the reusable filter panel', () => {
@@ -360,7 +334,7 @@ it('opens and closes the reusable filter panel', () => {
 
 it('keeps long rule names and selection cells sticky without wrapping', () => {
   const name = 'LongAlertRuleNameThatMustRemainOnASingleLine';
-  state.rules = [{ ...fixtureRule('WorkloadAvailability'), name }];
+  setRuleFixtures({ ...fixtureRule('WorkloadAvailability'), name });
 
   renderPage();
 
@@ -524,9 +498,10 @@ it('restores namespace and manager filter chips from the URL and removes them', 
 });
 
 it('renders missing rule metadata without substituting the alert namespace', () => {
-  state.rules = [
-    { ...fixtureRule('WorkloadAvailability'), labels: { namespace: 'alert-namespace' } },
-  ];
+  setRuleFixtures({
+    ...fixtureRule('WorkloadAvailability'),
+    labels: { namespace: 'alert-namespace' },
+  });
 
   renderPage(
     '?columns=' +
@@ -567,7 +542,9 @@ it('logs each rule menu action without changing the rule', () => {
   for (const [label, key] of actions) {
     fireEvent.click(screen.getByRole('button', { name: `Actions for ${rule.name}` }));
     fireEvent.click(screen.getByRole('menuitem', { name: label }));
-    expect(debug).toHaveBeenLastCalledWith(`Alert rule ${key}: ${rule.name}, id: ${rule.id}`);
+    expect(debug).toHaveBeenLastCalledWith(
+      `Alert rule ${key}: ${rule.name}, id: ${rule.labels.openshift_io_alert_rule_id}`,
+    );
     expect(screen.queryByRole('menu')).toBeNull();
   }
 
@@ -579,11 +556,11 @@ it('logs each rule menu action without changing the rule', () => {
 });
 
 it('shows state icons and orders the State filter as Enabled, Disabled, then Unknown', async () => {
-  state.rules = [
+  setRuleFixtures(
     fixtureRule('WorkloadMemoryHigh'),
     { ...fixtureRule('WorkloadAvailability'), alertingRuleEnabled: undefined },
     fixtureRule('ServiceUnavailable'),
-  ];
+  );
 
   renderPage();
   fireEvent.click(screen.getByRole('button', { name: 'Open rule filters' }));
@@ -621,6 +598,7 @@ it('shows and filters firing rules while keeping Disable in their action menu', 
   const rule = fixtureRule('RepeatedRequestLatency');
   const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
 
+  setRuleFixtures(rule, fixtureRule('ServiceUnavailable'));
   renderPage('?alertStates=Firing');
 
   expect(tableRows()).toHaveLength(1);
@@ -634,14 +612,16 @@ it('shows and filters firing rules while keeping Disable in their action menu', 
   expect(screen.queryByRole('menuitem', { name: 'Enable' })).toBeNull();
 
   fireEvent.click(screen.getByRole('menuitem', { name: 'Disable' }));
-  expect(debug).toHaveBeenCalledWith(`Alert rule disable: ${rule.name}, id: ${rule.id}`);
+  expect(debug).toHaveBeenCalledWith(
+    `Alert rule disable: ${rule.name}, id: ${rule.labels.openshift_io_alert_rule_id}`,
+  );
   expect(within(tableRows()[0]).getByText('3 Firing')).toBeDefined();
   expect(within(tableRows()[0]).getByText('3 Silenced')).toBeDefined();
 
   debug.mockRestore();
 });
 
-it('offers Pending in the Alert states dropdown using the development fixtures', async () => {
+it('offers Pending in the Alert states dropdown using the test backend', async () => {
   renderPage();
   fireEvent.click(screen.getByRole('button', { name: 'Open rule filters' }));
   const panel = within(document.getElementById('alert-rule-filters')!);
@@ -652,13 +632,13 @@ it('offers Pending in the Alert states dropdown using the development fixtures',
 });
 
 it('separates enablement from firing, silenced and pending alert state filters', async () => {
-  state.rules = [
+  setRuleFixtures(
     fixtureRule('RepeatedRequestLatency'),
     fixtureRule('ServiceUnavailable'),
     fixtureRule('ClusterNotUpgradeable'),
     fixtureRule('WorkloadAvailability'),
     fixtureRule('WorkloadMemoryHigh'),
-  ];
+  );
 
   renderPage();
   fireEvent.click(screen.getByRole('button', { name: 'Open rule filters' }));
@@ -708,7 +688,7 @@ it.each([
   { alertState: 'Silenced', ruleName: 'ServiceUnavailable' },
   { alertState: 'Pending', ruleName: 'ClusterNotUpgradeable' },
 ])('restores the $alertState alert state filter from the URL', ({ alertState, ruleName }) => {
-  state.rules = [fixtureRule(ruleName), fixtureRule('WorkloadAvailability')];
+  setRuleFixtures(fixtureRule(ruleName), fixtureRule('WorkloadAvailability'));
 
   renderPage(`?alertStates=${alertState}`);
 
@@ -742,19 +722,17 @@ it.each([
 ])('stacks alert counts below $enablement enablement', ({ alertingRuleEnabled, enablement }) => {
   const rule = fixtureRule('RepeatedRequestLatency');
   const pendingAlert = fixtureRule('ClusterNotUpgradeable').alerts[0];
-  state.rules = [
-    {
-      ...rule,
-      alertingRuleEnabled,
-      alerts: [
-        ...rule.alerts,
-        {
-          ...pendingAlert,
-          labels: { ...pendingAlert.labels, alertname: rule.name },
-        },
-      ],
-    },
-  ];
+  setRuleFixtures({
+    ...rule,
+    alertingRuleEnabled,
+    alerts: [
+      ...rule.alerts,
+      {
+        ...pendingAlert,
+        labels: { ...pendingAlert.labels, alertname: rule.name },
+      },
+    ],
+  });
 
   renderPage();
 
@@ -768,7 +746,7 @@ it.each([
   { ruleName: 'WorkloadAvailability', enablement: 'Enabled' },
   { ruleName: 'WorkloadMemoryHigh', enablement: 'Disabled' },
 ])('omits zero alert counts for $enablement rules', ({ ruleName, enablement }) => {
-  state.rules = [fixtureRule(ruleName)];
+  setRuleFixtures(fixtureRule(ruleName));
 
   renderPage();
 
@@ -777,7 +755,7 @@ it.each([
 });
 
 it('shows enablement and only the silenced count for fully suppressed instances', () => {
-  state.rules = [fixtureRule('ServiceUnavailable')];
+  setRuleFixtures(fixtureRule('ServiceUnavailable'));
 
   renderPage();
 
@@ -787,7 +765,7 @@ it('shows enablement and only the silenced count for fully suppressed instances'
 });
 
 it('keeps rules and alert counts visible when silences could not be loaded', () => {
-  state.silencesError = true;
+  Object.assign(queries.silences, { isError: true, data: undefined });
 
   renderPage();
 
@@ -799,7 +777,11 @@ it('keeps rules and alert counts visible when silences could not be loaded', () 
 });
 
 it('does not display rules with missing counts after an initial alerts request failure', () => {
-  state.alertsError = true;
+  Object.assign(queries.alerts, {
+    isError: true,
+    error: new Error('Alerts forbidden'),
+    data: undefined,
+  });
 
   renderPage();
 
@@ -808,8 +790,7 @@ it('does not display rules with missing counts after an initial alerts request f
 });
 
 it('keeps cached rules and counts visible when alerts could not be refreshed', () => {
-  state.alertsError = true;
-  state.hasCachedData = true;
+  queries.alerts.isError = true;
 
   renderPage();
 
@@ -826,7 +807,9 @@ it('offers Enable for disabled rules and only logs the action', () => {
   expect(screen.queryByRole('menuitem', { name: 'Disable' })).toBeNull();
 
   fireEvent.click(screen.getByRole('menuitem', { name: 'Enable' }));
-  expect(debug).toHaveBeenCalledWith(`Alert rule enable: ${rule.name}, id: ${rule.id}`);
+  expect(debug).toHaveBeenCalledWith(
+    `Alert rule enable: ${rule.name}, id: ${rule.labels.openshift_io_alert_rule_id}`,
+  );
   expect(within(screen.getByText(rule.name).closest('tr')!).getByText('Disabled')).toBeDefined();
 
   debug.mockRestore();
@@ -835,7 +818,7 @@ it('offers Enable for disabled rules and only logs the action', () => {
 it('does not assume enablement when the API omits it', () => {
   const rule = fixtureRule('WorkloadAvailability');
   delete rule.alertingRuleEnabled;
-  state.rules = [rule];
+  setRuleFixtures(rule);
 
   renderPage();
 
@@ -843,21 +826,13 @@ it('does not assume enablement when the API omits it', () => {
 });
 
 it('displays the classification received from the Alerts API for a rule without overrides', () => {
-  const rulesResponse = getMockRulesResponse();
-  const alertsResponse = getMockAlertsResponse();
-  const ruleName = 'AlertmanagerReceiversNotConfigured';
-  const rule = getMockAlertingRulesResponse(rulesResponse).find(({ name }) => name === ruleName)!;
+  const rule = fixtureRule('AlertmanagerReceiversNotConfigured');
   delete rule.labels.openshift_io_alert_rule_component;
-  for (const alert of alertsResponse.data.alerts) {
-    if (alert.labels.alertname === ruleName) {
-      alert.alertComponent = 'monitoring';
-      alert.alertLayer = 'namespace';
-    }
+  setRuleFixtures(rule);
+  for (const alert of queries.alerts.data.data.alerts) {
+    alert.alertComponent = 'monitoring';
+    alert.alertLayer = 'namespace';
   }
-  state.rules = processAlertManagementData(rulesResponse, alertsResponse, {
-    data: [],
-    isLoading: false,
-  })!.rules.filter(({ name }) => name === ruleName);
 
   renderPage();
 
@@ -942,7 +917,7 @@ it('handles no matches and API errors', () => {
   expect(screen.getByText('No alert rules found')).toBeDefined();
 
   view.unmount();
-  state.error = true;
+  Object.assign(queries.rules, { isError: true, error: new Error('Forbidden'), data: undefined });
 
   renderPage();
 
@@ -950,10 +925,10 @@ it('handles no matches and API errors', () => {
   expect(screen.queryByRole('table')).toBeNull();
 });
 
-it.each(['loading', 'alertsLoading', 'silencesLoading'] as const)(
+it.each(['rules', 'alerts', 'silences'] as const)(
   'waits for all required data before rendering or clamping pagination (%s)',
   (loading) => {
-    state[loading] = true;
+    Object.assign(queries[loading], { isLoading: true, data: undefined });
     const router = renderPageWithHistory('?page=2');
 
     expect(screen.queryByRole('table')).toBeNull();
@@ -968,7 +943,7 @@ it('links rule names to the details panel and keeps the list query state', () =>
 
   const href = screen.getByRole('link', { name: rule.name }).getAttribute('href')!;
   const params = new URL(href, 'http://localhost').searchParams;
-  expect(params.get('alertRuleID')).toBe(rule.id);
+  expect(params.get('alertRuleID')).toBe(rule.labels.openshift_io_alert_rule_id);
   expect(params.get('name')).toBe('WorkloadAvailability');
   expect(params.get('sort')).toBe('name');
   expect(params.get('sortDirection')).toBe('asc');
@@ -977,7 +952,8 @@ it('links rule names to the details panel and keeps the list query state', () =>
 
 it('opens rule details from the URL and clears the selection on close', () => {
   const rule = fixtureRule('WorkloadAvailability');
-  renderPage(`?alertRuleID=${rule.id}&severity=warning&sort=name&sortDirection=asc`);
+  const id = rule.labels.openshift_io_alert_rule_id;
+  renderPage(`?alertRuleID=${id}&severity=warning&sort=name&sortDirection=asc`);
 
   const panel = screen.getByTestId(DataTestIDs.PageWithSidepanel.Panel);
   expect(within(panel).getByRole('heading', { name: 'Alert rule details' })).toBeDefined();

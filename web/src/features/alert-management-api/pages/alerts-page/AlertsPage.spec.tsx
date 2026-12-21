@@ -7,19 +7,21 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { QueryParamProvider } from 'use-query-params';
 
 import { AlertManagementAlertsPage } from '@/features/alert-management-api/pages/alerts-page/AlertsPage';
-import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import { getAlertDetailsSearch } from '@/features/alert-management-api/utils/urls';
 import { DataTestIDs } from '@/shared/constants/data-test';
+import { createPrometheusAlerts } from '@/shared/test-utils/alert/fixtures/alerts';
+import { createMockAlertManagementBackend } from '@/shared/test-utils/alert/mock-alert-management-backend';
+import { mockManagementQueries } from '@/shared/test-utils/alert/utils/mock-management-queries';
 import {
   daysOffset,
   fixtureTimeIso,
   fixtureTimeMs,
   toDate,
 } from '@/shared/test-utils/fixture-time';
-import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
-const testAlerts = alertFixtures.map(toManagedAlert);
+const fixtureNames = new Set(createPrometheusAlerts().map(({ labels }) => labels.alertname));
+const isAlertName = (text: string) => fixtureNames.has(text);
 
 vi.mock('@/shared/hooks/agentic-runs/useAgenticRunCheck', () => ({
   useAgenticRunCheck: () => ({
@@ -39,28 +41,9 @@ vi.mock('@/shared/hooks/useMonitoring', () => ({
 }));
 
 const addToast = vi.hoisted(() => vi.fn());
-const rulesQuery = vi.hoisted(() => ({
-  data: {} as object | undefined,
-  isLoading: false,
-  isError: false,
-  error: null as Error | null,
-}));
-const alertsQuery = vi.hoisted(() => ({
-  data: {} as object | undefined,
-  isLoading: false,
-  isError: false,
-  error: null as Error | null,
-}));
-const silencesQuery = vi.hoisted(() => ({
-  data: {} as object | undefined,
-  isLoading: false,
-  isError: false,
-}));
-
-afterEach(() => {
-  Object.assign(rulesQuery, { data: {}, isLoading: false, isError: false, error: null });
-  Object.assign(alertsQuery, { data: {}, isLoading: false, isError: false, error: null });
-  Object.assign(silencesQuery, { data: {}, isLoading: false, isError: false });
+let queries: ReturnType<typeof mockManagementQueries>;
+beforeEach(() => {
+  queries = mockManagementQueries(createMockAlertManagementBackend());
 });
 
 vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
@@ -84,13 +67,13 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   ResourceLink: ({ name }: { name: string }) => <span>{name}</span>,
 }));
 
-vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', () => ({
-  useAlertManagementData: () => ({
-    data: { alerts: testAlerts, rules: [], silences: [] },
-    rulesQuery: { ...rulesQuery, isFetching: false, dataUpdatedAt: 0, refetch: vi.fn() },
-    alertsQuery,
-    silencesQuery: { ...silencesQuery, isFetching: false, dataUpdatedAt: 0, refetch: vi.fn() },
-  }),
+vi.mock('@/shared/clients/alert-management-api/generated/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/clients/alert-management-api/generated/api')>()),
+  useGetRules: () => queries.rules,
+  useGetAlerts: () => queries.alerts,
+}));
+vi.mock('@/features/alert-management-api/hooks/useSilencesQuery', () => ({
+  useSilencesQuery: () => queries.silences,
 }));
 
 const Query = () => {
@@ -105,7 +88,7 @@ const alertNames = () =>
   screen
     .getAllByRole('row')
     .slice(1)
-    .map((row) => within(row).getByText(/^Alert\d+$/).textContent);
+    .map((row) => within(row).getByText(isAlertName).textContent);
 
 const AlertsPage = () => (
   <QueryParamProvider adapter={ReactRouter7Adapter}>
@@ -128,7 +111,7 @@ it('replaces history when typing or clearing the alert-name search', () => {
   render(
     <MemoryRouter
       initialEntries={[
-        `${path}?name=Alert5`,
+        `${path}?name=Watchdog`,
         `${path}?aggregate=0&page=2&perPage=2&sort=name&sortDirection=desc&refreshInterval=30000`,
       ]}
     >
@@ -139,13 +122,13 @@ it('replaces history when typing or clearing the alert-name search', () => {
   );
   const search = screen.getByRole('textbox', { name: 'Search alert name' });
 
-  for (const name of ['A', 'Alert', 'Alert1']) {
+  for (const name of ['W', 'Work', 'Workload']) {
     fireEvent.change(search, { target: { value: name } });
     expect(queryParams().get('name')).toBe(name);
   }
   expect(
-    screen.getAllByRole('link', { name: /^Alert1\d$/ }).map((link) => link.textContent),
-  ).toEqual(['Alert13', 'Alert12']);
+    screen.getAllByRole('link', { name: /^Workload/ }).map((link) => link.textContent),
+  ).toEqual(['WorkloadUnavailable', 'WorkloadStorageLatency']);
   expect(queryParams().get('page')).toBe('1');
   expect(queryParams().get('perPage')).toBe('2');
   expect(queryParams().get('sortDirection')).toBe('desc');
@@ -156,8 +139,8 @@ it('replaces history when typing or clearing the alert-name search', () => {
   expect((search as HTMLInputElement).value).toBe('');
 
   act(() => navigateHistory(-1));
-  expect(queryParams().get('name')).toBe('Alert5');
-  expect((search as HTMLInputElement).value).toBe('Alert5');
+  expect(queryParams().get('name')).toBe('Watchdog');
+  expect((search as HTMLInputElement).value).toBe('Watchdog');
 
   act(() => navigateHistory(1));
   expect(queryParams().has('name')).toBe(false);
@@ -190,17 +173,20 @@ it('opens an individual alert while preserving the list and its query parameters
     </MemoryRouter>,
   );
   const table = screen.getByRole('grid');
-  const link = screen.getByRole('link', { name: 'Alert3' });
+  const link = within(table).getAllByRole('link', { name: isAlertName })[0];
+  const instance = queries.alerts.data.data.alerts.find(
+    ({ labels }) => labels.alertname === link.textContent,
+  )!;
   fireEvent.click(link);
 
   const panel = screen.getByTestId(DataTestIDs.PageWithSidepanel.Panel);
-  expect(within(panel).getByRole('heading', { name: 'Alert3' })).toBeDefined();
+  expect(within(panel).getByRole('heading', { name: instance.labels.alertname })).toBeDefined();
   expect(within(panel).getByRole('tab', { name: 'Details' })).toBeDefined();
   expect(within(panel).getByRole('tab', { name: 'Alert timeline' })).toBeDefined();
   expect(within(panel).getByText('Affected component')).toBeDefined();
   expect(screen.getByRole('grid')).toBe(table);
   const params = queryParams();
-  expect(params.get('alertRuleID')).toBe(testAlerts[3].rule.id);
+  expect(params.get('alertRuleID')).toBe(instance.alertRuleId);
   expect(params.get('alertID')).toHaveLength(16);
   for (const [key] of new URLSearchParams(search)) {
     expect(params.getAll(key)).toEqual(new URLSearchParams(search).getAll(key));
@@ -226,9 +212,15 @@ it.each([
 ])(
   'waits for all endpoints to settle (rules loading: %s, alerts loading: %s, silences loading: %s)',
   (rulesLoading, alertsLoading, silencesLoading) => {
-    Object.assign(rulesQuery, { data: undefined, isLoading: rulesLoading });
-    Object.assign(alertsQuery, { data: undefined, isLoading: alertsLoading });
-    Object.assign(silencesQuery, { data: undefined, isLoading: silencesLoading });
+    for (const [query, loading] of [
+      [queries.rules, rulesLoading],
+      [queries.alerts, alertsLoading],
+      [queries.silences, silencesLoading],
+    ] as const) {
+      if (loading) {
+        Object.assign(query, { data: undefined, isLoading: true });
+      }
+    }
     render(
       <MemoryRouter>
         <AlertsPage />
@@ -243,7 +235,7 @@ it.each([
 );
 
 it('surfaces an alerts endpoint failure instead of rendering an empty alert list', () => {
-  Object.assign(alertsQuery, {
+  Object.assign(queries.alerts, {
     data: undefined,
     isError: true,
     error: new Error('Alerts forbidden'),
@@ -258,7 +250,7 @@ it('surfaces an alerts endpoint failure instead of rendering an empty alert list
 });
 
 it('shows a warning and keeps the alert list when silences cannot be loaded', () => {
-  Object.assign(silencesQuery, { data: undefined, isError: true });
+  Object.assign(queries.silences, { data: undefined, isError: true });
   render(
     <MemoryRouter>
       <AlertsPage />
@@ -269,10 +261,11 @@ it('shows a warning and keeps the alert list when silences cannot be loaded', ()
 });
 
 it('resolves direct links independently of list filters and supports history navigation', () => {
+  const instance = queries.alerts.data.data.alerts[0];
   const search = getAlertDetailsSearch(
-    '?name=Alert5&aggregate=0',
-    testAlerts[0].rule.id,
-    testAlerts[0].labels,
+    '?name=Watchdog&aggregate=0',
+    instance.alertRuleId,
+    instance.labels,
   );
   render(
     <MemoryRouter initialEntries={['/monitoring/v2/alerts' + search]}>
@@ -282,16 +275,16 @@ it('resolves direct links independently of list filters and supports history nav
     </MemoryRouter>,
   );
   const panel = screen.getByTestId(DataTestIDs.PageWithSidepanel.Panel);
-  expect(within(panel).getByRole('heading', { name: 'Alert1' })).toBeDefined();
-  expect(screen.getByRole('link', { name: 'Alert5' })).toBeDefined();
+  expect(within(panel).getByRole('heading', { name: instance.labels.alertname })).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Watchdog' })).toBeDefined();
   fireEvent.click(within(panel).getByRole('button', { name: 'Close panel' }));
   expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull();
-  expect(queryParams().get('name')).toBe('Alert5');
+  expect(queryParams().get('name')).toBe('Watchdog');
 
   act(() => navigateHistory(-1));
   expect(
     within(screen.getByTestId(DataTestIDs.PageWithSidepanel.Panel)).getByRole('heading', {
-      name: 'Alert1',
+      name: instance.labels.alertname,
     }),
   ).toBeDefined();
   act(() => navigateHistory(1));
@@ -304,13 +297,15 @@ it('preserves aggregate expansion when opening and closing a child alert', () =>
       <AlertsPage />
     </MemoryRouter>,
   );
-  const expand = screen.getAllByRole('button', { name: 'Details' })[0];
+  const expand = within(screen.getByText('HighRequestLatency').closest('tr')).getByRole('button', {
+    name: 'Details',
+  });
   fireEvent.click(expand);
-  const link = screen.getAllByRole('link', { name: 'Alert1' })[0];
+  const link = screen.getAllByRole('link', { name: 'HighRequestLatency' })[0];
   fireEvent.click(link);
   fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
   expect(expand.getAttribute('aria-expanded')).toBe('true');
-  expect(screen.getAllByRole('link', { name: 'Alert1' })[0]).toBe(link);
+  expect(screen.getAllByRole('link', { name: 'HighRequestLatency' })[0]).toBe(link);
 });
 
 it.each(['alertRuleID=missing', 'alertID=missing', 'alertRuleID=missing&alertID=missing'])(
@@ -347,21 +342,15 @@ it('sorts from each column header and saves column and direction in the URL', ()
     </MemoryRouter>,
   );
 
-  expect(alertNames(), 'Alerts should start in the default severity order').toEqual([
-    'Alert1',
-    'Alert3',
-    'Alert4',
-    'Alert5',
-    'Alert1',
-    'Alert6',
-    'Alert7',
-    'Alert8',
-    'Alert9',
-    'Alert10',
-    'Alert13',
-    'Alert12',
-    'Alert11',
-  ]);
+  const defaultOrder = alertNames();
+  const severityOrder = ['Critical', 'Warning', 'Info', 'None'];
+  const severities = within(screen.getByRole('grid'))
+    .getAllByText(/^(Critical|Warning|Info|None)$/)
+    .map((cell) => cell.textContent.trim());
+  expect(severities, 'Alerts should start in descending severity order').toEqual(
+    [...severities].sort((a, b) => severityOrder.indexOf(a) - severityOrder.indexOf(b)),
+  );
+  const byName = [...defaultOrder].sort((a, b) => a.localeCompare(b));
   for (const heading of [
     'Alert name',
     'Severity',
@@ -377,37 +366,11 @@ it('sorts from each column header and saves column and direction in the URL', ()
     ).toBeDefined();
   }
   fireEvent.click(screen.getByRole('button', { name: 'Alert name' }));
-  expect(alertNames(), 'First name sort should order alerts ascending').toEqual([
-    'Alert1',
-    'Alert1',
-    'Alert10',
-    'Alert11',
-    'Alert12',
-    'Alert13',
-    'Alert3',
-    'Alert4',
-    'Alert5',
-    'Alert6',
-    'Alert7',
-    'Alert8',
-    'Alert9',
-  ]);
+  expect(alertNames(), 'First name sort should order alerts ascending').toEqual(byName);
   fireEvent.click(screen.getByRole('button', { name: 'Alert name' }));
-  expect(alertNames(), 'Second name sort should order alerts descending').toEqual([
-    'Alert9',
-    'Alert8',
-    'Alert7',
-    'Alert6',
-    'Alert5',
-    'Alert4',
-    'Alert3',
-    'Alert13',
-    'Alert12',
-    'Alert11',
-    'Alert10',
-    'Alert1',
-    'Alert1',
-  ]);
+  expect(alertNames(), 'Second name sort should order alerts descending').toEqual(
+    [...byName].reverse(),
+  );
   expect(
     screen.getByRole('columnheader', { name: 'Alert name' }).getAttribute('aria-sort'),
     'Descending name sort should be exposed to assistive technology',
@@ -422,21 +385,9 @@ it('sorts from each column header and saves column and direction in the URL', ()
     'Sorting should preserve the refresh interval URL parameter',
   ).toBe('30s');
   fireEvent.click(screen.getByRole('button', { name: 'Severity' }));
-  expect(alertNames(), 'Selecting another sortable column should sort by severity').toEqual([
-    'Alert1',
-    'Alert3',
-    'Alert4',
-    'Alert5',
-    'Alert1',
-    'Alert6',
-    'Alert7',
-    'Alert8',
-    'Alert9',
-    'Alert10',
-    'Alert13',
-    'Alert12',
-    'Alert11',
-  ]);
+  expect(alertNames(), 'Selecting another sortable column should sort by severity').toEqual(
+    defaultOrder,
+  );
   expect(
     queryParams().has('sort'),
     'The URL should clear sorting when severity uses its default order',
@@ -551,16 +502,13 @@ it('restores aggregation from the URL and removes the parameter when re-enabled'
 
 it('restores ordered columns from shared links and browser history', () => {
   const columns = ['severity', 'total', 'source', 'name'];
+  const columnsParam = encodeURIComponent(JSON.stringify(columns));
   const History = () => {
     const navigate = useNavigate();
     return <button onClick={() => navigate(-1)}>Back</button>;
   };
   render(
-    <MemoryRouter
-      initialEntries={[
-        `/monitoring/v2/alerts?name=Alert&columns=${encodeURIComponent(JSON.stringify(columns))}`,
-      ]}
-    >
+    <MemoryRouter initialEntries={[`/monitoring/v2/alerts?name=Workload&columns=${columnsParam}`]}>
       <AlertsPage />
       <Query />
       <History />
@@ -579,7 +527,7 @@ it('restores ordered columns from shared links and browser history', () => {
   fireEvent.click(screen.getByTestId('column-check-source'));
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(JSON.parse(queryParams().get('columns')!)).toEqual(['severity', 'total', 'name']);
-  expect(queryParams().get('name')).toBe('Alert');
+  expect(queryParams().get('name')).toBe('Workload');
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(screen.getByRole('columnheader', { name: 'Source' })).toBeDefined();
   fireEvent.click(screen.getByRole('switch', { name: 'Aggregate identical alerts' }));
@@ -650,15 +598,15 @@ it('resets pagination when filters change without dropping other URL state', () 
   );
 
   expect(alertNames(), 'The initial second page should show its two alerts').toEqual([
-    'Alert4',
-    'Alert5',
+    'ServiceUnavailable',
+    'WorkloadErrorRate',
   ]);
   fireEvent.click(screen.getByRole('button', { name: 'Filter critical alerts' }));
 
   expect(
     alertNames(),
     'Applying the filter should reset pagination and show matching alerts',
-  ).toEqual(['Alert1', 'Alert3']);
+  ).toEqual(['WorkloadStorageLatency', 'RepeatedRequestLatency']);
   expect(
     Object.fromEntries(queryParams()),
     'Filtering should reset page while preserving other URL state',
@@ -673,7 +621,7 @@ it('resets pagination when filters change without dropping other URL state', () 
 it('clears selected filters and firing-time query state', () => {
   const filters = new URLSearchParams({
     severity: 'critical',
-    name: 'Alert1',
+    name: 'HighRequestLatency',
     timeRange: '3600000',
     endTime: String(fixtureTimeMs),
   });
@@ -703,14 +651,14 @@ it('clears selected filters and firing-time query state', () => {
 });
 
 it.each([
-  ['severity', 'Severity', 'Severity: Critical (5 alerts)'],
-  ['scope', 'Alert scope', 'Alert scope: Cluster (4 alerts)'],
-  ['component', 'Component', 'Component: component (14 alerts)'],
+  ['severity', 'Severity', 'Severity: Critical (2 alerts)'],
+  ['scope', 'Alert scope', 'Alert scope: Namespace (9 alerts)'],
+  ['component', 'Component', 'Component: Storage (2 alerts)'],
 ])(
   'restores %s grouping from the URL with groups closed and aggregates collapsed',
   (value, label, summary) => {
     render(
-      <MemoryRouter initialEntries={[`/monitoring/v2/alerts?groupBy=${value}`]}>
+      <MemoryRouter initialEntries={[`/monitoring/v2/alerts?groupBy=${value}&name=Latency`]}>
         <AlertsPage />
       </MemoryRouter>,
     );
@@ -725,16 +673,16 @@ it.each([
       'Restored groups should start collapsed',
     ).toBe('false');
     expect(
-      screen.queryByText(/^Alert\d+$/),
+      screen.queryByText(isAlertName),
       'Restored collapsed groups should hide alert rows',
     ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Expand all groups on this page' }));
     expect(
-      screen.getAllByText(/^Alert\d+$/),
-      'Expanding restored groups should reveal all 13 aggregates',
-    ).toHaveLength(13);
+      screen.getAllByText(isAlertName),
+      'Expanding restored groups should reveal all latency aggregates',
+    ).toHaveLength(4);
     expect(
-      screen.queryByRole('link', { name: /^Alert\d+$/ }),
+      screen.queryByRole('link', { name: isAlertName }),
       'Expanded aggregate rows should remain collapsed individually',
     ).toBeNull();
   },
@@ -753,21 +701,11 @@ it('falls back to a flat table for an invalid URL grouping', () => {
     screen.getByRole('button', { name: 'Group by' }).textContent,
     'An invalid groupBy value should fall back to no grouping',
   ).toContain('None');
-  expect(alertNames(), 'Invalid grouping should preserve the requested descending sort').toEqual([
-    'Alert9',
-    'Alert8',
-    'Alert7',
-    'Alert6',
-    'Alert5',
-    'Alert4',
-    'Alert3',
-    'Alert13',
-    'Alert12',
-    'Alert11',
-    'Alert10',
-    'Alert1',
-    'Alert1',
-  ]);
+  const names = alertNames();
+  expect(names, 'The fallback should render individual aggregates').not.toHaveLength(0);
+  expect(names, 'Invalid grouping should preserve the requested descending sort').toEqual(
+    [...names].sort((a, b) => b.localeCompare(a)),
+  );
   expect(
     screen.queryByRole('button', { name: 'Expand all groups on this page' }),
     'Ungrouped fallback should hide expand-all controls',
@@ -789,7 +727,7 @@ it('limits group collapse and expansion to the current page', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Collapse all groups on this page' }));
   fireEvent.click(screen.getAllByRole('button', { name: 'Go to next page' })[0]);
   expect(
-    screen.queryByText(/^Alert\d+$/),
+    screen.queryByText(isAlertName),
     'A newly selected page should start with its groups collapsed',
   ).toBeNull();
   screen.getAllByRole('button', { name: /^Toggle group:/ }).forEach((button) => {
@@ -799,29 +737,30 @@ it('limits group collapse and expansion to the current page', () => {
     ).toBe('false');
   });
   fireEvent.click(screen.getByRole('button', { name: 'Expand all groups on this page' }));
-  expect(screen.getByText('Alert4'), 'Expanding the current page should show Alert4').toBeDefined();
-  expect(screen.getByText('Alert5'), 'Expanding the current page should show Alert5').toBeDefined();
+  const pageNames = () => screen.getAllByText(isAlertName).map((cell) => cell.textContent);
+  const secondPage = pageNames();
+  expect(secondPage, 'Expanding the second page should show namespace alerts').toEqual([
+    'WorkloadStorageLatency',
+    'RepeatedRequestLatency',
+    'ServiceUnavailable',
+  ]);
   fireEvent.click(screen.getByRole('button', { name: 'Collapse all groups on this page' }));
   fireEvent.click(screen.getByRole('button', { name: 'Expand all groups on this page' }));
-  expect(
-    screen.getByText('Alert4'),
-    'Repeated group toggles should keep current-page groups available',
-  ).toBeDefined();
+  expect(pageNames(), 'Repeated group toggles should keep current-page groups available').toEqual(
+    secondPage,
+  );
 
   fireEvent.click(screen.getAllByRole('button', { name: 'Go to previous page' })[0]);
   expect(
-    screen.queryByText(/^Alert\d+$/),
+    screen.queryByText(isAlertName),
     'Returning to the previous page should start with its groups collapsed',
   ).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Expand all groups on this page' }));
-  expect(
-    screen.getAllByText('Alert1'),
-    'Expanding the previous page should show both Alert1 groups',
-  ).toHaveLength(2);
-  expect(
-    screen.getByText('Alert3'),
-    'Expanding the previous page should show Alert3',
-  ).toBeDefined();
+  expect(pageNames(), 'Expanding the first page should show cluster alerts').toEqual([
+    'AlertmanagerReceiversNotConfigured',
+    'ClusterNotUpgradeable',
+    'Watchdog',
+  ]);
 });
 
 it('exports all filtered aggregates across pages and collapsed groups without group summaries', async () => {
@@ -836,7 +775,9 @@ it('exports all filtered aggregates across pages and collapsed groups without gr
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
   try {
     render(
-      <MemoryRouter initialEntries={['/monitoring/v2/alerts?groupBy=scope&perPage=2&state=firing']}>
+      <MemoryRouter
+        initialEntries={['/monitoring/v2/alerts?groupBy=scope&perPage=2&state=firing&name=Latency']}
+      >
         <AlertsPage />
       </MemoryRouter>,
     );
@@ -851,7 +792,7 @@ it('exports all filtered aggregates across pages and collapsed groups without gr
       );
     });
     expect(
-      screen.queryByText(/^Alert\d+$/),
+      screen.queryByText(isAlertName),
       'Collapsed groups should hide alert rows before export',
     ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Export as CSV' }));
@@ -875,11 +816,11 @@ it('exports all filtered aggregates across pages and collapsed groups without gr
     const rows = csv.trim().split('\n');
     expect(rows[0]).toContain(`"'Namespace (in alert)"`);
     expect(rows[0]).toContain(`"'Resource (in alert)"`);
-    expect(csv).toContain(`"'openshift-monitoring"`);
+    expect(csv).toContain(`"'payments"`);
     expect(
       rows,
-      'The CSV should contain a header and all 13 filtered alert aggregates',
-    ).toHaveLength(14);
+      'The CSV should contain a header and all filtered latency aggregates',
+    ).toHaveLength(5);
     expect(
       rows
         .slice(1)
@@ -887,24 +828,17 @@ it('exports all filtered aggregates across pages and collapsed groups without gr
         .sort(),
       'The CSV should export every filtered aggregate across pages',
     ).toEqual([
-      `"'Alert1"`,
-      `"'Alert1"`,
-      `"'Alert10"`,
-      `"'Alert11"`,
-      `"'Alert12"`,
-      `"'Alert13"`,
-      `"'Alert3"`,
-      `"'Alert4"`,
-      `"'Alert5"`,
-      `"'Alert6"`,
-      `"'Alert7"`,
-      `"'Alert8"`,
-      `"'Alert9"`,
+      `"'HighRequestLatency"`,
+      `"'RepeatedRequestLatency"`,
+      `"'RepeatedRequestLatency"`,
+      `"'WorkloadStorageLatency"`,
     ]);
     expect(
-      rows.filter((row) => row.startsWith(`"'Alert1",`)).map((row) => row.split(',')[2]),
+      rows
+        .filter((row) => row.startsWith(`"'RepeatedRequestLatency",`))
+        .map((row) => row.split(',')[2]),
       'The CSV should preserve the individual totals for duplicate alert aggregates',
-    ).toEqual([`"'2"`, `"'1"`]);
+    ).toEqual([`"'1"`, `"'2"`]);
     expect(csv, 'The CSV should not include group summary rows').not.toContain('Alert scope:');
     expect(csv, 'The CSV should not include group alert-count summaries').not.toMatch(
       /\(\d+ alerts?\)/,
@@ -923,6 +857,7 @@ it('clears firing-time URL state and restores alerts when Any time is selected',
     </MemoryRouter>,
   );
 
+  const initialNames = alertNames();
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Any time' })));
   await act(async () => fireEvent.click(screen.getByRole('option', { name: 'Last 6 hours' })));
   expect(
@@ -940,8 +875,8 @@ it('clears firing-time URL state and restores alerts when Any time is selected',
     queryParams().has('endTime'),
     'Selecting Any time should clear the range end URL parameter',
   ).toBe(false);
-  expect(alertNames(), 'Selecting Any time should restore all 13 alert aggregates').toHaveLength(
-    13,
+  expect(alertNames(), 'Selecting Any time should restore the original alerts').toEqual(
+    initialNames,
   );
 });
 

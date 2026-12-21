@@ -14,6 +14,9 @@ import {
 
 beforeEach(resetPageQueries);
 
+const repeatedLatencyRow = () =>
+  screen.getByRole('checkbox', { name: 'Select RepeatedRequestLatency' }) as HTMLInputElement;
+
 it('shows the bulk expire action beside table controls only when silences are selected', () => {
   mount();
 
@@ -22,7 +25,7 @@ it('shows the bulk expire action beside table controls only when silences are se
     'Bulk expiration should be hidden when no silences are selected',
   ).toBeNull();
 
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert0' }));
+  fireEvent.click(repeatedLatencyRow());
   const tableControls = within(
     screen.getByRole('button', { name: 'Manage columns' }).closest<HTMLElement>('.pf-v6-l-flex')!,
   );
@@ -48,7 +51,7 @@ it('shows the bulk expire action beside table controls only when silences are se
     'Create silence should remain in the filter toolbar',
   ).toBeDefined();
 
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert0' }));
+  fireEvent.click(repeatedLatencyRow());
 
   expect(
     screen.queryByRole('button', { name: /Expire selected silences/ }),
@@ -62,7 +65,7 @@ it('sorts with URL controls and keeps selection on an unchanged refresh', () => 
   fireEvent.click(screen.getByRole('button', { name: 'Silence name' }));
 
   expect(tableNames()[0], 'Clicking the name header should sort names ascending').toContain(
-    'Alert0',
+    'AlertmanagerReceiversNotConfigured',
   );
 
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select all silences on this page' }));
@@ -75,7 +78,9 @@ it('sorts with URL controls and keeps selection on an unchanged refresh', () => 
   query.dataUpdatedAt++;
   act(() => navigate('?perPage=2&sort=name&sortDirection=desc&refresh=1'));
 
-  expect(tableNames()[0], 'URL sorting should update the visible row order').toContain('Alert4');
+  expect(tableNames()[0], 'URL sorting should update the visible row order').toContain(
+    'WorkloadPaymentServiceRequestQueueAgeAboveThreshold',
+  );
   expect(
     screen.getByRole('button', { name: /Expire selected silences/ }).textContent,
     'An unchanged refresh should preserve both selected silences',
@@ -87,7 +92,7 @@ it.each(['rules', 'alerts', 'silences'] as const)(
   (endpoint) => {
     mount();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert0' }));
+    fireEvent.click(repeatedLatencyRow());
 
     if (endpoint === 'silences') {
       query.data = structuredClone(query.data);
@@ -100,7 +105,7 @@ it.each(['rules', 'alerts', 'silences'] as const)(
     act(() => navigate('?refresh=1'));
 
     expect(
-      (screen.getByRole('checkbox', { name: 'Select Alert0' }) as HTMLInputElement).checked,
+      repeatedLatencyRow().checked,
       `An unchanged ${endpoint} refresh should preserve the selected row`,
     ).toBe(true);
     expect(
@@ -115,14 +120,18 @@ it.each(['rules', 'alerts'] as const)(
   (endpoint) => {
     mount();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert0' }));
+    fireEvent.click(repeatedLatencyRow());
 
-    managementQueries[endpoint].data = { changed: true };
+    if (endpoint === 'alerts') {
+      managementQueries.alerts.data = { data: { alerts: [] } };
+    } else {
+      managementQueries.rules.data = { data: { groups: [] } };
+    }
     managementQueries[endpoint].dataUpdatedAt++;
     act(() => navigate('?refresh=1'));
 
     expect(
-      (screen.getByRole('checkbox', { name: 'Select Alert0' }) as HTMLInputElement).checked,
+      repeatedLatencyRow().checked,
       `Changed ${endpoint} data should not deselect a silence still in the results`,
     ).toBe(true);
   },
@@ -133,7 +142,7 @@ it('preserves page selections across pagination and supports deselecting the cur
   const selectPage = () =>
     screen.getByRole('checkbox', { name: 'Select all silences on this page' });
 
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert0' }));
+  fireEvent.click(repeatedLatencyRow());
 
   expect(
     (selectPage() as HTMLInputElement).indeterminate,
@@ -183,7 +192,7 @@ it('preserves page selections across pagination and supports deselecting the cur
 it('does not restore stale selection when navigating back to an earlier filter', () => {
   mount('?state=active');
 
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert0' }));
+  fireEvent.click(repeatedLatencyRow());
   act(() => navigate('?state=pending'));
   act(() => navigate(-1));
 
@@ -198,21 +207,23 @@ it.each(['removed', 'expired'] as const)(
   (change) => {
     mount();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert0' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert1' }));
+    fireEvent.click(repeatedLatencyRow());
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select HighRequestLatency' }));
 
     const originalSilences = query.data!;
     if (change === 'removed') {
-      query.data = originalSilences.filter(({ id }) => id !== '0');
+      query.data = originalSilences.filter(({ id }) => id !== 'seed-RepeatedRequestLatency');
     } else {
       query.data = originalSilences.map((silence) =>
-        silence.id === '0' ? { ...silence, status: { state: SilenceStates.Expired } } : silence,
+        silence.id === 'seed-RepeatedRequestLatency'
+          ? { ...silence, status: { state: SilenceStates.Expired } }
+          : silence,
       );
     }
     act(() => navigate('?refresh=1'));
 
     expect(
-      screen.queryByRole('checkbox', { name: 'Select Alert0' }),
+      screen.queryByRole('checkbox', { name: 'Select RepeatedRequestLatency' }),
       'The removed or expired silence should no longer appear in the results',
     ).toBeNull();
     expect(
@@ -220,7 +231,8 @@ it.each(['removed', 'expired'] as const)(
       'Only the selection still in the results should count toward the bulk action',
     ).toBeDefined();
     expect(
-      (screen.getByRole('checkbox', { name: 'Select Alert1' }) as HTMLInputElement).checked,
+      (screen.getByRole('checkbox', { name: 'Select HighRequestLatency' }) as HTMLInputElement)
+        .checked,
       'The other selected silence should stay checked',
     ).toBe(true);
 
@@ -228,7 +240,7 @@ it.each(['removed', 'expired'] as const)(
     act(() => navigate('?refresh=2'));
 
     expect(
-      (screen.getByRole('checkbox', { name: 'Select Alert0' }) as HTMLInputElement).checked,
+      repeatedLatencyRow().checked,
       'Returning silences should not regain a pruned selection',
     ).toBe(false);
   },

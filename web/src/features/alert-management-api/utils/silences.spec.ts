@@ -1,8 +1,5 @@
-import {
-  makeAlert,
-  makeSilence,
-} from '@/features/alert-management-api/tests/utils/object-factories';
 import { toManagedSilence } from '@/features/alert-management-api/utils/silences';
+import { makeAlert, makeSilence } from '@/shared/test-utils/alert/utils/object-factories';
 
 it('normalizes missing equality without mutating API data or trusting backend names', () => {
   const silence = makeSilence({

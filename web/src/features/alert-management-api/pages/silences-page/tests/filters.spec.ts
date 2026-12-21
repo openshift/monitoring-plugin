@@ -12,20 +12,15 @@ import {
   selectState,
   tableNames,
 } from '@/features/alert-management-api/pages/silences-page/tests/SilencesManagementPageTestUtils';
-import { getMockSilencesPageResponse } from '@/features/alert-management-api/tests/fixtures/mock-responses';
 import { QueryParams } from '@/shared/constants/query-params';
 
 beforeEach(resetPageQueries);
 
 describe('default silence states', () => {
-  beforeEach(() => {
-    query.data = getMockSilencesPageResponse();
-  });
-
   it('shows only active and pending silences by default and selects both state filters', async () => {
     mount();
 
-    expect(tableNames(), 'Default filters should show active and pending silences').toHaveLength(5);
+    expect(tableNames(), 'Default filters should show active and pending silences').toHaveLength(6);
     expect(
       screen.queryByText('ExpiredAlert'),
       'Expired silences should be hidden by default',
@@ -35,21 +30,21 @@ describe('default silence states', () => {
     const panel = within(document.getElementById('silence-filters')!);
     await act(async () => fireEvent.click(panel.getByRole('button', { name: 'State (2)' })));
 
-    for (const label of ['Active (4)', 'Pending (1)']) {
+    for (const label of ['Active (5)', 'Pending (1)']) {
       expect(
         (screen.getByRole('checkbox', { name: label }) as HTMLInputElement).checked,
         `${label} should be selected by default`,
       ).toBe(true);
     }
     expect(
-      (screen.getByRole('checkbox', { name: 'Expired (1)' }) as HTMLInputElement).checked,
+      (screen.getByRole('checkbox', { name: 'Expired (2)' }) as HTMLInputElement).checked,
       'The expired state filter should not be selected by default',
     ).toBe(false);
   });
 
   it.each([
-    { search: '?state=expired', count: 1 },
-    { search: '?state=', count: 6 },
+    { search: '?state=expired', count: 2 },
+    { search: '?state=', count: 8 },
   ])('honors explicit URL state filters: $search', ({ search, count }) => {
     mount(search);
 
@@ -69,7 +64,9 @@ describe('default silence states', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove filter' })[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Remove filter' }));
 
-    expect(tableNames(), 'Removing both default states should show every silence').toHaveLength(6);
+    expect(tableNames(), 'Removing both default states should show every silence').toHaveLength(
+      query.data.length,
+    );
     expect(
       currentParams().getAll(QueryParams.State),
       'All states should be encoded explicitly in the URL',
@@ -79,21 +76,23 @@ describe('default silence states', () => {
 
     expect(tableNames(), 'Back navigation should restore the pending-only filter').toHaveLength(1);
     expect(tableNames()[0], 'The pending silence should be restored by browser history').toContain(
-      'Alert1',
+      'HighRequestLatency',
     );
 
     act(() => navigate(1));
 
-    expect(tableNames(), 'Forward navigation should restore the all-states choice').toHaveLength(6);
+    expect(tableNames(), 'Forward navigation should restore the all-states choice').toHaveLength(
+      query.data.length,
+    );
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Search by silence name' }), {
-      target: { value: 'Alert' },
+      target: { value: 'Expired' },
     });
 
     expect(
       tableNames(),
       'Name filtering should not restore the default state restriction',
-    ).toHaveLength(6);
+    ).toHaveLength(2);
     expect(
       currentParams().getAll(QueryParams.State),
       'Changing another filter should retain explicit all-states selection',
@@ -110,7 +109,9 @@ describe('default silence states', () => {
       }
       fireEvent.click(screen.getByRole('button', { name: buttonName }));
 
-      expect(tableNames(), `${buttonName} should show all silence states`).toHaveLength(6);
+      expect(tableNames(), `${buttonName} should show all silence states`).toHaveLength(
+        query.data.length,
+      );
       expect(
         screen.getByText('ExpiredAlert'),
         'Clearing filters should include expired silences',
@@ -137,7 +138,7 @@ describe('default silence states', () => {
       act(() => navigate(-1));
 
       expect(tableNames(), 'Back navigation should restore the expired-only result').toHaveLength(
-        1,
+        2,
       );
       expect(
         currentParams().getAll(QueryParams.State),
@@ -150,7 +151,9 @@ describe('default silence states', () => {
 it('filters pending and name, resets page and selection, and supports browser history', async () => {
   mount('?perPage=2&page=2');
 
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert2' }));
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: 'Select AlertmanagerReceiversNotConfigured' }),
+  );
 
   expect(
     screen.getByRole('button', { name: /Expire selected silences/ }).textContent,
@@ -160,7 +163,9 @@ it('filters pending and name, resets page and selection, and supports browser hi
   await selectState('Pending');
 
   expect(tableNames(), 'The pending filter should show one silence').toHaveLength(1);
-  expect(tableNames()[0], 'The pending filter should show Alert1').toContain('Alert1');
+  expect(tableNames()[0], 'The pending filter should show the scheduled silence').toContain(
+    'HighRequestLatency',
+  );
   expect(
     screen.queryByRole('button', { name: /Expire selected silences/ }),
     'Changing state filters should clear selection',
@@ -168,14 +173,16 @@ it('filters pending and name, resets page and selection, and supports browser hi
 
   act(() => navigate(-1));
 
-  expect(tableNames()[0], 'Back navigation should restore the earlier page').toContain('Alert2');
+  expect(tableNames()[0], 'Back navigation should restore the earlier page').toContain(
+    'AlertmanagerReceiversNotConfigured',
+  );
 
   fireEvent.change(screen.getByRole('textbox', { name: 'Search by silence name' }), {
-    target: { value: 'alert0' },
+    target: { value: 'serviceunavailable' },
   });
 
   expect(tableNames(), 'Name search should narrow results to one silence').toHaveLength(1);
-  expect(tableNames()[0], 'Name search should ignore case and return Alert0').toContain('Alert0');
+  expect(tableNames()[0], 'Name search should ignore case').toContain('ServiceUnavailable');
 });
 
 it('replaces the current history entry when typing or clearing a silence name', () => {
@@ -183,10 +190,10 @@ it('replaces the current history entry when typing or clearing a silence name', 
   act(() => navigate('?state=active&page=2&perPage=2'));
 
   const search = screen.getByRole('textbox', { name: 'Search by silence name' });
-  for (const value of ['A', 'Al', 'Alert0']) {
+  for (const value of ['S', 'Se', 'ServiceUnavailable']) {
     fireEvent.change(search, { target: { value } });
   }
-  expect(currentParams().get(QueryParams.Name)).toBe('Alert0');
+  expect(currentParams().get(QueryParams.Name)).toBe('ServiceUnavailable');
   expect(currentParams().get(QueryParams.Page)).toBe('1');
   expect(currentParams().get(QueryParams.State)).toBe('active');
 
@@ -194,7 +201,7 @@ it('replaces the current history entry when typing or clearing a silence name', 
   expect(currentParams().toString(), 'Back should skip the intermediate searches').toBe('');
 
   act(() => navigate(1));
-  expect(currentParams().get(QueryParams.Name)).toBe('Alert0');
+  expect(currentParams().get(QueryParams.Name)).toBe('ServiceUnavailable');
   fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
   expect(currentParams().has(QueryParams.Name)).toBe(false);
 
@@ -208,7 +215,7 @@ it('restores multiple valid URL states and ignores invalid states', async () => 
   expect(
     tableNames(),
     'Valid URL states should be restored even alongside invalid values',
-  ).toHaveLength(5);
+  ).toHaveLength(6);
   expect(
     screen.queryByText('invalid'),
     'Invalid states should not produce a filter chip',
@@ -218,7 +225,7 @@ it('restores multiple valid URL states and ignores invalid states', async () => 
   const panel = within(document.getElementById('silence-filters')!);
   await act(async () => fireEvent.click(panel.getByRole('button', { name: 'State (2)' })));
 
-  for (const label of ['Pending (1)', 'Active (4)']) {
+  for (const label of ['Pending (1)', 'Active (5)']) {
     expect(
       (screen.getByRole('checkbox', { name: label }) as HTMLInputElement).checked,
       `${label} should be restored from URL state parameters`,
@@ -259,7 +266,7 @@ it('opens and closes the filter sidebar without losing URL filters', () => {
 it('combines all sidebar filters, resets pagination and selection, and preserves URL settings', async () => {
   mount('?perPage=2&page=2&sort=name&sortDirection=desc&refreshInterval=30000');
 
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alert2' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select ServiceUnavailable' }));
   openFilters();
   const panel = within(document.getElementById('silence-filters')!);
   fireEvent.click(panel.getByRole('button', { name: 'Namespace' }));
@@ -274,7 +281,7 @@ it('combines all sidebar filters, resets pagination and selection, and preserves
   });
 
   expect(
-    screen.queryByRole('checkbox', { name: 'logging (1)' }),
+    screen.queryByRole('checkbox', { name: 'production (1)' }),
     'Namespace search should hide nonmatching options',
   ).toBeNull();
 
@@ -286,7 +293,7 @@ it('combines all sidebar filters, resets pagination and selection, and preserves
   fireEvent.change(screen.getByRole('textbox', { name: 'Search silence labels' }), {
     target: { value: 'TEAM=' },
   });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'team=sre (3)' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'team=application (3)' }));
   await act(async () => fireEvent.click(labelsToggle));
 
   await selectState('Pending');
@@ -295,7 +302,9 @@ it('combines all sidebar filters, resets pagination and selection, and preserves
     tableNames(),
     'Combining all sidebar filters should leave one matching silence',
   ).toHaveLength(1);
-  expect(tableNames()[0], 'Alert1 should satisfy all sidebar filters').toContain('Alert1');
+  expect(tableNames()[0], 'The scheduled silence should satisfy all sidebar filters').toContain(
+    'HighRequestLatency',
+  );
   expect(
     currentParams().getAll('namespace'),
     'The selected namespace should be stored in the URL',
@@ -303,7 +312,7 @@ it('combines all sidebar filters, resets pagination and selection, and preserves
   expect(
     currentParams().getAll('labels'),
     'The selected matcher should be stored in the URL',
-  ).toEqual(['team=sre']);
+  ).toEqual(['team=application']);
   expect(currentParams().getAll('scope'), 'The selected scope should be stored in the URL').toEqual(
     ['Namespace'],
   );
@@ -348,7 +357,7 @@ it('combines all sidebar filters, resets pagination and selection, and preserves
 });
 
 it('restores namespace, label and scope chips and removes them without opening the sidebar', () => {
-  mount('?namespace=payments&labels=team%3Dsre&scope=Namespace');
+  mount('?namespace=payments&labels=team%3Dapplication&scope=Namespace');
 
   expect(
     tableNames(),
@@ -366,7 +375,7 @@ it('restores namespace, label and scope chips and removes them without opening t
     'The namespace chip should be restored from the URL',
   ).toBeDefined();
   expect(
-    toolbar.getByText('team=sre'),
+    toolbar.getByText('team=application'),
     'The label chip should be restored from the URL',
   ).toBeDefined();
 
@@ -377,18 +386,18 @@ it('restores namespace, label and scope chips and removes them without opening t
     'Removing the namespace chip should remove its URL parameter',
   ).toBe(false);
   expect(currentParams().get('labels'), 'Removing one chip should preserve the other filters').toBe(
-    'team=sre',
+    'team=application',
   );
 
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
 
   expect(tableNames(), 'Clearing toolbar filters should restore all fixture silences').toHaveLength(
-    5,
+    query.data.length,
   );
 });
 
 it('removes state chips and clears filters while preserving sorting and refresh settings', async () => {
-  mount('?state=pending&name=Alert&sort=name&sortDirection=desc&refreshInterval=30000');
+  mount('?state=pending&name=Latency&sort=name&sortDirection=desc&refreshInterval=30000');
 
   fireEvent.click(screen.getByRole('button', { name: 'Remove filter' }));
 
@@ -397,10 +406,10 @@ it('removes state chips and clears filters while preserving sorting and refresh 
     'Removing the state chip should explicitly enable all states',
   ).toEqual(['']);
   expect(currentParams().get('name'), 'Removing the state chip should preserve name search').toBe(
-    'Alert',
+    'Latency',
   );
   expect(tableNames(), 'Removing the state restriction should show all name matches').toHaveLength(
-    5,
+    2,
   );
 
   await selectState('Active');

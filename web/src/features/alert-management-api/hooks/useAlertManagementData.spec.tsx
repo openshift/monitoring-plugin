@@ -10,18 +10,14 @@ import {
   useAlertManagementData,
 } from '@/features/alert-management-api/hooks/useAlertManagementData';
 import {
-  getMockAlertsResponse,
-  getMockRulesResponse,
-  getMockSilencesResponse,
-} from '@/features/alert-management-api/tests/fixtures/mock-responses';
-import { makeSilence } from '@/features/alert-management-api/tests/utils/object-factories';
-import {
   AlertingRule,
   GetAlertsResponse,
   GetRulesResponse,
   PrometheusAlert,
 } from '@/shared/clients/alert-management-api/generated/api';
-import { fixtureTimeIso } from '@/shared/test-utils/fixture-time';
+import { createMockAlertManagementBackend } from '@/shared/test-utils/alert/mock-alert-management-backend';
+import { makeSilence } from '@/shared/test-utils/alert/utils/object-factories';
+import { fixtureTimeIso, minutesOffset } from '@/shared/test-utils/fixture-time';
 import { getAlertmanagerSilencesUrl } from '@/shared/utils/utils';
 
 const mocks = vi.hoisted(() => ({
@@ -143,6 +139,58 @@ it('fetches alerts, rules and cross-namespace silences with the same polling int
   for (const query of queryClient.getQueryCache().getAll()) {
     expect(query.options).toMatchObject({ refetchInterval: 30_000 });
   }
+});
+
+it('reads a newly created silence and the suppressed alert without changing Prometheus rules', async () => {
+  const backend = createMockAlertManagementBackend({ silences: [] });
+
+  mocks.fetch.mockImplementation((path: string) =>
+    path === '/rules' ? backend.getRulesResponse() : backend.getAlertsResponse(),
+  );
+  mocks.consoleFetchJSON.mockImplementation(() => backend.getSilences());
+
+  const { result } = mount();
+  const watchdog = () =>
+    result.current.alertsQuery.data?.data.alerts.find(
+      ({ labels }) => labels.alertname === 'Watchdog',
+    );
+
+  await waitFor(() => expect(watchdog()?.state, 'Watchdog starts firing').toBe('firing'));
+  const originalRules = structuredClone(result.current.rulesQuery.data);
+  const originalAlerts = result.current.alertsQuery.data.data.alerts;
+  const { silenceID } = backend.saveSilence({
+    createdBy: 'tester',
+    comment: 'Maintenance',
+    startsAt: minutesOffset(-60),
+    endsAt: minutesOffset(60),
+    matchers: [{ name: 'alertname', value: 'Watchdog', isRegex: false }],
+  });
+  await act(async () => {
+    await queryClient.refetchQueries();
+  });
+  await waitFor(() =>
+    expect(watchdog()?.state, 'The alerts endpoint now reports Watchdog as silenced').toBe(
+      'silenced',
+    ),
+  );
+
+  expect(
+    result.current.rulesQuery.data,
+    'The rules endpoint still reports the same evaluation',
+  ).toEqual(originalRules);
+  expect(
+    result.current.alertsQuery.data.data.alerts.filter(
+      ({ labels }) => labels.alertname !== 'Watchdog',
+    ),
+    'Non-matching alerts keep their original states',
+  ).toEqual(originalAlerts.filter(({ labels }) => labels.alertname !== 'Watchdog'));
+  expect(result.current.silencesQuery.data, 'The new silence is returned by ID').toMatchObject([
+    { id: silenceID, status: { state: 'active' } },
+  ]);
+  expect(
+    result.current.data.silences[0].firingAlerts,
+    'The production merge associates the alert with the new silence',
+  ).toMatchObject([{ labels: { alertname: 'Watchdog' } }]);
 });
 
 it('disables polling by default', async () => {
@@ -592,10 +640,11 @@ it('does not attach unknown IDs or ambiguous matches to an arbitrary rule', () =
   ).toEqual([]);
 });
 
-it('merges the development fixtures without mutating any response', () => {
-  const rules = getMockRulesResponse();
-  const alerts = getMockAlertsResponse();
-  const silences = getMockSilencesResponse();
+it('merges the test backend responses without mutating them', () => {
+  const backend = createMockAlertManagementBackend();
+  const rules = backend.getRulesResponse();
+  const alerts = backend.getAlertsResponse();
+  const silences = backend.getSilences();
   const originals = structuredClone([rules, alerts, silences]);
   const data = processAlertManagementData(rules, alerts, silencesQueryResult(silences));
   expect(data?.alerts).toHaveLength(alerts.data.alerts.length);

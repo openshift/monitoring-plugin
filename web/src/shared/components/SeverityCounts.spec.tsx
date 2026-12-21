@@ -6,8 +6,9 @@ import { I18nextProvider } from 'react-i18next';
 
 import translations from '@/../locales/en/plugin__monitoring-plugin.json';
 import { SeverityCounts } from '@/shared/components/SeverityCounts';
-import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
+import { createSdkAlerts } from '@/shared/test-utils/alert/fixtures/alerts';
 
+const alertFixtures = createSdkAlerts();
 const i18n = createInstance();
 const namespace = 'plugin__monitoring-plugin';
 
@@ -44,22 +45,25 @@ describe('SeverityCounts', () => {
   });
 
   it('groups alerts into badges ordered critical, warning, then info', () => {
-    const { container } = mountCounts([
-      ...alertFixtures.filter(({ labels }) => labels.severity === AlertSeverity.Info),
-      ...alertFixtures.filter(({ labels }) => labels.severity === AlertSeverity.Warning),
-      ...alertFixtures
-        .filter(({ labels }) => labels.severity === AlertSeverity.Critical)
-        .slice(0, 1),
-    ]);
+    const { container } = mountCounts(alertFixtures);
+
+    const criticalCount = alertFixtures.filter(
+      ({ labels }) => labels.severity === AlertSeverity.Critical,
+    ).length;
+    const warningCount = alertFixtures.filter(
+      ({ labels }) => labels.severity === AlertSeverity.Warning,
+    ).length;
+    const infoCount = alertFixtures.length - criticalCount - warningCount;
+
     const badges = container.querySelectorAll<HTMLElement>('.pf-v6-c-label');
     expect(badges, 'Each nonzero severity should have one badge').toHaveLength(3);
     for (const [index, { count, status }] of [
-      { count: '1', status: 'danger' },
-      { count: '2', status: 'warning' },
-      { count: '3', status: 'info' },
+      { count: criticalCount, status: 'danger' },
+      { count: warningCount, status: 'warning' },
+      { count: infoCount, status: 'info' },
     ].entries()) {
       expect(badges[index].textContent, `Badge ${index} should show the ${status} count`).toBe(
-        count,
+        String(count),
       );
       expect(
         badges[index].classList.contains(`pf-m-${status}`),
@@ -102,10 +106,8 @@ describe('SeverityCounts', () => {
   it.each([AlertSeverity.None, 'unknown', '', undefined])(
     'counts severity %j as info',
     async (severity) => {
-      const { container } = mountCounts([
-        ...alertFixtures.filter(({ labels }) => labels.severity === severity),
-        ...alertFixtures.filter(({ labels }) => labels.severity === AlertSeverity.Info).slice(0, 1),
-      ]);
+      const info = alertFixtures.find(({ labels }) => labels.severity === AlertSeverity.Info)!;
+      const { container } = mountCounts([info, { ...info, labels: { ...info.labels, severity } }]);
       const badges = container.querySelectorAll<HTMLElement>('.pf-v6-c-label');
       expect(badges, 'Unknown and info severities should share one badge').toHaveLength(1);
       expect(badges[0].textContent, 'The info count should include the unknown severity').toBe('2');

@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router';
 
 import { AlertFollowUpSteps } from '@/features/alert-management-api/pages/alert-details/details-tab/AlertFollowUpSteps';
 import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
-import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
+import { findFirstSdkAlert } from '@/shared/test-utils/alert/fixtures/alerts';
 
 const { check, prefetch } = vi.hoisted(() => ({ check: vi.fn(), prefetch: vi.fn() }));
 vi.mock('@/shared/hooks/agentic-runs/useAgenticRunCheck', () => ({ useAgenticRunCheck: check }));
@@ -13,7 +13,7 @@ beforeEach(() => {
   check.mockReturnValue({ agenticRuns: [], hasAgenticRun: false, prefetch, isFetching: false });
 });
 
-const alert = toManagedAlert(alertFixtures[0]);
+const alert = toManagedAlert(findFirstSdkAlert('HighRequestLatency'));
 
 function renderSteps() {
   render(

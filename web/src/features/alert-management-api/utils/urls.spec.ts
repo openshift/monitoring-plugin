@@ -9,10 +9,10 @@ import {
   getSilencesPageUrl,
   SILENCES_PATH,
 } from '@/features/alert-management-api/utils/urls';
-import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
+import { findFirstSdkAlert } from '@/shared/test-utils/alert/fixtures/alerts';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 
-const alert = toManagedAlert(alertFixtures[0]);
+const alert = toManagedAlert(findFirstSdkAlert('HighRequestLatency'));
 
 it('builds blank silence create links', () => {
   expect(getCreateSilenceUrl()).toBe(`${SILENCES_PATH}/~new`);
