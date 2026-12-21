@@ -28,6 +28,7 @@ RUN dnf install -y \
     freetype \
     glib2 \
     google-droid-sans-fonts \
+    jq \
     libdrm \
     libX11 \
     libxcb \
