@@ -23,6 +23,8 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apiserver/pkg/server/dynamiccertificates"
+
+	"github.com/openshift/monitoring-plugin/pkg/management"
 )
 
 type httpClientConfig struct {
@@ -73,7 +75,7 @@ func TestCreateHTTPServer(t *testing.T) {
 		},
 	} {
 		t.Run("", func(t *testing.T) {
-			_, err := createHTTPServer(context.Background(), tc.cfg)
+			_, _, _, err := createHTTPServer(context.Background(), tc.cfg, nil)
 			if tc.err {
 				require.Error(t, err)
 				return
@@ -630,4 +632,15 @@ func TestCertLoadLoggerDoesNotLeakPath(t *testing.T) {
 	_, err = dynamiccertificates.NewDynamicServingContentFromFiles("serving-cert", certFile, keyFile)
 	require.ErrorContains(t, err, dir)
 	require.NotContains(t, fmt.Sprint(certLoadLogger(err).Data), dir)
+}
+
+// TestSetupRoutesMetricsRegistrationRequiresKubernetesConfig verifies that
+// alert management metrics require a Kubernetes configuration: the leader
+// election behind them cannot run without one, so startup fails.
+func TestSetupRoutesMetricsRegistrationRequiresKubernetesConfig(t *testing.T) {
+	ctx := context.Background()
+	managementClient := management.New(ctx, nil)
+	_, _, _, _, err := setupRoutes(ctx, &Config{}, managementClient, nil, nil, nil, nil)
+	require.Error(t, err)
+	require.ErrorContains(t, err, "metrics leader election requires Kubernetes configuration")
 }
