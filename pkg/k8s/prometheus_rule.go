@@ -31,8 +31,8 @@ func newPrometheusRuleManager(ctx context.Context, clientset *monitoringv1client
 
 	go informer.Run(ctx.Done())
 
-	if !cache.WaitForNamedCacheSync("PrometheusRule informer", ctx.Done(), informer.HasSynced) {
-		return nil, fmt.Errorf("failed to sync PrometheusRule informer")
+	if err := waitForCacheSync(ctx, "PrometheusRule informer", informer.HasSynced); err != nil {
+		return nil, err
 	}
 
 	return &prometheusRuleManager{

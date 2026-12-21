@@ -8,57 +8,19 @@ import (
 	osmv1client "github.com/openshift/client-go/monitoring/clientset/versioned"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/cache"
 )
 
 type alertingRuleManager struct {
 	clientset *osmv1client.Clientset
 	config    *rest.Config
-	informer  cache.SharedIndexInformer
 }
 
-func newAlertingRuleManager(ctx context.Context, clientset *osmv1client.Clientset, config *rest.Config) (*alertingRuleManager, error) {
-	informer := cache.NewSharedIndexInformer(
-		alertingRuleListWatchClusterMonitoringNamespace(clientset),
-		&osmv1.AlertingRule{},
-		0,
-		cache.Indexers{},
-	)
-
-	arm := &alertingRuleManager{
+func newAlertingRuleManager(clientset *osmv1client.Clientset, config *rest.Config) *alertingRuleManager {
+	return &alertingRuleManager{
 		clientset: clientset,
 		config:    config,
-		informer:  informer,
 	}
-
-	go arm.informer.Run(ctx.Done())
-
-	if !cache.WaitForNamedCacheSync("AlertingRule informer", ctx.Done(), arm.informer.HasSynced) {
-		return nil, errors.NewInternalError(fmt.Errorf("failed to sync AlertingRule informer"))
-	}
-
-	return arm, nil
-}
-
-func alertingRuleListWatchClusterMonitoringNamespace(clientset *osmv1client.Clientset) *cache.ListWatch {
-	return cache.NewListWatchFromClient(clientset.MonitoringV1().RESTClient(), "alertingrules", ClusterMonitoringNamespace, fields.Everything())
-}
-
-func (arm *alertingRuleManager) List(ctx context.Context) ([]osmv1.AlertingRule, error) {
-	items := arm.informer.GetStore().List()
-
-	alertingRules := make([]osmv1.AlertingRule, 0, len(items))
-	for _, item := range items {
-		ar, ok := item.(*osmv1.AlertingRule)
-		if !ok {
-			continue
-		}
-		alertingRules = append(alertingRules, *ar)
-	}
-
-	return alertingRules, nil
 }
 
 func (arm *alertingRuleManager) Get(ctx context.Context, name string) (*osmv1.AlertingRule, bool, error) {
