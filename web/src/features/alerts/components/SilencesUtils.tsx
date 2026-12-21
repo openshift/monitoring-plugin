@@ -4,8 +4,6 @@ import {
   Dropdown,
   DropdownItem,
   DropdownList,
-  Label,
-  LabelGroup,
   MenuToggle,
   MenuToggleElement,
   Modal,
@@ -33,19 +31,7 @@ import {
   getFetchSilenceUrl,
   usePerspective,
 } from '@/shared/hooks/usePerspective';
-import { silenceMatcherEqualitySymbol, silenceState } from '@/shared/utils/alerts/formatting';
-
-export const SilenceMatchersList = ({ silence }: { silence: Silence }) => (
-  <LabelGroup numLabels={20}>
-    {_.map(silence.matchers, ({ name, isEqual, isRegex, value }, i) => (
-      <Label key={i}>
-        <span>{name}</span>
-        <span>{silenceMatcherEqualitySymbol(isEqual, isRegex)}</span>
-        <span>{value}</span>
-      </Label>
-    ))}
-  </LabelGroup>
-);
+import { silenceState } from '@/shared/utils/alerts/formatting';
 
 type ExpireSilenceModalProps = {
   isOpen: boolean;

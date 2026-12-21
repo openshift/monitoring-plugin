@@ -1,9 +1,4 @@
-import {
-  Alert,
-  DocumentTitle,
-  ResourceIcon,
-  Timestamp,
-} from '@openshift-console/dynamic-plugin-sdk';
+import { DocumentTitle, ResourceIcon, Timestamp } from '@openshift-console/dynamic-plugin-sdk';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -12,7 +7,6 @@ import {
   DescriptionListGroup,
   DescriptionListTerm,
   Divider,
-  DropdownItem,
   Flex,
   FlexItem,
   Grid,
@@ -24,16 +18,15 @@ import {
   SplitItem,
   Title,
 } from '@patternfly/react-core';
-import { Table, TableVariant, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import * as _ from 'lodash-es';
 import type { FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 
-import { SilenceDropdown, SilenceMatchersList } from '@/features/alerts/components/SilencesUtils';
-import KebabDropdown from '@/shared/components/KebabDropdown';
-import { SeverityBadge } from '@/shared/components/SeverityBadge';
+import { SilenceDropdown } from '@/features/alerts/components/SilencesUtils';
 import { SeverityCounts } from '@/shared/components/SeverityCounts';
+import { SilencedAlertsList } from '@/shared/components/silences/SilencedAlertsList';
+import { SilenceMatchersList } from '@/shared/components/silences/SilenceMatchersList';
 import { SilenceState } from '@/shared/components/SilenceState';
 import withFallback from '@/shared/console/console-shared/error/fallbacks/WithFallback';
 import { LoadingInline } from '@/shared/console/console-shared/src/components/loading/LoadingInline';
@@ -48,7 +41,6 @@ import {
   getSilencesUrl,
   usePerspective,
 } from '@/shared/hooks/usePerspective';
-import { alertDescription } from '@/shared/utils/alerts/formatting';
 import { SilenceResource } from '@/shared/utils/utils';
 
 const SilencesDetailsPage_: FC = () => {
@@ -127,11 +119,7 @@ const SilencesDetailsPage_: FC = () => {
                   <DescriptionListGroup>
                     <DescriptionListTerm>{t('Matchers')}</DescriptionListTerm>
                     <DescriptionListDescription data-test="label-list">
-                      {_.isEmpty(silence?.matchers) ? (
-                        <div>{t('No matchers')}</div>
-                      ) : (
-                        <SilenceMatchersList silence={silence} />
-                      )}
+                      <SilenceMatchersList matchers={silence?.matchers} />
                     </DescriptionListDescription>
                   </DescriptionListGroup>
                   <DescriptionListGroup>
@@ -191,11 +179,12 @@ const SilencesDetailsPage_: FC = () => {
           <Divider />
           <PageSection hasBodyWrapper={false}>
             <Title headingLevel="h2">{t('Firing alerts')}</Title>
-            {rulesAlertLoading?.loaded ? (
-              <SilencedAlertsList alerts={silence?.firingAlerts} />
-            ) : (
-              <LoadingInline />
-            )}
+            <SilencedAlertsList
+              alerts={silence?.firingAlerts}
+              alertsLoading={!rulesAlertLoading?.loaded}
+              getAlertUrl={(alert) => getAlertUrl(perspective, alert, alert.rule.id, namespace)}
+              getRuleUrl={(rule) => getRuleUrl(perspective, rule, namespace)}
+            />
           </PageSection>
         </PageGroup>
       </StatusBox>
@@ -221,55 +210,3 @@ export const McpAcmSilencesDetailsPage = () => {
     </MonitoringProvider>
   );
 };
-
-const SilencedAlertsList: FC<SilencedAlertsListProps> = ({ alerts }) => {
-  const { t } = useTranslation(process.env.I18N_NAMESPACE);
-  const navigate = useNavigate();
-  const { perspective } = usePerspective();
-  const { namespace } = useMonitoringNamespace();
-
-  return _.isEmpty(alerts) ? (
-    <div>{t('No Alerts found')}</div>
-  ) : (
-    <Table variant={TableVariant.compact}>
-      <Thead>
-        <Tr>
-          <Th width={80}>{t('Name')}</Th>
-          <Th width={20}>{t('Severity')}</Th>
-        </Tr>
-      </Thead>
-      <Tbody>
-        {_.sortBy<Alert>(alerts, alertDescription).map((a, i) => (
-          <Tr key={i}>
-            <Td>
-              <Link
-                data-test={DataTestIDs.AlertResourceLink}
-                to={getAlertUrl(perspective, a, a.rule.id, namespace)}
-              >
-                {a.labels.alertname}
-              </Link>
-              <div>{alertDescription(a)}</div>
-            </Td>
-            <Td>
-              <SeverityBadge severity={a.labels.severity} />
-            </Td>
-            <div>
-              <KebabDropdown
-                dropdownItems={[
-                  <DropdownItem
-                    key="view-rule"
-                    onClick={() => navigate(getRuleUrl(perspective, a.rule, namespace))}
-                  >
-                    {t('View alerting rule')}
-                  </DropdownItem>,
-                ]}
-              />
-            </div>
-          </Tr>
-        ))}
-      </Tbody>
-    </Table>
-  );
-};
-
-type SilencedAlertsListProps = { alerts: Alert[] };
