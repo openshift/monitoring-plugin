@@ -7,6 +7,7 @@ import {
   SilenceStates,
 } from '@openshift-console/dynamic-plugin-sdk';
 
+import { minutesOffset } from '@/shared/test-utils/fixture-time';
 import { applySilences, isRuleSilenced } from '@/shared/utils/alerts/apply-silences';
 
 const createRule = (): Rule =>
@@ -32,12 +33,12 @@ const createSilence = (overrides: Partial<Silence> = {}): Silence =>
   ({
     comment: 'maintenance',
     createdBy: 'admin',
-    endsAt: '2030-01-01T00:00:00Z',
+    endsAt: minutesOffset(60),
     id: 'silence-id',
     matchers: [{ isEqual: true, isRegex: false, name: 'alertname', value: 'HighCPU' }],
-    startsAt: '2020-01-01T00:00:00Z',
+    startsAt: minutesOffset(-60),
     status: { state: SilenceStates.Active },
-    updatedAt: '2020-01-01T00:00:00Z',
+    updatedAt: minutesOffset(-60),
     ...overrides,
   }) as Silence;
 

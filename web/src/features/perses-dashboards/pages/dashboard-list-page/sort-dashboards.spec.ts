@@ -4,6 +4,7 @@ import {
   type DashboardRow,
   sortDashboardData,
 } from '@/features/perses-dashboards/pages/dashboard-list-page/sort-dashboards';
+import { minutesOffset } from '@/shared/test-utils/fixture-time';
 
 const makeDashboard = (tags: string[]): DashboardResource =>
   ({ metadata: { tags } }) as unknown as DashboardResource;
@@ -22,8 +23,8 @@ const rowA = makeRow({
   id: 'a-dashboard',
   name: { link: null, label: 'Charlie' },
   project: 'project-b',
-  createdAt: '2026-01-03T00:00:00Z',
-  updatedAt: '2026-01-01T00:00:00Z',
+  createdAt: minutesOffset(-10),
+  updatedAt: minutesOffset(-30),
   dashboard: makeDashboard(['one']),
 });
 
@@ -31,8 +32,8 @@ const rowB = makeRow({
   id: 'b-dashboard',
   name: { link: null, label: 'Alpha' },
   project: 'project-a',
-  createdAt: '2026-01-01T00:00:00Z',
-  updatedAt: '2026-01-03T00:00:00Z',
+  createdAt: minutesOffset(-30),
+  updatedAt: minutesOffset(-10),
   dashboard: makeDashboard(['one', 'two', 'three']),
 });
 
@@ -40,8 +41,8 @@ const rowC = makeRow({
   id: 'c-dashboard',
   name: { link: null, label: 'Bravo' },
   project: 'project-c',
-  createdAt: '2026-01-02T00:00:00Z',
-  updatedAt: '2026-01-02T00:00:00Z',
+  createdAt: minutesOffset(-20),
+  updatedAt: minutesOffset(-20),
   dashboard: makeDashboard(['one', 'two']),
 });
 

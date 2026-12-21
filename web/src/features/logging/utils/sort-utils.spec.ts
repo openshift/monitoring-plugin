@@ -1,4 +1,5 @@
 import { bigIntDifference, numericComparator } from '@/features/logging/utils/sort-utils';
+import { fixtureTimeMs, minutesOffset, toMs } from '@/shared/test-utils/fixture-time';
 
 describe('numericComparator', () => {
   it('should return -1 when a < b with positive multiplier', () => {
@@ -34,19 +35,16 @@ describe('numericComparator', () => {
   });
 
   it('should work with timestamps', () => {
-    const timestamp1 = 1679000000000;
-    const timestamp2 = 1679000000001;
-    expect(numericComparator(timestamp1, timestamp2, 1)).toBe(-1);
-    expect(numericComparator(timestamp2, timestamp1, 1)).toBe(1);
-    expect(numericComparator(timestamp1, timestamp1, 1)).toBe(0);
+    expect(numericComparator(fixtureTimeMs, toMs(minutesOffset(10)), 1)).toBe(-1);
+    expect(numericComparator(toMs(minutesOffset(10)), fixtureTimeMs, 1)).toBe(1);
+    expect(numericComparator(fixtureTimeMs, fixtureTimeMs, 1)).toBe(0);
   });
 
   it('should use logIndex as tiebreaker for equal timestamps in ascending sort', () => {
-    const timestamp = 1679000000000;
     const logs = [
-      { timestamp, logIndex: 0 },
-      { timestamp, logIndex: 1 },
-      { timestamp, logIndex: 2 },
+      { timestamp: fixtureTimeMs, logIndex: 0 },
+      { timestamp: fixtureTimeMs, logIndex: 1 },
+      { timestamp: fixtureTimeMs, logIndex: 2 },
     ];
 
     const sortedAsc = [...logs].sort((a, b) =>
@@ -56,11 +54,10 @@ describe('numericComparator', () => {
   });
 
   it('should use logIndex as tiebreaker for equal timestamps in descending sort', () => {
-    const timestamp = 1679000000000;
     const logs = [
-      { timestamp, logIndex: 0 },
-      { timestamp, logIndex: 1 },
-      { timestamp, logIndex: 2 },
+      { timestamp: fixtureTimeMs, logIndex: 0 },
+      { timestamp: fixtureTimeMs, logIndex: 1 },
+      { timestamp: fixtureTimeMs, logIndex: 2 },
     ];
 
     const sortedDesc = [...logs].sort((a, b) =>

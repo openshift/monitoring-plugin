@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 
 import { RuleActiveAlertsTab } from '@/features/alert-management-api/pages/rule-details/components/RuleActiveAlertsTab';
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { fixtureTimeIso } from '@/shared/test-utils/fixture-time';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 
 const graph = vi.hoisted(() => vi.fn());
@@ -21,7 +22,7 @@ const alert = (
   state: 'firing' | 'pending',
   value: string,
 ): Rule['alerts'][number] => ({
-  activeAt: '2026-01-01T00:00:00Z',
+  activeAt: fixtureTimeIso,
   annotations: { description },
   labels: { alertname: description, ...labels },
   state: state as Rule['alerts'][number]['state'],

@@ -13,7 +13,8 @@ import {
   unixSeconds,
   URIRef,
 } from '@/features/troubleshooting/korrel8r/types';
-import { Period, Range } from '@/features/troubleshooting/utils/time';
+import { Period, Range, Unit } from '@/features/troubleshooting/utils/time';
+import { fixtureTimeMs } from '@/shared/test-utils/fixture-time';
 
 describe('Query', () => {
   it('converts to/from string', () => {
@@ -47,8 +48,8 @@ class FakeDomain extends Domain {
   }
 }
 
-const start = new Date(1969, 2, 21);
-const end = new Date(1969, 2, 22);
+const start = new Date(fixtureTimeMs - Unit.DAY);
+const end = new Date(fixtureTimeMs);
 
 describe('Constraint', () => {
   it.each([

@@ -12,6 +12,12 @@ import {
   toManagedAlert,
 } from '@/features/alert-management-api/utils/alerts';
 import { compareSeverities } from '@/features/alert-management-api/utils/sort-alerts';
+import {
+  daysOffset,
+  fixtureTimeIso,
+  fixtureTimeMs,
+  minutesOffset,
+} from '@/shared/test-utils/fixture-time';
 
 const createAlert = (name: string, severity: AlertSeverity, state = AlertStates.Firing) =>
   makeManagedAlert({
@@ -167,13 +173,16 @@ describe('alert management derivation', () => {
   it('filters firing time using a relative window with inclusive boundaries', () => {
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date('2026-09-29T12:00:00Z'));
+      vi.setSystemTime(fixtureTimeMs);
       const inside = {
         ...createAlert('Inside', AlertSeverity.Warning),
-        activeAt: '2026-09-29T11:55:00Z',
+        activeAt: minutesOffset(-5),
       };
-      const before = { ...inside, activeAt: '2026-09-29T11:54:59Z' };
-      const after = { ...inside, activeAt: '2026-09-29T12:00:01Z' };
+      const before = {
+        ...inside,
+        activeAt: new Date(fixtureTimeMs - 5 * 60_000 - 1000).toISOString(),
+      };
+      const after = { ...inside, activeAt: new Date(fixtureTimeMs + 1000).toISOString() };
 
       expect(
         filterAlerts([before, inside, after], { ...defaultAlertFilters, firingTime: '5m' }),
@@ -187,10 +196,10 @@ describe('alert management derivation', () => {
   it('accepts dashboard-style week durations', () => {
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date('2026-09-29T12:00:00Z'));
+      vi.setSystemTime(fixtureTimeMs);
       const alert = {
         ...createAlert('LastWeek', AlertSeverity.Warning),
-        activeAt: '2026-09-23T12:00:00Z',
+        activeAt: daysOffset(-6),
       };
       expect(
         filterAlerts([alert], { ...defaultAlertFilters, firingTime: '1w' }),
@@ -208,9 +217,9 @@ describe('alert management derivation', () => {
   it('filters by a custom firing time range', () => {
     const alert = {
       ...createAlert('Inside', AlertSeverity.Warning),
-      activeAt: '2026-09-29T11:30:00Z',
+      activeAt: minutesOffset(-30),
     };
-    const customRange = 'custom:2026-09-29T11:00:00.000Z,2026-09-29T12:00:00.000Z';
+    const customRange = `custom:${minutesOffset(-60)},${fixtureTimeIso}`;
 
     expect(
       filterAlerts([alert], { ...defaultAlertFilters, firingTime: customRange }),
@@ -219,7 +228,7 @@ describe('alert management derivation', () => {
     expect(
       filterAlerts([alert], {
         ...defaultAlertFilters,
-        firingTime: 'custom:2026-09-29T11:31:00.000Z,2026-09-29T12:00:00.000Z',
+        firingTime: `custom:${minutesOffset(-29)},${fixtureTimeIso}`,
       }),
       'the custom firing-time range should exclude alerts before its start',
     ).toEqual([]);

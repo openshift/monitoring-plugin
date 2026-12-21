@@ -3,6 +3,7 @@ import {
   parseResources,
   ResourceLabel,
 } from '@/features/logging/components/ParseResources';
+import { fixtureTimeMs } from '@/shared/test-utils/fixture-time';
 
 const mixedData = {
   __error__: 'JSONParserErr',
@@ -22,7 +23,7 @@ const mixedData = {
   log_iostream: 'stderr',
   log_source: 'container',
   log_type: 'application',
-  observed_timestamp: '1743697964398933611',
+  observed_timestamp: String(BigInt(fixtureTimeMs) * 1_000_000n + 933_611n),
   openshift_cluster_id: '6aac5cf3-d9ee-4a8d-bc5d-921b8278c7bb',
   openshift_cluster_uid: '6aac5cf3-d9ee-4a8d-bc5d-921b8278c7bb',
   openshift_log_source: 'container',

@@ -1,6 +1,20 @@
 import { NetflowDomain } from '@/features/troubleshooting/korrel8r/netflow';
 import { Constraint, Query, URIRef } from '@/features/troubleshooting/korrel8r/types';
 import { Duration, Unit } from '@/features/troubleshooting/utils/time';
+import { fixtureTimeIso, fixtureTimeMs, minutesOffset } from '@/shared/test-utils/fixture-time';
+
+const rangeStartMs = fixtureTimeMs - 2 * Unit.DAY;
+const rangeEndMs = fixtureTimeMs - Unit.DAY;
+const startSeconds = rangeStartMs / 1000;
+const endSeconds = rangeEndMs / 1000;
+const rangeQuery = `startTime=${startSeconds}&endTime=${endSeconds}`;
+const rangeConstraint = {
+  start: new Date(rangeStartMs).toISOString(),
+  end: new Date(rangeEndMs).toISOString(),
+};
+
+beforeEach(() => vi.setSystemTime(fixtureTimeMs));
+afterEach(() => vi.useRealTimers());
 
 // Korrel8r queries contain less information than console URLs.
 // Round-trip conversion is not always equal.
@@ -11,19 +25,13 @@ const roundTrip = [
     query: 'netflow:network:{SrcK8S_Type="Pod",SrcK8S_Namespace="myNamespace"}',
     url: `netflow-traffic?tenant=network&filters=${encodeURIComponent(
       'src_kind=Pod;src_namespace=myNamespace',
-    )}&startTime=1742896800&endTime=1742940000`,
-    constraint: {
-      start: '2025-03-25T10:00:00.000Z',
-      end: '2025-03-25T22:00:00.000Z',
-    },
+    )}&${rangeQuery}`,
+    constraint: rangeConstraint,
   },
   {
-    url: 'netflow-traffic?tenant=network&filters=src_namespace%3Dnetobserv&startTime=1742896800&endTime=1742940000',
+    url: `netflow-traffic?tenant=network&filters=src_namespace%3Dnetobserv&${rangeQuery}`,
     query: 'netflow:network:{SrcK8S_Namespace="netobserv"}',
-    constraint: {
-      start: '2025-03-25T10:00:00.000Z',
-      end: '2025-03-25T22:00:00.000Z',
-    },
+    constraint: rangeConstraint,
   },
   {
     url: 'netflow-traffic?tenant=network&filters=src_namespace%3Dnetobserv',
@@ -37,23 +45,17 @@ describe('NetflowNode.fromQuery', () => {
     {
       url: `netflow-traffic?tenant=network&filters=${encodeURIComponent(
         'src_namespace=foo',
-      )}&startTime=1742896800&endTime=1742940000`,
+      )}&${rangeQuery}`,
       query: 'netflow:network:{InvalidKey="Pod",SrcK8S_Namespace="foo"}',
-      constraint: {
-        start: '2025-03-25T10:00:00.000Z',
-        end: '2025-03-25T22:00:00.000Z',
-      },
+      constraint: rangeConstraint,
     },
     {
       url: `netflow-traffic?tenant=network&filters=${encodeURIComponent(
         'dst_kind=Pod;src_namespace="openshift-oauth-apiserver","tracing-app-k6"',
-      )}&startTime=1742896800&endTime=1742940000`,
+      )}&${rangeQuery}`,
       query:
         'netflow:network:{DstK8S_Type="Pod",SrcK8S_Namespace=~"openshift-oauth-apiserver|tracing-app-k6"}',
-      constraint: {
-        start: '2025-03-25T10:00:00.000Z',
-        end: '2025-03-25T22:00:00.000Z',
-      },
+      constraint: rangeConstraint,
     },
   ])(`from $query`, ({ query, url, constraint }) =>
     expect(
@@ -121,35 +123,25 @@ describe('', () => {
 
 describe('NetflowDomain.queryToLink with duration constraint', () => {
   it('uses timeRange when end is close to now', () => {
-    vi.spyOn(Date, 'now').mockReturnValue(new Date('2024-01-01T12:00:00Z').getTime());
     const domain = new NetflowDomain();
     const query = Query.parse('netflow:network:{SrcK8S_Namespace="default"}');
     const constraint = Constraint.fromAPI({
-      start: '2024-01-01T11:45:00.000Z',
-      end: new Date(Date.now()).toISOString(),
+      start: minutesOffset(-15),
+      end: fixtureTimeIso,
     });
     const link = domain.queryToLink(query, constraint);
     expect(link.searchParams.get('timeRange')).toEqual('900');
     expect(link.searchParams.get('startTime')).toBeFalsy();
     expect(link.searchParams.get('endTime')).toBeFalsy();
-    vi.restoreAllMocks();
   });
 
   it('uses startTime/endTime when end is not close to now', () => {
     const domain = new NetflowDomain();
     const query = Query.parse('netflow:network:{SrcK8S_Namespace="default"}');
-    const constraint = Constraint.fromAPI({
-      start: '2024-01-01T00:00:00.000Z',
-      end: '2024-01-02T00:00:00.000Z',
-    });
-    const link = domain.queryToLink(query, constraint);
+    const link = domain.queryToLink(query, Constraint.fromAPI(rangeConstraint));
     expect(link.searchParams.get('timeRange')).toBeFalsy();
-    expect(link.searchParams.get('startTime')).toEqual(
-      String(Math.floor(new Date('2024-01-01T00:00:00Z').getTime() / 1000)),
-    );
-    expect(link.searchParams.get('endTime')).toEqual(
-      String(Math.floor(new Date('2024-01-02T00:00:00Z').getTime() / 1000)),
-    );
+    expect(link.searchParams.get('startTime')).toEqual(String(startSeconds));
+    expect(link.searchParams.get('endTime')).toEqual(String(endSeconds));
   });
 });
 
@@ -166,11 +158,9 @@ describe('NetflowDomain.linkToPeriod', () => {
 
   it('parses startTime/endTime to Range', () => {
     const domain = new NetflowDomain();
-    const start = new Date('2024-01-01T00:00:00Z');
-    const end = new Date('2024-01-02T00:00:00Z');
-    const startTime = Math.floor(start.getTime() / 1000);
-    const endTime = Math.floor(end.getTime() / 1000);
-    const link = new URIRef(`netflow-traffic?startTime=${startTime}&endTime=${endTime}`);
+    const start = new Date(rangeStartMs);
+    const end = new Date(rangeEndMs);
+    const link = new URIRef(`netflow-traffic?${rangeQuery}`);
     const period = domain.linkToPeriod(link);
     expect(period).toBeDefined();
     expect(Duration.isDuration(period!)).toBe(false);
@@ -187,9 +177,8 @@ describe('NetflowDomain.linkToPeriod', () => {
 
   it('defaults endTime to now when missing', () => {
     const domain = new NetflowDomain();
-    const start = new Date('2024-01-01T00:00:00Z');
-    const startTime = Math.floor(start.getTime() / 1000);
-    const link = new URIRef(`netflow-traffic?startTime=${startTime}`);
+    const start = new Date(rangeStartMs);
+    const link = new URIRef(`netflow-traffic?startTime=${startSeconds}`);
     const period = domain.linkToPeriod(link);
     expect(Duration.isDuration(period!)).toBe(false);
     const [pStart] = period!.startEnd();
@@ -210,9 +199,7 @@ describe('NetflowDomain.linkToPeriod', () => {
 
   it('returns undefined for an unparseable endTime', () => {
     const domain = new NetflowDomain();
-    const start = new Date('2024-01-01T00:00:00Z');
-    const startTime = Math.floor(start.getTime() / 1000);
-    const link = new URIRef(`netflow-traffic?startTime=${startTime}&endTime=not-a-number`);
+    const link = new URIRef(`netflow-traffic?startTime=${startSeconds}&endTime=not-a-number`);
     expect(domain.linkToPeriod(link)).toBeUndefined();
   });
 });

@@ -8,6 +8,7 @@ import type { PropsWithChildren } from 'react';
 import { getAlertFingerprintPrefix } from '@/shared/hooks/agentic-runs/alert-identifier';
 import { AGENTIC_RUN_LABEL_FINGERPRINT } from '@/shared/hooks/agentic-runs/constants';
 import { useAgenticRunCheck } from '@/shared/hooks/agentic-runs/useAgenticRunCheck';
+import { fixtureTimeIso, minutesOffset } from '@/shared/test-utils/fixture-time';
 
 const mocks = vi.hoisted(() => ({
   k8sListItems: vi.fn(),
@@ -56,10 +57,10 @@ describe('useAgenticRunCheck', () => {
 
   it('returns matching runs sorted most recent first, filtering out non-matches', async () => {
     mocks.k8sListItems.mockResolvedValue([
-      run('old', '2024-01-01T00:00:00Z'),
-      run('new', '2024-03-01T00:00:00Z'),
-      run('mid', '2024-02-01T00:00:00Z'),
-      run('other-alert', '2024-04-01T00:00:00Z', 'differentfp'),
+      run('old', minutesOffset(-40)),
+      run('new', minutesOffset(-20)),
+      run('mid', minutesOffset(-30)),
+      run('other-alert', minutesOffset(-10), 'differentfp'),
     ]);
 
     const { result } = renderHook(() => useAgenticRunCheck(alert), { wrapper: createWrapper() });
@@ -78,7 +79,7 @@ describe('useAgenticRunCheck', () => {
   it('sorts runs without a creationTimestamp to the end', async () => {
     mocks.k8sListItems.mockResolvedValue([
       run('no-timestamp', undefined),
-      run('newest', '2024-05-01T00:00:00Z'),
+      run('newest', fixtureTimeIso),
     ]);
 
     const { result } = renderHook(() => useAgenticRunCheck(alert), { wrapper: createWrapper() });
@@ -96,9 +97,7 @@ describe('useAgenticRunCheck', () => {
   });
 
   it('reports no agentic run when nothing matches the fingerprint', async () => {
-    mocks.k8sListItems.mockResolvedValue([
-      run('other-alert', '2024-04-01T00:00:00Z', 'differentfp'),
-    ]);
+    mocks.k8sListItems.mockResolvedValue([run('other-alert', minutesOffset(-10), 'differentfp')]);
 
     const { result } = renderHook(() => useAgenticRunCheck(alert), { wrapper: createWrapper() });
 

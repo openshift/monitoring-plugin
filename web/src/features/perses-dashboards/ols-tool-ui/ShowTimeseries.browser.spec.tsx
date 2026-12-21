@@ -3,6 +3,7 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
 import { ShowTimeseries } from '@/features/perses-dashboards/ols-tool-ui/ShowTimeseries';
+import { daysOffset, fixtureTimeIso, fixtureTimeMs } from '@/shared/test-utils/fixture-time';
 
 vi.mock(
   '@perses-dev/dashboards',
@@ -77,16 +78,19 @@ describe('ShowTimeseries', () => {
     expect(timeRange()).toEqual(expected);
   });
 
+  const startIso = daysOffset(-1);
+  const startWithoutMilliseconds = startIso.replace('.000Z', 'Z');
+
   it.each([
     {
       name: 'ISO start and end',
-      timeArgs: { start: '2024-01-01T00:00:00Z', end: '2024-01-02T00:00:00Z', duration: '1h' },
-      expected: { start: '2024-01-01T00:00:00.000Z', end: '2024-01-02T00:00:00.000Z' },
+      timeArgs: { start: startWithoutMilliseconds, end: fixtureTimeIso, duration: '1h' },
+      expected: { start: startIso, end: fixtureTimeIso },
     },
     {
       name: 'ISO start with end=NOW',
-      timeArgs: { start: '2024-01-01T00:00:00Z', end: 'NOW' },
-      expected: { start: '2024-01-01T00:00:00.000Z', end: 0 },
+      timeArgs: { start: startWithoutMilliseconds, end: 'NOW' },
+      expected: { start: startIso, end: 0 },
     },
     {
       name: 'NOW-offset expressions (NOW-48h to NOW-24h)',
@@ -99,16 +103,18 @@ describe('ShowTimeseries', () => {
       expected: { start: (24 + 2) * 3600 * 1000, end: 0 },
     },
   ])('absolute time range: $name', async ({ timeArgs, expected }) => {
-    const now = Date.now();
-    await render(<ShowTimeseries tool={{ args: { ...tool.args, ...timeArgs } }} />);
-    const range = timeRange();
-    for (const key of ['start', 'end'] as const) {
-      const value = expected[key];
-      if (typeof value === 'string') {
-        expect(range[key]).toBe(value);
-      } else {
-        expect(Math.abs(new Date(range[key]).getTime() - (now - value))).toBeLessThan(5000);
+    vi.setSystemTime(fixtureTimeMs);
+    try {
+      await render(<ShowTimeseries tool={{ args: { ...tool.args, ...timeArgs } }} />);
+      const range = timeRange();
+      for (const key of ['start', 'end'] as const) {
+        const value = expected[key];
+        const expectedIso =
+          typeof value === 'string' ? value : new Date(fixtureTimeMs - value).toISOString();
+        expect(range[key], `The ${key} should resolve to the expected timestamp`).toBe(expectedIso);
       }
+    } finally {
+      vi.useRealTimers();
     }
   });
 

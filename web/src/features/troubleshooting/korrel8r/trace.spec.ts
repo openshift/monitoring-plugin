@@ -1,6 +1,13 @@
 import { TraceDomain } from '@/features/troubleshooting/korrel8r/trace';
 import { Constraint, Query, URIRef } from '@/features/troubleshooting/korrel8r/types';
 import { Duration, Unit } from '@/features/troubleshooting/utils/time';
+import { fixtureTimeIso, fixtureTimeMs, minutesOffset } from '@/shared/test-utils/fixture-time';
+
+const rangeStartMs = fixtureTimeMs - 2 * Unit.DAY;
+const rangeEndMs = fixtureTimeMs - Unit.DAY;
+
+beforeEach(() => vi.setSystemTime(fixtureTimeMs));
+afterEach(() => vi.useRealTimers());
 
 const tempo = 'namespace=openshift-tracing&name=platform&tenant=platform';
 
@@ -49,33 +56,27 @@ describe('TraceDomain.fromQuery', () => {
 
 describe('TraceDomain.queryToLink with duration constraint', () => {
   it('uses duration string when end is close to now', () => {
-    vi.spyOn(Date, 'now').mockReturnValue(new Date('2024-01-01T12:00:00Z').getTime());
     const domain = new TraceDomain();
     const query = Query.parse('trace:span:{}');
     const constraint = Constraint.fromAPI({
-      start: '2024-01-01T11:45:00.000Z',
-      end: new Date(Date.now()).toISOString(),
+      start: minutesOffset(-15),
+      end: fixtureTimeIso,
     });
     const link = domain.queryToLink(query, constraint);
     expect(link.searchParams.get('start')).toEqual('15m');
     expect(link.searchParams.get('end')).toBeFalsy();
-    vi.restoreAllMocks();
   });
 
   it('uses timestamps when end is not close to now', () => {
     const domain = new TraceDomain();
     const query = Query.parse('trace:span:{}');
     const constraint = Constraint.fromAPI({
-      start: '2024-01-01T00:00:00.000Z',
-      end: '2024-01-02T00:00:00.000Z',
+      start: new Date(rangeStartMs).toISOString(),
+      end: new Date(rangeEndMs).toISOString(),
     });
     const link = domain.queryToLink(query, constraint);
-    expect(link.searchParams.get('start')).toEqual(
-      String(new Date('2024-01-01T00:00:00Z').getTime()),
-    );
-    expect(link.searchParams.get('end')).toEqual(
-      String(new Date('2024-01-02T00:00:00Z').getTime()),
-    );
+    expect(link.searchParams.get('start')).toEqual(String(rangeStartMs));
+    expect(link.searchParams.get('end')).toEqual(String(rangeEndMs));
   });
 });
 
@@ -92,8 +93,8 @@ describe('TraceDomain.linkToPeriod', () => {
 
   it('parses timestamps to Range', () => {
     const domain = new TraceDomain();
-    const start = new Date('2024-01-01T00:00:00Z');
-    const end = new Date('2024-01-02T00:00:00Z');
+    const start = new Date(rangeStartMs);
+    const end = new Date(rangeEndMs);
     const link = new URIRef(`observe/traces?start=${start.getTime()}&end=${end.getTime()}`);
     const period = domain.linkToPeriod(link);
     expect(period).toBeDefined();
@@ -111,8 +112,8 @@ describe('TraceDomain.linkToPeriod', () => {
 
   it('defaults end to now when end param is missing', () => {
     const domain = new TraceDomain();
-    const start = new Date('2024-01-01T00:00:00Z');
-    const link = new URIRef(`observe/traces?start=${start.getTime()}`);
+    const start = new Date(rangeStartMs);
+    const link = new URIRef(`observe/traces?start=${rangeStartMs}`);
     const period = domain.linkToPeriod(link);
     expect(Duration.isDuration(period!)).toBe(false);
     const [pStart] = period!.startEnd();
@@ -127,8 +128,7 @@ describe('TraceDomain.linkToPeriod', () => {
 
   it('returns undefined for an unparseable end param', () => {
     const domain = new TraceDomain();
-    const start = new Date('2024-01-01T00:00:00Z');
-    const link = new URIRef(`observe/traces?start=${start.getTime()}&end=not-a-date`);
+    const link = new URIRef(`observe/traces?start=${rangeStartMs}&end=not-a-date`);
     expect(domain.linkToPeriod(link)).toBeUndefined();
   });
 });

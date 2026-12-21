@@ -8,6 +8,7 @@ import { NumberParam, QueryParamProvider, useQueryParams } from 'use-query-param
 import { TimeRangeSelect } from '@/shared/components/TimeRangeSelect';
 import { QueryParams } from '@/shared/constants/query-params';
 import { TimeRangeParam } from '@/shared/constants/timespan';
+import { daysOffset, fixtureTimeIso, toDate } from '@/shared/test-utils/fixture-time';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
 const QUERY_PARAMS_TEST_ID = 'time-range-query-params';
@@ -68,12 +69,12 @@ describe('shared time-range selector', () => {
       fireEvent.click(screen.getByRole('option', { name: 'Custom time range' })),
     );
     expect(screen.getByRole('dialog')).toBeTruthy();
-    const [fromDate, toDate] = dateInputs();
+    const [fromDate, endDate] = dateInputs();
     fireEvent.change(fromDate, {
-      target: { value: '2026-09-29' },
+      target: { value: toDate(fixtureTimeIso) },
     });
-    fireEvent.change(toDate, {
-      target: { value: '2026-09-30' },
+    fireEvent.change(endDate, {
+      target: { value: toDate(daysOffset(1)) },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -84,8 +85,9 @@ describe('shared time-range selector', () => {
   });
 
   it('restores a custom range from the shared query params', async () => {
-    const endTime = Date.parse('2026-09-30T12:00:00.000Z');
-    renderWithQueryParams(`/dashboard?timeRange=3600000&endTime=${endTime}`, <TimeRangeSelect />);
+    const date = toDate(fixtureTimeIso);
+    const endTimeMs = Date.parse(`${date}T12:00:00`);
+    renderWithQueryParams(`/dashboard?timeRange=3600000&endTime=${endTimeMs}`, <TimeRangeSelect />);
 
     await act(async () =>
       fireEvent.click(screen.getByRole('button', { name: 'Custom time range' })),
@@ -94,8 +96,8 @@ describe('shared time-range selector', () => {
       fireEvent.click(screen.getByRole('option', { name: 'Custom time range' })),
     );
     expect(screen.getByRole('dialog')).toBeTruthy();
-    const [fromDate, toDate] = dateInputs();
-    expect(fromDate.value).toBe('2026-09-30');
-    expect(toDate.value).toBe('2026-09-30');
+    const [fromDate, endDate] = dateInputs();
+    expect(fromDate.value, 'The restored range should start on the selected date').toBe(date);
+    expect(endDate.value, 'The restored range should end on the selected date').toBe(date);
   });
 });

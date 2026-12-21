@@ -9,6 +9,7 @@ import { NumberParam } from 'use-query-params';
 import { QueryBrowser } from '@/shared/components/query-browser/QueryBrowser';
 import { queryBrowserSetTimespan } from '@/shared/store/actions';
 import { defaultObserveState } from '@/shared/store/store';
+import { fixtureTimeMs } from '@/shared/test-utils/fixture-time';
 
 const fetchJSON = vi.hoisted(() => vi.fn<(url: string) => Promise<unknown>>());
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
@@ -35,14 +36,14 @@ afterEach(() => {
 
 it.each([
   { search: '?endTime=0', expectedEnd: 0, requestCount: 1 },
-  { search: '?endTime=', expectedEnd: 1700000000000, requestCount: 2 },
-  { search: '?endTime=abc', expectedEnd: 1700000000000, requestCount: 2 },
-  { search: '?endTime=Infinity', expectedEnd: 1700000000000, requestCount: 2 },
+  { search: '?endTime=', expectedEnd: fixtureTimeMs, requestCount: 2 },
+  { search: '?endTime=abc', expectedEnd: fixtureTimeMs, requestCount: 2 },
+  { search: '?endTime=Infinity', expectedEnd: fixtureTimeMs, requestCount: 2 },
 ])(
   'uses the expected range and polling for $search',
   async ({ search, expectedEnd, requestCount }) => {
     vi.useFakeTimers();
-    vi.setSystemTime(1700000000000);
+    vi.setSystemTime(fixtureTimeMs);
     const fixedEndTime = NumberParam.decode(new URLSearchParams(search).get('endTime'));
     fetchJSON.mockResolvedValue({
       data: { result: [{ metric: {}, values: [[0, '1']] }] },

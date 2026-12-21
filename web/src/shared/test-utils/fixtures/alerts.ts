@@ -5,6 +5,8 @@ import {
   RuleStates,
 } from '@openshift-console/dynamic-plugin-sdk';
 
+import { fixtureTimeIso } from '@/shared/test-utils/fixture-time';
+
 export const alertFixtures: Alert[] = [
   {
     name: 'Alert1',
@@ -91,7 +93,7 @@ export const alertFixtures: Alert[] = [
     instance: 'instance-13',
   },
 ].map(({ name, severity, namespace, instance }) => ({
-  activeAt: '2026-01-01T00:00:00Z',
+  activeAt: fixtureTimeIso,
   annotations: {
     description: 'This is a long alert description that should wrap within its column.',
     runbook_url: 'https://example.com/runbook',

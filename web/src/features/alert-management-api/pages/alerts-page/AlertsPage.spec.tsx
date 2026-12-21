@@ -10,6 +10,12 @@ import { AlertManagementAlertsPage } from '@/features/alert-management-api/pages
 import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
 import { getAlertDetailsSearch } from '@/features/alert-management-api/utils/urls';
 import { DataTestIDs } from '@/shared/constants/data-test';
+import {
+  daysOffset,
+  fixtureTimeIso,
+  fixtureTimeMs,
+  toDate,
+} from '@/shared/test-utils/fixture-time';
 import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
@@ -665,12 +671,14 @@ it('resets pagination when filters change without dropping other URL state', () 
 });
 
 it('clears selected filters and firing-time query state', () => {
+  const filters = new URLSearchParams({
+    severity: 'critical',
+    name: 'Alert1',
+    timeRange: '3600000',
+    endTime: String(fixtureTimeMs),
+  });
   render(
-    <MemoryRouter
-      initialEntries={[
-        '/monitoring/v2/alerts?severity=critical&name=Alert1&timeRange=3600000&endTime=1790000000000',
-      ]}
-    >
+    <MemoryRouter initialEntries={[`/monitoring/v2/alerts?${filters}`]}>
       <AlertsPage />
       <Query />
     </MemoryRouter>,
@@ -985,13 +993,13 @@ it('selects a firing-time preset and a validated custom range from the toolbar',
   const to = document.getElementById(
     DataTestIDs.TimeRangeSelect.CustomRangeToInput,
   ) as HTMLInputElement;
-  fireEvent.change(from, { target: { value: '2026-09-29' } });
-  fireEvent.change(to, { target: { value: '2026-09-28' } });
+  fireEvent.change(from, { target: { value: toDate(fixtureTimeIso) } });
+  fireEvent.change(to, { target: { value: toDate(daysOffset(-1)) } });
   expect(
     screen.getByRole('button', { name: 'Save' }).getAttribute('aria-disabled'),
     'A custom range ending before it starts should not be saveable',
   ).toBe('true');
-  fireEvent.change(to, { target: { value: '2026-09-30' } });
+  fireEvent.change(to, { target: { value: toDate(daysOffset(1)) } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
   const params = queryParams();

@@ -21,6 +21,7 @@ import {
   GetRulesResponse,
   PrometheusAlert,
 } from '@/shared/clients/alert-management-api/generated/api';
+import { fixtureTimeIso } from '@/shared/test-utils/fixture-time';
 import { getAlertmanagerSilencesUrl } from '@/shared/utils/utils';
 
 const mocks = vi.hoisted(() => ({
@@ -58,7 +59,7 @@ const makeRule = (overrides: Partial<RuleResponse> = {}): RuleResponse => ({
   alerts: [],
   health: 'ok',
   evaluationTime: 0,
-  lastEvaluation: '2026-01-01T00:00:00Z',
+  lastEvaluation: fixtureTimeIso,
   ...overrides,
 });
 const makeAlert = (overrides: Partial<PrometheusAlert> = {}): PrometheusAlert => ({
@@ -74,7 +75,7 @@ const makeAlert = (overrides: Partial<PrometheusAlert> = {}): PrometheusAlert =>
   },
   annotations: { summary: 'Example alert' },
   state: 'firing',
-  activeAt: '2026-01-01T00:00:00Z',
+  activeAt: fixtureTimeIso,
   value: '1',
   alertComponent: 'Compute',
   ...overrides,
@@ -88,7 +89,7 @@ const rulesResponse = (...rules: RuleResponse[]): GetRulesResponse => ({
         interval: 30,
         limit: 0,
         evaluationTime: 0,
-        lastEvaluation: '2026-01-01T00:00:00Z',
+        lastEvaluation: fixtureTimeIso,
         rules,
       },
     ],

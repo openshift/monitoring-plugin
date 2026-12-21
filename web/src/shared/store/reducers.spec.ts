@@ -14,6 +14,7 @@ import {
 } from '@/shared/store/actions';
 import monitoringReducer from '@/shared/store/reducers';
 import { defaultObserveState } from '@/shared/store/store';
+import { minutesOffset } from '@/shared/test-utils/fixture-time';
 
 describe('monitoringReducer', () => {
   it('reuses one cloned rule for multiple alerts with the same source and rule ID', () => {
@@ -47,12 +48,12 @@ describe('monitoringReducer', () => {
     const silence = {
       comment: 'maintenance',
       createdBy: 'admin',
-      endsAt: '2030-01-01T00:00:00Z',
+      endsAt: minutesOffset(60),
       id: 'silence-id',
       matchers: [{ isEqual: true, isRegex: false, name: 'alertname', value: 'HighCPU' }],
-      startsAt: '2020-01-01T00:00:00Z',
+      startsAt: minutesOffset(-60),
       status: { state: SilenceStates.Active },
-      updatedAt: '2020-01-01T00:00:00Z',
+      updatedAt: minutesOffset(-60),
     } as Silence;
 
     let state = monitoringReducer(

@@ -1,13 +1,16 @@
 import { Silence, SilenceStates } from '@openshift-console/dynamic-plugin-sdk';
 
+import { fixtureTimeIso, toDate } from '@/shared/test-utils/fixture-time';
 import { getSilenceFormDefaults } from '@/shared/utils/alerts/get-silence-form-defaults';
+
+const fixtureDate = toDate(fixtureTimeIso);
 
 const makeSilence = (state: SilenceStates): Silence => ({
   id: 'silence-example',
   comment: 'Investigating',
   createdBy: 'test-user',
-  startsAt: new Date(2026, 0, 1, 9, 5, 3).toISOString(),
-  endsAt: new Date(2026, 0, 1, 11, 5, 3).toISOString(),
+  startsAt: new Date(`${fixtureDate}T09:05:03`).toISOString(),
+  endsAt: new Date(`${fixtureDate}T11:05:03`).toISOString(),
   matchers: [{ name: 'namespace', value: 'team-.*', isEqual: true, isRegex: true }],
   status: { state },
   firingAlerts: [],
@@ -23,8 +26,8 @@ it.each([SilenceStates.Active, SilenceStates.Pending])(
       id: silence.id,
       comment: silence.comment,
       createdBy: silence.createdBy,
-      startsAt: '2026/01/01 09:05:03',
-      endsAt: '2026/01/01 11:05:03',
+      startsAt: `${fixtureDate.replaceAll('-', '/')} 09:05:03`,
+      endsAt: `${fixtureDate.replaceAll('-', '/')} 11:05:03`,
       matchers: silence.matchers,
     });
     expect(silence).toEqual(original);

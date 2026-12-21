@@ -3,6 +3,7 @@ import { AlertSeverity, AlertStates } from '@openshift-console/dynamic-plugin-sd
 import { makeManagedAlert } from '@/features/alert-management-api/tests/utils/object-factories';
 import { AggregatedAlert } from '@/features/alert-management-api/types/types';
 import { sortAlerts } from '@/features/alert-management-api/utils/sort-alerts';
+import { minutesOffset } from '@/shared/test-utils/fixture-time';
 
 const row = (
   name: string,
@@ -95,9 +96,9 @@ describe('alert management sort', () => {
 
   it('sorts by the earliest firing time in each aggregate', () => {
     const firingRows = [
-      { ...rows[0], alerts: [makeManagedAlert({ activeAt: '2026-01-03T00:00:00Z' })] },
-      { ...rows[1], alerts: [makeManagedAlert({ activeAt: '2026-01-01T00:00:00Z' })] },
-      { ...rows[2], alerts: [makeManagedAlert({ activeAt: '2026-01-02T00:00:00Z' })] },
+      { ...rows[0], alerts: [makeManagedAlert({ activeAt: minutesOffset(-10) })] },
+      { ...rows[1], alerts: [makeManagedAlert({ activeAt: minutesOffset(-30) })] },
+      { ...rows[2], alerts: [makeManagedAlert({ activeAt: minutesOffset(-20) })] },
     ];
 
     expect(

@@ -10,6 +10,7 @@ import {
 import { ManagedAlert } from '@/features/alert-management-api/types/types';
 import { aggregateAlerts, getAlertStableKey } from '@/features/alert-management-api/utils/alerts';
 import { defaultAlertSort, sortAlerts } from '@/features/alert-management-api/utils/sort-alerts';
+import { minutesOffset } from '@/shared/test-utils/fixture-time';
 
 const makeGroupAlert = (name: string, overrides: Partial<ManagedAlert> = {}) =>
   makeManagedAlert({
@@ -100,8 +101,8 @@ describe('groupAlerts', () => {
 
   it('assigns distinct row keys to alerts sharing a selection key across input and sort changes', () => {
     const alerts = [
+      makeGroupAlert('Same', { activeAt: minutesOffset(-1) }),
       makeGroupAlert('Same'),
-      makeGroupAlert('Same', { activeAt: '2026-01-02T00:00:00Z' }),
     ];
     const first = groupAlerts(alerts, AlertGroupBy.None, false, defaultAlertSort)[0];
     const second = groupAlerts([...alerts].reverse(), AlertGroupBy.None, false, {

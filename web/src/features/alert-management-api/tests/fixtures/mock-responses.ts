@@ -11,9 +11,7 @@ import {
   GetAlertsResponse,
   GetRulesResponse,
 } from '@/shared/clients/alert-management-api/generated/api';
-
-const mockTime = Date.now();
-const minutesAgo = (minutes: number) => new Date(mockTime - minutes * 60_000).toISOString();
+import { fixtureTimeIso, minutesOffset } from '@/shared/test-utils/fixture-time';
 
 const alertNames = [
   'WorkloadCPUHigh',
@@ -55,7 +53,7 @@ const namespaceRules = {
     {
       alerts: [
         {
-          activeAt: minutesAgo(12),
+          activeAt: minutesOffset(-12),
           annotations: { summary: 'The checkout service is unavailable.' },
           labels: {
             alertname: 'ServiceUnavailable',
@@ -76,7 +74,7 @@ const namespaceRules = {
     {
       alerts: [
         {
-          activeAt: minutesAgo(8),
+          activeAt: minutesOffset(-8),
           annotations: { summary: 'The payments service has high latency.' },
           labels: {
             alertname: 'HighRequestLatency',
@@ -99,7 +97,7 @@ const namespaceRules = {
       return {
         alerts: [
           {
-            activeAt: minutesAgo(index * 40 + 3),
+            activeAt: minutesOffset(-(index * 40 + 3)),
             annotations: { summary: `${name} is firing.` },
             labels: {
               alertname: name,
@@ -121,7 +119,7 @@ const namespaceRules = {
     }),
     {
       alerts: Array.from({ length: 6 }, (_, index) => ({
-        activeAt: minutesAgo(index + 1),
+        activeAt: minutesOffset(-index - 1),
         annotations: { summary: 'Requests to the API are slow.' },
         labels: {
           alertname: 'RepeatedRequestLatency',
@@ -161,7 +159,7 @@ export const getMockRulesResponse = (): GetRulesResponse => {
           interval: 30,
           limit: 0,
           evaluationTime: 0,
-          lastEvaluation: new Date(mockTime).toISOString(),
+          lastEvaluation: fixtureTimeIso,
           rules: group.rules.map((rule) => ({
             ...rule,
             type: 'alerting',
@@ -169,7 +167,7 @@ export const getMockRulesResponse = (): GetRulesResponse => {
             keepFiringFor: 0,
             health: 'ok',
             evaluationTime: 0,
-            lastEvaluation: new Date(mockTime).toISOString(),
+            lastEvaluation: fixtureTimeIso,
           })),
         }),
       ),
@@ -215,7 +213,7 @@ export const getMockRulesResponse = (): GetRulesResponse => {
     labels: {},
     health: 'ok',
     evaluationTime: 0,
-    lastEvaluation: new Date(mockTime).toISOString(),
+    lastEvaluation: fixtureTimeIso,
   });
   return response;
 };
@@ -282,7 +280,7 @@ export const getMockAlertsResponse = (): GetAlertsResponse => ({
       rule.alerts.map((alert, index) => ({
         ...alert,
         labels: { ...rule.labels, alertname: rule.name, ...alert.labels },
-        activeAt: alert.activeAt ?? minutesAgo(1),
+        activeAt: alert.activeAt ?? minutesOffset(-1),
         value: String(alert.value ?? ''),
         state: alert.state === 'firing' && index % 2 === 0 ? 'silenced' : alert.state,
         alertRuleId: rule.labels.openshift_io_alert_rule_id,

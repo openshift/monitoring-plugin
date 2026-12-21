@@ -13,6 +13,7 @@ import {
 } from '@/features/alert-management-api/pages/silences-page/tests/SilencesManagementPageTestUtils';
 import { getMockSilencesPageResponse } from '@/features/alert-management-api/tests/fixtures/mock-responses';
 import { DataTestIDs } from '@/shared/constants/data-test';
+import { minutesOffset } from '@/shared/test-utils/fixture-time';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 
 const panel = () => within(screen.getByTestId(DataTestIDs.PageWithSidepanel.Panel));
@@ -23,7 +24,7 @@ beforeEach(resetPageQueries);
 
 it('opens a row, preserves the table state, and restores the selected tab on Back', () => {
   const silence = query.data[0];
-  silence.updatedAt = '2026-01-01T01:01:02Z';
+  silence.updatedAt = minutesOffset(-55);
   silence.comment = 'Planned maintenance';
   const search = 'name=Alert0&state=active&state=pending&refreshInterval=30000';
   mount(`?${search}`);

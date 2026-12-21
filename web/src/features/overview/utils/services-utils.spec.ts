@@ -30,6 +30,7 @@ import {
   isUiPluginInstalled,
   RequirementResources,
 } from '@/features/overview/utils/services-utils';
+import { fixtureTimeIso, minutesOffset } from '@/shared/test-utils/fixture-time';
 
 const cooCSV = (phase = 'Succeeded', message?: string): K8sResourceKind => ({
   metadata: {
@@ -180,11 +181,11 @@ describe('findInstalledOperator', () => {
   it('prefers the newest Succeeded CSV when several match', () => {
     const older: K8sResourceKind = {
       ...cooCSV('Succeeded'),
-      status: { phase: 'Succeeded', lastUpdateTime: '2024-01-01T00:00:00Z' },
+      status: { phase: 'Succeeded', lastUpdateTime: minutesOffset(-60) },
     };
     const newer: K8sResourceKind = {
       ...cooCSV('Succeeded'),
-      status: { phase: 'Succeeded', lastUpdateTime: '2024-06-01T00:00:00Z' },
+      status: { phase: 'Succeeded', lastUpdateTime: fixtureTimeIso },
     };
     expect(findInstalledOperator('cluster-observability-operator', [older, newer])).toBe(newer);
   });
@@ -192,11 +193,11 @@ describe('findInstalledOperator', () => {
   it('falls back to the newest candidate when none have succeeded', () => {
     const installing: K8sResourceKind = {
       ...cooCSV('Installing'),
-      status: { phase: 'Installing', lastUpdateTime: '2024-01-01T00:00:00Z' },
+      status: { phase: 'Installing', lastUpdateTime: minutesOffset(-60) },
     };
     const failed: K8sResourceKind = {
       ...cooCSV('Failed'),
-      status: { phase: 'Failed', lastUpdateTime: '2024-06-01T00:00:00Z' },
+      status: { phase: 'Failed', lastUpdateTime: fixtureTimeIso },
     };
     expect(findInstalledOperator('cluster-observability-operator', [installing, failed])).toBe(
       failed,

@@ -8,6 +8,7 @@ import {
   PollIntervalDropdown,
   TimespanDropdown,
 } from '@/features/legacy-dashboards/components/TimeDropdowns';
+import { daysOffset, fixtureTimeIso, toDate } from '@/shared/test-utils/fixture-time';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
 const Query = () => {
@@ -33,18 +34,19 @@ it('uses the shared timeRange and endTime query params', async () => {
 
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Last 6 hours' })));
   await act(async () => fireEvent.click(screen.getByRole('option', { name: 'Custom time range' })));
-  fireEvent.change(screen.getByLabelText(/^From\b/), {
-    target: { value: '2026-09-29' },
-  });
-  fireEvent.change(screen.getByLabelText(/^To\b/), {
-    target: { value: '2026-09-30' },
-  });
+  const fromDate = toDate(fixtureTimeIso);
+  const endDate = toDate(daysOffset(1));
+  fireEvent.change(screen.getByLabelText(/^From\b/), { target: { value: fromDate } });
+  fireEvent.change(screen.getByLabelText(/^To\b/), { target: { value: endDate } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   const params = queryParams();
-  const from = new Date(2026, 8, 29, 0, 0).getTime();
-  const to = new Date(2026, 8, 30, 23, 59).getTime();
-  expect(Number(params.get('endTime'))).toBe(to);
-  expect(Number(params.get('timeRange'))).toBe(to - from);
+  const fromMs = Date.parse(`${fromDate}T00:00:00`);
+  const toMs = Date.parse(`${endDate}T23:59:00`);
+  expect(Number(params.get('endTime')), 'The URL should contain the selected end time').toBe(toMs);
+  expect(
+    Number(params.get('timeRange')),
+    'The URL should contain the selected range duration',
+  ).toBe(toMs - fromMs);
 });
 
 it('sets the refreshInterval query param when selecting 15 seconds', async () => {

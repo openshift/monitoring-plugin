@@ -2,6 +2,17 @@
 import { LogDomain } from '@/features/troubleshooting/korrel8r/log';
 import { Constraint, Query, URIRef } from '@/features/troubleshooting/korrel8r/types';
 import { Duration, Unit } from '@/features/troubleshooting/utils/time';
+import { fixtureTimeIso, fixtureTimeMs, minutesOffset } from '@/shared/test-utils/fixture-time';
+
+const rangeStartMs = fixtureTimeMs - 2 * Unit.DAY;
+const rangeEndMs = fixtureTimeMs - Unit.DAY;
+const rangeConstraint = {
+  start: new Date(rangeStartMs).toISOString(),
+  end: new Date(rangeEndMs).toISOString(),
+};
+
+beforeEach(() => vi.setSystemTime(fixtureTimeMs));
+afterEach(() => vi.useRealTimers());
 
 beforeAll(() => {
   // Mock API pod resource for pod log queries.
@@ -135,16 +146,13 @@ describe('LogDomain.queryToLink', () => {
   ])('$query', ({ query, q, tenant }) => {
     const got = new LogDomain().queryToLink(
       Query.parse(query),
-      Constraint.fromAPI({
-        start: '2025-03-25T10:00:00.000Z',
-        end: '2025-03-25T22:00:00.000Z',
-      }),
+      Constraint.fromAPI(rangeConstraint),
     );
     const want = new URIRef('monitoring/logs', {
       q,
       tenant,
-      start: 1742896800000,
-      end: 1742940000000,
+      start: rangeStartMs,
+      end: rangeEndMs,
     });
     expect(got.toString()).toEqual(want.toString());
   });
@@ -181,33 +189,23 @@ describe('expected errors', () => {
 
 describe('LogDomain.queryToLink with duration constraint', () => {
   it('uses now-Xm format when end is close to now', () => {
-    vi.spyOn(Date, 'now').mockReturnValue(new Date('2024-01-01T12:00:00Z').getTime());
     const domain = new LogDomain();
     const query = Query.parse('log:infrastructure:{kubernetes_namespace_name="default"}');
     const constraint = Constraint.fromAPI({
-      start: '2024-01-01T11:45:00.000Z',
-      end: new Date(Date.now()).toISOString(),
+      start: minutesOffset(-15),
+      end: fixtureTimeIso,
     });
     const link = domain.queryToLink(query, constraint);
     expect(link.searchParams.get('start')).toEqual('now-15m');
     expect(link.searchParams.get('end')).toEqual('now');
-    vi.restoreAllMocks();
   });
 
   it('uses timestamps when end is not close to now', () => {
     const domain = new LogDomain();
     const query = Query.parse('log:infrastructure:{kubernetes_namespace_name="default"}');
-    const constraint = Constraint.fromAPI({
-      start: '2024-01-01T00:00:00.000Z',
-      end: '2024-01-02T00:00:00.000Z',
-    });
-    const link = domain.queryToLink(query, constraint);
-    expect(link.searchParams.get('start')).toEqual(
-      String(new Date('2024-01-01T00:00:00Z').getTime()),
-    );
-    expect(link.searchParams.get('end')).toEqual(
-      String(new Date('2024-01-02T00:00:00Z').getTime()),
-    );
+    const link = domain.queryToLink(query, Constraint.fromAPI(rangeConstraint));
+    expect(link.searchParams.get('start')).toEqual(String(rangeStartMs));
+    expect(link.searchParams.get('end')).toEqual(String(rangeEndMs));
   });
 });
 
@@ -224,8 +222,8 @@ describe('LogDomain.linkToPeriod', () => {
 
   it('parses timestamps to Range', () => {
     const domain = new LogDomain();
-    const start = new Date('2024-01-01T00:00:00Z');
-    const end = new Date('2024-01-02T00:00:00Z');
+    const start = new Date(rangeStartMs);
+    const end = new Date(rangeEndMs);
     const link = new URIRef(`monitoring/logs?start=${start.getTime()}&end=${end.getTime()}`);
     const period = domain.linkToPeriod(link);
     expect(period).toBeDefined();
@@ -243,8 +241,8 @@ describe('LogDomain.linkToPeriod', () => {
 
   it('defaults end to now when end param is missing', () => {
     const domain = new LogDomain();
-    const start = new Date('2024-01-01T00:00:00Z');
-    const link = new URIRef(`monitoring/logs?start=${start.getTime()}`);
+    const start = new Date(rangeStartMs);
+    const link = new URIRef(`monitoring/logs?start=${rangeStartMs}`);
     const period = domain.linkToPeriod(link);
     expect(Duration.isDuration(period!)).toBe(false);
     const [pStart] = period!.startEnd();
@@ -259,8 +257,7 @@ describe('LogDomain.linkToPeriod', () => {
 
   it('returns undefined for an unparseable end param', () => {
     const domain = new LogDomain();
-    const start = new Date('2024-01-01T00:00:00Z');
-    const link = new URIRef(`monitoring/logs?start=${start.getTime()}&end=not-a-date`);
+    const link = new URIRef(`monitoring/logs?start=${rangeStartMs}&end=not-a-date`);
     expect(domain.linkToPeriod(link)).toBeUndefined();
   });
 });
