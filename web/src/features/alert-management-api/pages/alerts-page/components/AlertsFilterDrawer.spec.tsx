@@ -4,16 +4,16 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { AlertsFilterDrawer } from '@/features/alert-management-api/pages/alerts-page/components/AlertsFilterDrawer';
 import { defaultAlertFilters, toManagedAlert } from '@/features/alert-management-api/utils/alerts';
-import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
+import { findFirstSdkAlert } from '@/shared/test-utils/alert/fixtures/alerts';
 import { getSeverityColors } from '@/shared/utils/alerts/formatting';
 
-const testAlerts = alertFixtures.map(toManagedAlert);
+const paymentsAlert = toManagedAlert(findFirstSdkAlert('HighRequestLatency'));
 
 it('dims only unselected severities while keeping them clickable', () => {
   const onChange = vi.fn();
   const alerts = ['critical', 'warning', 'info'].map((severity) => ({
-    ...testAlerts[4],
-    labels: { ...testAlerts[4].labels, severity },
+    ...paymentsAlert,
+    labels: { ...paymentsAlert.labels, severity },
   }));
   const props = { alerts, onChange, onClose: vi.fn() };
   const { rerender } = render(<AlertsFilterDrawer {...props} filters={defaultAlertFilters} />);
@@ -56,8 +56,8 @@ it('dims only unselected severities while keeping them clickable', () => {
 it('preserves multiple namespace selections', async () => {
   const onChange = vi.fn();
   const namespaces = [
-    testAlerts[4],
-    { ...testAlerts[4], labels: { ...testAlerts[4].labels, namespace: 'team-b' } },
+    paymentsAlert,
+    { ...paymentsAlert, labels: { ...paymentsAlert.labels, namespace: 'team-b' } },
   ];
   const { rerender } = render(
     <AlertsFilterDrawer
@@ -78,7 +78,7 @@ it('preserves multiple namespace selections', async () => {
   fireEvent.change(search, { target: { value: 'TEAM' } });
   expect(screen.getByText('team-b (1)'), 'namespace search should match team-b').toBeDefined();
   expect(
-    screen.queryByText('workloads (1)'),
+    screen.queryByText('payments (1)'),
     'namespace search should hide non-matching namespaces',
   ).toBeNull();
   fireEvent.change(search, { target: { value: 'missing' } });
@@ -87,7 +87,7 @@ it('preserves multiple namespace selections', async () => {
     'an unmatched namespace search should show an empty state',
   ).toBeDefined();
   fireEvent.change(search, { target: { value: '' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'workloads (1)' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'payments (1)' }));
   const selected = onChange.mock.lastCall[0];
   rerender(
     <AlertsFilterDrawer
@@ -98,7 +98,7 @@ it('preserves multiple namespace selections', async () => {
     />,
   );
   expect(
-    screen.getByRole('button', { name: 'workloads' }),
+    screen.getByRole('button', { name: 'payments' }),
     'the selected namespace should appear as a filter',
   ).toBeDefined();
   fireEvent.click(screen.getByRole('checkbox', { name: 'team-b (1)' }));
@@ -106,7 +106,7 @@ it('preserves multiple namespace selections', async () => {
   expect(
     onChange.mock.lastCall[0].namespace,
     'both selected namespaces should remain in the filter',
-  ).toEqual(['workloads', 'team-b']);
+  ).toEqual(['payments', 'team-b']);
   rerender(
     <AlertsFilterDrawer
       alerts={namespaces}
@@ -119,16 +119,16 @@ it('preserves multiple namespace selections', async () => {
     screen.getByRole('button', { name: 'Select namespaces (2)' }),
     'the namespace control should show two selected values',
   ).toBeDefined();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'workloads (1)' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'payments (1)' }));
   expect(
     onChange.mock.lastCall[0].namespace,
-    'deselecting workloads should leave team-b selected',
+    'deselecting payments should leave team-b selected',
   ).toEqual(['team-b']);
 });
 
 it('uses dropdowns for alert filters other than severity and scope', async () => {
   const onChange = vi.fn();
-  const managedAlerts = [testAlerts[4]];
+  const managedAlerts = [paymentsAlert];
   const { rerender } = render(
     <AlertsFilterDrawer
       alerts={managedAlerts}

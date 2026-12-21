@@ -11,12 +11,10 @@ import {
   parseSilenceColumns,
   sortSilences,
 } from '@/features/alert-management-api/pages/silences-page/utils/silences';
-import { getMockSilencesPageResponse } from '@/features/alert-management-api/tests/fixtures/mock-responses';
-import {
-  makeAlert,
-  makeManagedSilence,
-} from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedSilence } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import { toManagedSilence } from '@/features/alert-management-api/utils/silences';
+import { createMockAlertManagementBackend } from '@/shared/test-utils/alert/mock-alert-management-backend';
+import { makeAlert } from '@/shared/test-utils/alert/utils/object-factories';
 import { daysOffset, minutesOffset } from '@/shared/test-utils/fixture-time';
 
 it('filters managed silences by name and all three backend states', () => {
@@ -60,43 +58,58 @@ it('filters managed silences by name and all three backend states', () => {
 });
 
 it('filters namespaces and states with OR, labels with AND, and combines filter categories', () => {
-  const silences = getMockSilencesPageResponse().map(toManagedSilence);
-  const ids = (filters: Partial<typeof defaultSilenceFilters>) =>
-    filterSilences(silences, { ...defaultSilenceFilters, ...filters }).map(({ id }) => id);
+  const silences = createMockAlertManagementBackend().getSilences().map(toManagedSilence);
+  const names = (filters: Partial<typeof defaultSilenceFilters>) =>
+    filterSilences(silences, { ...defaultSilenceFilters, ...filters })
+      .map(({ name }) => name)
+      .sort();
   expect(
-    ids({ namespace: ['payments', 'logging'] }),
+    names({ namespace: ['production', 'payments'] }),
     'Namespace choices should be combined with OR',
-  ).toEqual(['0', '1', '2']);
-  expect(ids({ state: ['active', 'pending'] }), 'State choices should be combined with OR').toEqual(
-    ['0', '1', '2', '3', '4'],
-  );
-  expect(
-    ids({ labels: ['team=sre', 'env!=dev'] }),
-    'Label choices should be combined with AND',
-  ).toEqual(['0']);
-  expect(
-    ids({ scope: ['Cluster'] }),
-    'Cluster scope should exclude silences with namespace matchers',
-  ).toEqual(['3', '4']);
-  expect(ids({ scope: ['Namespace'] }), 'Namespace scope should exclude cluster silences').toEqual([
-    '0',
-    '1',
-    '2',
+  ).toEqual([
+    'HighRequestLatency',
+    'ServiceUnavailable',
+    'WorkloadPaymentServiceRequestQueueAgeAboveThreshold',
   ]);
   expect(
-    ids({ namespace: ['logging'], state: ['pending'] }),
+    names({ state: ['active', 'pending'] }),
+    'State choices should be combined with OR',
+  ).toHaveLength(6);
+  expect(
+    names({ labels: ['team=application', 'environment!=dev'] }),
+    'Label choices should be combined with AND',
+  ).toEqual(['ServiceUnavailable']);
+  expect(
+    names({ labels: ['pod!~api-(2|4)'] }),
+    'The label filter should preserve the negated regex operator',
+  ).toEqual(['RepeatedRequestLatency']);
+  expect(
+    names({ scope: ['Cluster'] }),
+    'Cluster scope should exclude silences with namespace matchers',
+  ).toEqual(['AlertmanagerReceiversNotConfigured', 'RepeatedRequestLatency']);
+  expect(
+    names({ scope: ['Namespace'] }),
+    'Namespace scope should exclude cluster silences',
+  ).toEqual([
+    'HighRequestLatency',
+    'ServiceUnavailable',
+    'Watchdog',
+    'WorkloadPaymentServiceRequestQueueAgeAboveThreshold',
+  ]);
+  expect(
+    names({ namespace: ['production'], state: ['pending'] }),
     'Namespace and state categories should both match',
   ).toEqual([]);
   expect(
-    ids({
-      namespace: ['payments'],
-      labels: ['team=sre'],
+    names({
+      namespace: ['production'],
+      labels: ['team=application'],
       scope: ['Namespace'],
       state: ['active'],
-      name: 'ALERT0',
+      name: 'SERVICE',
     }),
     'All filter categories should be applied together',
-  ).toEqual(['0']);
+  ).toEqual(['ServiceUnavailable']);
 });
 
 it.each([

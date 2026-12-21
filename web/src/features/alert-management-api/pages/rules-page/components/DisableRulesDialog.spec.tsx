@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { DisableRulesDialog } from '@/features/alert-management-api/pages/rules-page/components/DisableRulesDialog';
-import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
 import type { BulkUpdateAlertRulesResponse } from '@/shared/clients/alert-management-api/generated/api';
 

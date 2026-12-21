@@ -8,10 +8,10 @@ import {
   defaultRuleColumns,
   toManagedRule,
 } from '@/features/alert-management-api/pages/rules-page/utils/rules';
-import { testRules } from '@/features/alert-management-api/tests/fixtures/rules-test-data';
 import { defaultRuleSort } from '@/features/alert-management-api/utils/sort-rules';
+import { createSdkRules } from '@/shared/test-utils/alert/fixtures/rules';
 
-const rules = testRules.map(toManagedRule);
+const rules = createSdkRules().map(toManagedRule);
 
 function renderHeader(props: Partial<ComponentProps<typeof RulesTableHeader>> = {}) {
   return render(

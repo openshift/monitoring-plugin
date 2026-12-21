@@ -6,8 +6,7 @@ import { QueryParamProvider } from 'use-query-params';
 
 import { RuleDetailsPanel } from '@/features/alert-management-api/pages/rule-details/RuleDetailsPanel';
 import { toManagedRule } from '@/features/alert-management-api/pages/rules-page/utils/rules';
-import { getMockAlertingRulesResponse } from '@/features/alert-management-api/tests/fixtures/mock-responses';
-import { testRules } from '@/features/alert-management-api/tests/fixtures/rules-test-data';
+import { createSdkRules } from '@/shared/test-utils/alert/fixtures/rules';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
 vi.mock('@/shared/components/AlertGraph', () => ({
@@ -22,7 +21,8 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-const rule = toManagedRule(testRules.find(({ name }) => name === 'ServiceUnavailable')!);
+const rules = createSdkRules();
+const rule = toManagedRule(rules.find(({ name }) => name === 'ServiceUnavailable')!);
 
 const prometheusRule = {
   apiVersion: 'monitoring.coreos.com/v1',
@@ -37,7 +37,7 @@ const prometheusRule = {
     groups: [
       {
         name: rule.prometheusRuleName,
-        rules: getMockAlertingRulesResponse()
+        rules: rules
           .filter(
             ({ labels }) =>
               labels.openshift_io_prometheus_rule_name === rule.prometheusRuleName &&

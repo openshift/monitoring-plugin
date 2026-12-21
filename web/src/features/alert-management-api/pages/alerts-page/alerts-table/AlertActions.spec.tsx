@@ -17,7 +17,7 @@ import {
   AGENTIC_RUN_NAMESPACE,
   AGENTIC_RUN_SOURCE_ALERTMANAGER,
 } from '@/shared/hooks/agentic-runs/constants';
-import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
+import { findFirstSdkAlert } from '@/shared/test-utils/alert/fixtures/alerts';
 
 const { check, prefetch, actionService, k8sListItems, accessReview, monitoring, setNamespace } =
   vi.hoisted(() => ({
@@ -54,11 +54,11 @@ beforeEach(() => {
   actionService.mockReturnValue({ actions: [], loaded: true });
 });
 
-const alert = toManagedAlert(alertFixtures[0]);
+const alert = toManagedAlert(findFirstSdkAlert('HighRequestLatency'));
 
 async function renderActions(selectedAlert: ManagedAlert = alert) {
   render(
-    <MemoryRouter initialEntries={['/monitoring/v2/alerts?name=Alert1&alertID=old']}>
+    <MemoryRouter initialEntries={['/monitoring/v2/alerts?name=HighRequestLatency&alertID=old']}>
       <AlertActions alert={selectedAlert} />
     </MemoryRouter>,
   );

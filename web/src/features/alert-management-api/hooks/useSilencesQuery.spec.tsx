@@ -5,8 +5,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 import { useSilencesQuery } from '@/features/alert-management-api/hooks/useSilencesQuery';
-import { makeSilence } from '@/features/alert-management-api/tests/utils/object-factories';
 import { ProjectModel } from '@/shared/console/models';
+import { makeSilence } from '@/shared/test-utils/alert/utils/object-factories';
 import { getAlertmanagerSilencesUrl } from '@/shared/utils/utils';
 
 const mocks = vi.hoisted(() => ({ consoleFetchJSON: vi.fn(), k8sListItems: vi.fn() }));

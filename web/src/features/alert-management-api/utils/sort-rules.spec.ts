@@ -1,4 +1,4 @@
-import { makeManagedRule as makeRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule as makeRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import {
   compareRuleFilterValues,
   defaultRuleSort,

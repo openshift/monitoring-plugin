@@ -10,10 +10,9 @@ import {
   query,
   rerenderPage,
   resetPageQueries,
+  silenceById,
 } from '@/features/alert-management-api/pages/silences-page/tests/SilencesManagementPageTestUtils';
-import { getMockSilencesPageResponse } from '@/features/alert-management-api/tests/fixtures/mock-responses';
 import { DataTestIDs } from '@/shared/constants/data-test';
-import { minutesOffset } from '@/shared/test-utils/fixture-time';
 import { computeAlertFingerprint } from '@/shared/utils/alerts/alert-fingerprint';
 
 const panel = () => within(screen.getByTestId(DataTestIDs.PageWithSidepanel.Panel));
@@ -23,17 +22,19 @@ const field = (label: string) =>
 beforeEach(resetPageQueries);
 
 it('opens a row, preserves the table state, and restores the selected tab on Back', () => {
-  const silence = query.data[0];
-  silence.updatedAt = minutesOffset(-55);
-  silence.comment = 'Planned maintenance';
-  const search = 'name=Alert0&state=active&state=pending&refreshInterval=30000';
+  const silence = silenceById('seed-ServiceUnavailable');
+  const search = 'name=ServiceUnavailable&state=active&state=pending&refreshInterval=30000';
   mount(`?${search}`);
   const table = screen.getByRole('table');
-  fireEvent.click(within(table).getByRole('link', { name: 'Alert0' }));
+  fireEvent.click(within(table).getByRole('link', { name: 'ServiceUnavailable' }));
 
-  expect(currentParams().get('silenceID'), 'The link should select the silence by ID').toBe('0');
-  expect(field('Name'), 'The name should match the selected row').toContain('Alert0');
-  expect(field('Matchers'), 'Negative matchers should retain their operator').toContain('env!=dev');
+  expect(currentParams().get('silenceID'), 'The link should select the silence by ID').toBe(
+    silence.id,
+  );
+  expect(field('Name'), 'The name should match the selected row').toContain('ServiceUnavailable');
+  expect(field('Matchers'), 'Negative matchers should retain their operator').toContain(
+    'environment!=dev',
+  );
   expect(field('State'), 'The lifecycle state should be visible').toContain('Active');
   expect(field('Starts at'), 'Start time should come from the silence').toBe(silence.startsAt);
   expect(field('Ends at'), 'End time should come from the silence').toBe(silence.endsAt);
@@ -46,22 +47,28 @@ it('opens a row, preserves the table state, and restores the selected tab on Bac
 
   fireEvent.click(panel().getByRole('tab', { name: 'Active alerts' }));
   expect(currentParams().get('tab'), 'Active alerts should set the shareable tab').toBe('1');
-  const alert = silence.firingAlerts[0];
+  const alert = managementQueries.alerts.data.data.alerts.find(
+    ({ labels }) => labels.alertname === 'ServiceUnavailable',
+  )!;
   const fingerprint = computeAlertFingerprint(alert.labels);
   const alertLink = panel().getByRole('link', { name: alert.labels.alertname });
   expect(
     alertLink.getAttribute('href'),
     'The alert link should select the exact v2 alert instance',
-  ).toBe(`/monitoring/v2/alerts?alertRuleID=${alert.rule.id}&alertID=${fingerprint}`);
+  ).toBe(`/monitoring/v2/alerts?alertRuleID=${alert.alertRuleId}&alertID=${fingerprint}`);
   expect(panel().getByText('Critical'), 'Severity should accompany the firing alert').toBeDefined();
 
-  fireEvent.click(panel().getByRole('button', { name: `Actions for ${alert.labels.alertname}` }));
+  fireEvent.click(
+    within(alertLink.closest('tr')).getByRole('button', {
+      name: `Actions for ${alert.labels.alertname}`,
+    }),
+  );
   fireEvent.click(screen.getByRole('menuitem', { name: 'View alerting rule' }));
   expect(screen.getByTestId('query').dataset.pathname, 'Rule action should stay in v2').toBe(
     '/monitoring/v2/management/alertrules',
   );
   expect(currentParams().get('alertRuleID'), 'Rule action should select the firing rule').toBe(
-    alert.rule.id,
+    alert.alertRuleId,
   );
   act(() => navigate(-1));
 
@@ -82,15 +89,15 @@ it('opens a row, preserves the table state, and restores the selected tab on Bac
 });
 
 it('shows the empty matcher list in silence details', () => {
-  query.data[0].matchers = [];
-  mount('?silenceID=0');
+  const silence = silenceById('seed-ServiceUnavailable');
+  silence.matchers = [];
+  mount(`?silenceID=${silence.id}`);
   expect(field('Matchers'), 'An empty matcher list should have an explicit label').toBe(
     'No matchers',
   );
 });
 
 it('deep-links to a filtered-out expired silence and offers recreation', () => {
-  query.data = getMockSilencesPageResponse();
   mount('?silenceID=expired&tab=1');
   expect(
     panel().getByText('No Alerts found'),
@@ -136,18 +143,18 @@ it.each(['', 'not-found'])(
 );
 
 it('waits for the invalidated silence list before declaring a newly saved ID missing', () => {
-  const saved = query.data[0];
+  const saved = silenceById('seed-ServiceUnavailable');
   query.data = [];
   query.isFetching = true;
-  const view = mount('?silenceID=0');
+  const view = mount(`?silenceID=${saved.id}`);
   expect(currentParams().get('silenceID'), 'Keep the deep link while refreshing stale data').toBe(
-    '0',
+    saved.id,
   );
   query.data = [saved];
   query.isFetching = false;
   rerenderPage(view);
   expect(field('Name'), 'The refreshed result should open without another click').toContain(
-    'Alert0',
+    'ServiceUnavailable',
   );
   expect(addToast, 'The cached list was not authoritative').not.toHaveBeenCalled();
 });
@@ -155,11 +162,13 @@ it('waits for the invalidated silence list before declaring a newly saved ID mis
 it.each(['alerts', 'rules'] as const)(
   'shows a count skeleton and a list spinner until %s load, then updates the open panel',
   (endpoint) => {
-    const silence = query.data[0];
-    query.data = [{ ...silence, firingAlerts: undefined }];
+    const silence = silenceById('seed-ServiceUnavailable');
+    const loadedData = managementQueries[endpoint].data;
     Object.assign(managementQueries[endpoint], { data: undefined, isLoading: true });
-    const view = mount('?silenceID=0');
-    expect(field('Name'), 'Metadata should not wait for unrelated requests').toContain('Alert0');
+    const view = mount(`?silenceID=${silence.id}`);
+    expect(field('Name'), 'Metadata should not wait for unrelated requests').toContain(
+      'ServiceUnavailable',
+    );
     expect(field('Firing alerts'), 'Pending counts should show the loading skeleton').toBe(
       'Loading firing alerts',
     );
@@ -174,15 +183,14 @@ it.each(['alerts', 'rules'] as const)(
       'Do not show an empty result while loading',
     ).toBeNull();
 
-    Object.assign(managementQueries[endpoint], { data: {}, isLoading: false });
-    query.data = [silence];
+    Object.assign(managementQueries[endpoint], { data: loadedData, isLoading: false });
     rerenderPage(view);
     expect(
       panel().queryByRole('progressbar'),
       'The spinner should disappear when loading completes',
     ).toBeNull();
     expect(
-      panel().getByRole('link', { name: silence.firingAlerts[0].labels.alertname }),
+      panel().getByRole('link', { name: 'ServiceUnavailable' }),
       'The active alerts tab should update without reopening the panel',
     ).toBeDefined();
 

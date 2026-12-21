@@ -1,6 +1,6 @@
 import { AlertSeverity, AlertStates } from '@openshift-console/dynamic-plugin-sdk';
 
-import { makeManagedAlert } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedAlert } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import { AggregatedAlert } from '@/features/alert-management-api/types/types';
 import { sortAlerts } from '@/features/alert-management-api/utils/sort-alerts';
 import { minutesOffset } from '@/shared/test-utils/fixture-time';

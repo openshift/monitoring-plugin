@@ -1,10 +1,6 @@
 import { AlertSeverity, AlertStates } from '@openshift-console/dynamic-plugin-sdk';
 
-import {
-  makeAlert,
-  makeManagedAlert,
-  makeRule,
-} from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedAlert } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import {
   aggregateAlerts,
   defaultAlertFilters,
@@ -12,6 +8,7 @@ import {
   toManagedAlert,
 } from '@/features/alert-management-api/utils/alerts';
 import { compareSeverities } from '@/features/alert-management-api/utils/sort-alerts';
+import { makeAlert, makeRule } from '@/shared/test-utils/alert/utils/object-factories';
 import {
   daysOffset,
   fixtureTimeIso,

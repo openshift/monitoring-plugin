@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react';
 
 import { RuleDetailsTab } from '@/features/alert-management-api/pages/rule-details/components/RuleDetailsTab';
-import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   ...(await vi.importActual('@/shared/test-utils/sdk-const-enums')),

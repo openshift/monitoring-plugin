@@ -1,5 +1,5 @@
 import { getDisableSelection } from '@/features/alert-management-api/pages/rules-page/utils/disable-selection';
-import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
 
 function platformRule(index: number, overrides?: Partial<ManagedRule>) {

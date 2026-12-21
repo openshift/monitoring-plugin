@@ -3,13 +3,11 @@ import {
   groupAlerts,
   paginateAlertGroups,
 } from '@/features/alert-management-api/pages/alerts-page/utils/group-alerts';
-import {
-  makeManagedAlert,
-  makeRule,
-} from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedAlert } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import { ManagedAlert } from '@/features/alert-management-api/types/types';
 import { aggregateAlerts, getAlertStableKey } from '@/features/alert-management-api/utils/alerts';
 import { defaultAlertSort, sortAlerts } from '@/features/alert-management-api/utils/sort-alerts';
+import { makeRule } from '@/shared/test-utils/alert/utils/object-factories';
 import { minutesOffset } from '@/shared/test-utils/fixture-time';
 
 const makeGroupAlert = (name: string, overrides: Partial<ManagedAlert> = {}) =>

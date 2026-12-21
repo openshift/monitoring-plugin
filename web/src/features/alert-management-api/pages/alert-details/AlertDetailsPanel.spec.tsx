@@ -6,7 +6,7 @@ import { QueryParamProvider } from 'use-query-params';
 
 import { AlertDetailsPanel } from '@/features/alert-management-api/pages/alert-details/AlertDetailsPanel';
 import { toManagedAlert } from '@/features/alert-management-api/utils/alerts';
-import { alertFixtures } from '@/shared/test-utils/fixtures/alerts';
+import { findFirstSdkAlert } from '@/shared/test-utils/alert/fixtures/alerts';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
 vi.mock('@/shared/hooks/agentic-runs/useAgenticRunCheck', () => ({
@@ -37,7 +37,7 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
   Timestamp: ({ timestamp }: { timestamp: string }) => <span>{timestamp}</span>,
 }));
 
-const alert = toManagedAlert(alertFixtures[0]);
+const alert = toManagedAlert(findFirstSdkAlert('HighRequestLatency'));
 
 function MemoryRouter({ children, ...props }: ComponentProps<typeof BaseMemoryRouter>) {
   return (

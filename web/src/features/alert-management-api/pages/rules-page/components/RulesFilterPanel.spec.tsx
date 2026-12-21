@@ -6,7 +6,7 @@ import { I18nextProvider } from 'react-i18next';
 import { RulesFilterPanel } from '@/features/alert-management-api/pages/rules-page/components/RulesFilterPanel';
 import * as ruleFilterOptions from '@/features/alert-management-api/pages/rules-page/utils/rule-filter-options';
 import { defaultRuleFilters } from '@/features/alert-management-api/pages/rules-page/utils/rules';
-import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import { createTestI18n } from '@/shared/test-utils/create-test-i18n';
 
 it('updates severity using rule-specific controls and preserves other filters', () => {

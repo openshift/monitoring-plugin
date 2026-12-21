@@ -1,12 +1,12 @@
-import { Silence, SilenceStates } from '@openshift-console/dynamic-plugin-sdk';
+import type { Silence } from '@openshift-console/dynamic-plugin-sdk';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { QueryParamProvider } from 'use-query-params';
 
 import { SilencesManagementPage } from '@/features/alert-management-api/pages/silences-page/SilencesManagementPage';
-import { getMockSilencesPageResponse } from '@/features/alert-management-api/tests/fixtures/mock-responses';
-import { toManagedSilence } from '@/features/alert-management-api/utils/silences';
+import { createMockAlertManagementBackend } from '@/shared/test-utils/alert/mock-alert-management-backend';
+import { mockManagementQueries } from '@/shared/test-utils/alert/utils/mock-management-queries';
 import { ReactRouter7Adapter } from '@/shared/utils/react-router-7-adapter';
 
 const toastMock = vi.hoisted(() => vi.fn());
@@ -20,56 +20,16 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
   Timestamp: ({ timestamp }: { timestamp: string }) => <time>{timestamp}</time>,
 }));
 
-const silenceQueryState = vi.hoisted(() => ({
-  data: undefined as Silence[] | undefined,
-  isFetching: false,
-  isLoading: false,
-  isError: false,
-  error: null as Error | null,
-  dataUpdatedAt: 0,
+export let managementQueries: ReturnType<typeof mockManagementQueries>;
+export let query: typeof managementQueries.silences;
+
+vi.mock('@/shared/clients/alert-management-api/generated/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/clients/alert-management-api/generated/api')>()),
+  useGetRules: () => managementQueries.rules,
+  useGetAlerts: () => managementQueries.alerts,
 }));
-
-const managementQueryState = vi.hoisted(() => ({
-  rules: {
-    data: {} as object | undefined,
-    isLoading: false,
-    isError: false,
-    error: null as Error | null,
-    dataUpdatedAt: 0,
-  },
-  alerts: {
-    data: {} as object | undefined,
-    isLoading: false,
-    isError: false,
-    error: null as Error | null,
-    dataUpdatedAt: 0,
-  },
-}));
-
-export const query = silenceQueryState;
-export const managementQueries = managementQueryState;
-
-vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', () => ({
-  useAlertManagementData: () => {
-    const { data: silences } = query;
-    const { data: rules } = managementQueries.rules;
-    const { data: alerts } = managementQueries.alerts;
-
-    const data = useMemo(
-      () =>
-        rules && alerts && silences
-          ? { rules: [], alerts: [], silences: silences.map(toManagedSilence) }
-          : undefined,
-      [silences, rules, alerts],
-    );
-
-    return {
-      data,
-      rulesQuery: managementQueries.rules,
-      alertsQuery: managementQueries.alerts,
-      silencesQuery: query,
-    };
-  },
+vi.mock('@/features/alert-management-api/hooks/useSilencesQuery', () => ({
+  useSilencesQuery: () => query,
 }));
 
 vi.mock('react-i18next', () => ({
@@ -118,26 +78,18 @@ export const mount = (search = '') => render(<TestPage search={search} />);
 export const rerenderPage = (view: ReturnType<typeof render>) => view.rerender(<TestPage />);
 
 export const resetPageQueries = () => {
-  query.data = getMockSilencesPageResponse().filter(
-    ({ status }) => status.state !== SilenceStates.Expired,
-  );
-
-  for (const endpoint of Object.values(managementQueries)) {
-    Object.assign(endpoint, {
-      data: {},
-      isLoading: false,
-      isError: false,
-      error: null,
-      dataUpdatedAt: 0,
-    });
-  }
+  managementQueries = mockManagementQueries(createMockAlertManagementBackend());
+  query = managementQueries.silences;
 
   addToast.mockClear();
-  query.isFetching = false;
-  query.isLoading = false;
-  query.isError = false;
-  query.error = null;
-  query.dataUpdatedAt = 0;
+};
+
+export const silenceById = (id: string) => {
+  const silence = query.data?.find((candidate) => candidate.id === id);
+  if (!silence) {
+    throw new Error(`Missing silence fixture: ${id}`);
+  }
+  return silence;
 };
 
 export const tableNames = () =>

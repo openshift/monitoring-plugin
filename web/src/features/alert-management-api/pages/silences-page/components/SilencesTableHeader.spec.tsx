@@ -8,7 +8,7 @@ import {
   defaultSilenceColumns,
   defaultSilenceSort,
 } from '@/features/alert-management-api/pages/silences-page/utils/silences';
-import { makeManagedSilence } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedSilence } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),

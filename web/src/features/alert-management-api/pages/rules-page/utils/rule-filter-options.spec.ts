@@ -2,7 +2,7 @@ import { TFunction } from 'i18next';
 
 import { getRuleFilterOptions } from '@/features/alert-management-api/pages/rules-page/utils/rule-filter-options';
 import { ruleFilterLabels } from '@/features/alert-management-api/pages/rules-page/utils/rules';
-import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 
 const t = ((key: string) => key) as TFunction;
 

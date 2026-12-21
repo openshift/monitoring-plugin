@@ -6,12 +6,9 @@ import {
   mount,
   query,
   resetPageQueries,
+  silenceById,
   tableNames,
 } from '@/features/alert-management-api/pages/silences-page/tests/SilencesManagementPageTestUtils';
-import {
-  getMockSilencesPageResponse,
-  getMockSilencesResponse,
-} from '@/features/alert-management-api/tests/fixtures/mock-responses';
 import { toManagedSilence } from '@/features/alert-management-api/utils/silences';
 import { QueryParams } from '@/shared/constants/query-params';
 
@@ -21,10 +18,10 @@ it('restores pagination and sorting and links to silence creation', () => {
   mount('?perPage=2&page=2&sort=name&sortDirection=desc');
 
   expect(tableNames()[0], 'The second page should start with the third descending name').toContain(
-    'Alert2',
+    'ServiceUnavailable',
   );
   expect(tableNames()[1], 'The second page should retain descending name order').toContain(
-    'Alert1',
+    'RepeatedRequestLatency',
   );
   expect(
     screen.getByRole('link', { name: 'Create silence' }).getAttribute('href'),
@@ -63,17 +60,17 @@ it.each(['', '?sort=firingAlerts&sortDirection=desc'])(
     expect(
       tableNames()[0],
       'The silence with the most firing alerts should appear first',
-    ).toContain('Alert1');
+    ).toContain('RepeatedRequestLatency');
     expect(
       firingCell(rows[0]).textContent,
-      'The table should use the combined hook count of two',
-    ).toContain('2');
+      'The table should count the three instances matched by the pod regex',
+    ).toBe('3');
     expect(
       firingCell(rows[1]).textContent,
-      'The table should use the combined hook count of one',
-    ).toContain('1');
+      'The pending silence should show its two matching firing instances',
+    ).toBe('2');
     expect(
-      firingCell(rows[2]).textContent,
+      firingCell(rows[rows.length - 1]).textContent,
       'Silences with no firing alerts should show a dash',
     ).toBe('-');
     expect(
@@ -84,7 +81,7 @@ it.each(['', '?sort=firingAlerts&sortDirection=desc'])(
     fireEvent.click(screen.getByRole('button', { name: 'Firing alerts' }));
 
     expect(tableNames()[0], 'Ascending counts should place zero-alert silences first').toContain(
-      'Alert2',
+      'WorkloadPaymentServiceRequestQueueAgeAboveThreshold',
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Firing alerts' }));
@@ -92,7 +89,7 @@ it.each(['', '?sort=firingAlerts&sortDirection=desc'])(
     expect(
       tableNames()[0],
       'Toggling back should restore descending firing-alert counts',
-    ).toContain('Alert1');
+    ).toContain('RepeatedRequestLatency');
   },
 );
 
@@ -104,10 +101,10 @@ it('restores visible columns, navigates to editing through React Router, and kee
     'URL column preferences should hide matchers',
   ).toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Actions for Alert0' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for ServiceUnavailable' }));
 
   const editItem = screen.getByRole('menuitem', { name: 'Edit silence' });
-  const editPath = '/monitoring/v2/management/silences/0/edit';
+  const editPath = '/monitoring/v2/management/silences/seed-ServiceUnavailable/edit';
   expect(
     editItem.getAttribute('href'),
     'The edit action should link to the selected silence form',
@@ -126,11 +123,12 @@ it('restores visible columns, navigates to editing through React Router, and kee
 });
 
 it('does not offer editing for a silence without an ID', async () => {
-  query.data = [{ ...getMockSilencesPageResponse()[0], id: undefined }];
+  const silence = silenceById('seed-ServiceUnavailable');
+  query.data = [{ ...silence, id: undefined }];
   mount();
 
   await act(async () =>
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Alert0' })),
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for ServiceUnavailable' })),
   );
 
   const menu = within(screen.getByRole('menu'));
@@ -141,7 +139,6 @@ it('does not offer editing for a silence without an ID', async () => {
 });
 
 it('explains why an expired silence without an ID has no actions and keeps its menu closed', async () => {
-  query.data = getMockSilencesResponse();
   mount('?state=expired');
 
   const toggle = screen.getByRole('button', { name: 'Actions for ExpiredWithoutID' });
@@ -177,8 +174,8 @@ it('preserves refresh and filters when sorting and removes redundant default sor
     currentParams().get('refreshInterval'),
     'Changing sort should preserve the refresh interval',
   ).toBe('30000');
-  expect(tableNames()[0], 'Zero firing counts should use ascending name tie-breakers').toContain(
-    'Alert2',
+  expect(tableNames()[0], 'Ascending counts should place the unmatched silence first').toContain(
+    'WorkloadPaymentServiceRequestQueueAgeAboveThreshold',
   );
 
   fireEvent.click(screen.getByRole('button', { name: 'Firing alerts' }));
@@ -194,7 +191,7 @@ it('preserves refresh and filters when sorting and removes redundant default sor
   expect(
     tableNames()[0],
     'Restoring default sort should place the highest active firing-alert count first',
-  ).toContain('Alert0');
+  ).toContain('RepeatedRequestLatency');
 });
 
 it.each([
@@ -206,7 +203,7 @@ it.each([
   expect(
     tableNames()[0],
     'Invalid or hidden sort columns should fall back to the default ordering',
-  ).toContain('Alert1');
+  ).toContain('RepeatedRequestLatency');
   expect(
     screen.getByRole('columnheader', { name: 'Firing alerts' }).getAttribute('aria-sort'),
     'The fallback firing-alert sort should be announced as descending',
@@ -218,7 +215,9 @@ it.each(['?columns=["name"]', '?columns=["name"]&sort=firingAlerts&sortDirection
   (search) => {
     mount(search);
 
-    expect(tableNames()[0], 'The fallback should sort names descending').toContain('Alert4');
+    expect(tableNames()[0], 'The fallback should sort names descending').toContain(
+      'WorkloadPaymentServiceRequestQueueAgeAboveThreshold',
+    );
     expect(
       screen.getByRole('columnheader', { name: 'Silence name' }).getAttribute('aria-sort'),
       'The fallback sort should be announced on the visible name column',
@@ -240,9 +239,9 @@ it('keeps reordered headers, body cells, and sorting aligned without pinning a m
   expect(
     cells[1].textContent,
     'Created-by cells should align with the first configured column',
-  ).toBe('admin');
+  ).toBe('mock-user');
   expect(cells[2].textContent, 'Name cells should align with the moved name header').toContain(
-    'Alert4',
+    'WorkloadPaymentServiceRequestQueueAgeAboveThreshold',
   );
   expect(cells[3].textContent, 'State cells should align with the state header').toBe('active');
   expect(
@@ -266,7 +265,7 @@ it('keeps reordered headers, body cells, and sorting aligned without pinning a m
     'The state header should announce ascending order after sorting',
   ).toBe('ascending');
   expect(
-    tableNames()[4],
+    tableNames()[5],
     'Ascending state order should place pending after active silences',
   ).toContain('pending');
 });
@@ -329,9 +328,7 @@ it('saves column visibility, keeps the name required, and resets sorting when hi
 });
 
 it('provides a focusable scroll region and matching sticky name and selection cells', () => {
-  const silence = getMockSilencesPageResponse().find(({ id }) => id === '4')!;
-  const { name } = toManagedSilence(silence);
-  query.data = [silence];
+  const { name } = toManagedSilence(silenceById('seed-QueueAge'));
 
   mount();
 

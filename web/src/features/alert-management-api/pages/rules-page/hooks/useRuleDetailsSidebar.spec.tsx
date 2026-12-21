@@ -4,7 +4,7 @@ import { ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router';
 
 import { useRuleDetailsSidebar } from '@/features/alert-management-api/pages/rules-page/hooks/useRuleDetailsSidebar';
-import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import { makeManagedRule } from '@/features/alert-management-api/tests/utils/managed-object-factories';
 import type { ManagedRule } from '@/features/alert-management-api/types/types';
 
 const addToast = vi.hoisted(() => vi.fn());

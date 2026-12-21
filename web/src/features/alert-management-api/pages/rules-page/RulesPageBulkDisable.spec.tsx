@@ -4,11 +4,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router';
 
 import { AlertRulesManagementPage } from '@/features/alert-management-api/pages/rules-page/RulesPage';
-import {
-  getMockAlertingRulesResponse,
-  getMockRulesResponse,
-} from '@/features/alert-management-api/tests/fixtures/mock-responses';
 import type { BulkUpdateAlertRulesRequest } from '@/shared/clients/alert-management-api/generated/api';
+import {
+  createAlertingRules,
+  createRulesResponse,
+  getAlertingRules,
+} from '@/shared/test-utils/alert/fixtures/rules';
 
 const alertManagementFetch = vi.hoisted(() => vi.fn());
 const addToast = vi.hoisted(() => vi.fn());
@@ -25,7 +26,7 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
 }));
 
 function fixtureRule(name: string) {
-  const rule = getMockAlertingRulesResponse().find((candidate) => candidate.name === name);
+  const rule = createAlertingRules().find((candidate) => candidate.name === name);
   if (!rule) {
     throw new Error(`Missing rule fixture: ${name}`);
   }
@@ -52,8 +53,8 @@ it('reviews a cross-page selection and refreshes the rules after confirming Disa
         }
         return { rules: patch.ruleIds.map((id) => ({ id, statusCode: 204 })) };
       }
-      const response = getMockRulesResponse();
-      for (const rule of getMockAlertingRulesResponse(response)) {
+      const response = createRulesResponse();
+      for (const rule of getAlertingRules(response)) {
         if (disabledIds.has(rule.labels.openshift_io_alert_rule_id)) {
           Object.assign(rule, { alertingRuleEnabled: false });
         }
