@@ -20,14 +20,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 
+import { SilenceActions } from '@/features/alert-management-api/components/details/SilenceActions';
 import { SelectedFilters } from '@/features/alert-management-api/components/filters/SelectedFilters';
 import { PageWithFilters } from '@/features/alert-management-api/components/layout/PageWithFilters';
+import { PageWithSidepanel } from '@/features/alert-management-api/components/layout/PageWithSidepanel';
 import { ManageColumnsButton } from '@/features/alert-management-api/components/table/ManageColumnsButton';
 import { TableColumnsModal } from '@/features/alert-management-api/components/table/TableColumnsModal';
 import { useAlertManagementData } from '@/features/alert-management-api/hooks/useAlertManagementData';
 import { useAlertManagementSort } from '@/features/alert-management-api/hooks/useAlertManagementSort';
+// The silences page hosts the silence-details panel rather than a separate route.
+// eslint-disable-next-line import/no-restricted-paths
+import { SilenceDetailsPanel } from '@/features/alert-management-api/pages/silence-details/SilenceDetailsPanel';
 import { SilencesFilterPanel } from '@/features/alert-management-api/pages/silences-page/components/SilencesFilterPanel';
 import { SilencesTable } from '@/features/alert-management-api/pages/silences-page/components/SilencesTable';
+import { useSilenceDetailsSidebar } from '@/features/alert-management-api/pages/silences-page/hooks/useSilenceDetailsSidebar';
 import {
   defaultSilenceColumns,
   defaultSilenceFilters,
@@ -67,6 +73,11 @@ export function SilencesManagementPage() {
   const silences = useMemo(
     () => data?.silences ?? silencesQuery.data?.map(toManagedSilence),
     [data?.silences, silencesQuery.data],
+  );
+
+  const { selectedSilence, closeSilenceDetails } = useSilenceDetailsSidebar(
+    silences,
+    !!silencesQuery.data && !silencesQuery.isFetching && !silencesQuery.isError,
   );
 
   const [columnsOpen, setColumnsOpen] = useState(false);
@@ -159,169 +170,184 @@ export function SilencesManagementPage() {
   }
 
   return (
-    <PageSection hasBodyWrapper={false} isFilled>
-      {silencesQuery.isError && (
-        <Alert isInline variant="warning" title={t('Error loading silences')}>
-          {silencesQuery.error?.message}
-        </Alert>
-      )}
-      {(rulesQuery.isError || alertsQuery.isError) && (
-        <Alert isInline variant="warning" title={t('Error loading firing alert counts')}>
-          {(rulesQuery.error ?? alertsQuery.error)?.message}
-        </Alert>
-      )}
-      <PageWithFilters
-        filtersId={filtersId}
-        filters={
-          filtersOpen && (
-            <SilencesFilterPanel
-              silences={silences ?? []}
-              filters={filters}
-              onChange={setFilters}
-              onClose={() => setFiltersOpen(false)}
-            />
-          )
-        }
-      >
-        <Panel variant="bordered">
-          <PanelHeader>
-            <Title headingLevel="h2" size="lg">
-              {t('Silences')}
-            </Title>
-          </PanelHeader>
-          <Divider />
-          <PanelMain>
-            <PanelMainBody style={{ paddingBlock: 'var(--pf-t--global--spacer--sm)' }}>
-              <Flex alignItems={{ default: 'alignItemsCenter' }}>
-                <Button
-                  variant="control"
-                  icon={<RhUiFilterFillIcon />}
-                  aria-expanded={filtersOpen}
-                  aria-controls={filtersId}
-                  aria-label={t('Open silence filters')}
-                  onClick={() => setFiltersOpen((open) => !open)}
-                >
-                  {t('Filters')}
-                </Button>
-                <FlexItem grow={{ default: 'grow' }}>
-                  <SearchInput
-                    aria-label={t('Search by silence name')}
-                    placeholder={t('Search by silence name')}
-                    value={filters.name}
-                    resetButtonLabel={t('Reset')}
-                    onChange={(_, name) => setFilters({ ...filters, name }, { replace: true })}
-                    onClear={() => setFilters({ ...filters, name: '' }, { replace: true })}
-                  />
-                </FlexItem>
-                <FlexItem>
-                  <Button
-                    variant="primary"
-                    component={(props) => <Link {...props} to={getCreateSilenceUrl()} />}
-                  >
-                    {t('Create silence')}
-                  </Button>
-                </FlexItem>
-              </Flex>
-              <SelectedFilters<SilenceFilters, SilenceFilterKey>
+    <PageWithSidepanel
+      isOpen={!!selectedSilence}
+      onClose={closeSilenceDetails}
+      title={selectedSilence?.name || selectedSilence?.id || t('Silence details')}
+      headerActions={selectedSilence && <SilenceActions silence={selectedSilence} />}
+      panel={
+        selectedSilence && (
+          <SilenceDetailsPanel
+            silence={selectedSilence}
+            alertsLoading={alertsQuery.isLoading || rulesQuery.isLoading}
+          />
+        )
+      }
+    >
+      <PageSection hasBodyWrapper={false} isFilled>
+        {silencesQuery.isError && (
+          <Alert isInline variant="warning" title={t('Error loading silences')}>
+            {silencesQuery.error?.message}
+          </Alert>
+        )}
+        {(rulesQuery.isError || alertsQuery.isError) && (
+          <Alert isInline variant="warning" title={t('Error loading firing alert counts')}>
+            {(rulesQuery.error ?? alertsQuery.error)?.message}
+          </Alert>
+        )}
+        <PageWithFilters
+          filtersId={filtersId}
+          filters={
+            filtersOpen && (
+              <SilencesFilterPanel
+                silences={silences ?? []}
                 filters={filters}
-                defaults={emptySilenceFilters}
-                labels={silenceFilterLabels}
-                formatLabelText={(key, value) => {
-                  if (key === 'state') {
-                    return silenceStateLabel(value, t);
-                  }
-                  return key === 'scope' ? t(value) : value;
-                }}
                 onChange={setFilters}
+                onClose={() => setFiltersOpen(false)}
               />
-            </PanelMainBody>
-          </PanelMain>
-          <Divider />
-          <PanelMain>
-            <PanelMainBody style={{ paddingBlock: 'var(--pf-t--global--spacer--sm)' }}>
-              <TablePagination
-                itemCount={filteredSilences.length}
-                {...pagination}
-                variant="top"
-                isCompact
-                rightActions={
-                  <Flex alignItems={{ default: 'alignItemsCenter' }}>
-                    {selection.ids.size > 0 && (
-                      <FlexItem>
-                        <Tooltip content={t('Expiring silences is not available yet')}>
-                          <Button variant="secondary" isAriaDisabled>
-                            {t('Expire selected silences')} ({selection.ids.size})
-                          </Button>
-                        </Tooltip>
-                      </FlexItem>
-                    )}
-                    <FlexItem>
-                      <ManageColumnsButton onClick={() => setColumnsOpen(true)} />
-                    </FlexItem>
-                  </Flex>
-                }
-              />
-              <Divider style={{ marginBlockStart: 'var(--pf-t--global--spacer--sm)' }} />
-              <InnerScrollContainer
-                tabIndex={0}
-                role="region"
-                aria-label={t('Silences table scroll area')}
-              >
-                <SilencesTable
-                  silences={pageSilences}
-                  firingAlertCountsAvailable={!!data}
-                  columns={columns}
-                  sort={sort}
-                  onSort={(column, direction) => setSort({ column, direction })}
-                  selected={selection.ids}
-                  onSelect={(ids, checked) =>
-                    setSelection((previous) => {
-                      const next = new Set(previous.ids);
-                      ids.forEach((id) => {
-                        if (checked) {
-                          next.add(id);
-                        } else {
-                          next.delete(id);
-                        }
-                      });
-                      return { ...previous, ids: next };
-                    })
-                  }
+            )
+          }
+        >
+          <Panel variant="bordered">
+            <PanelHeader>
+              <Title headingLevel="h2" size="lg">
+                {t('Silences')}
+              </Title>
+            </PanelHeader>
+            <Divider />
+            <PanelMain>
+              <PanelMainBody style={{ paddingBlock: 'var(--pf-t--global--spacer--sm)' }}>
+                <Flex alignItems={{ default: 'alignItemsCenter' }}>
+                  <Button
+                    variant="control"
+                    icon={<RhUiFilterFillIcon />}
+                    aria-expanded={filtersOpen}
+                    aria-controls={filtersId}
+                    aria-label={t('Open silence filters')}
+                    onClick={() => setFiltersOpen((open) => !open)}
+                  >
+                    {t('Filters')}
+                  </Button>
+                  <FlexItem grow={{ default: 'grow' }}>
+                    <SearchInput
+                      aria-label={t('Search by silence name')}
+                      placeholder={t('Search by silence name')}
+                      value={filters.name}
+                      resetButtonLabel={t('Reset')}
+                      onChange={(_, name) => setFilters({ ...filters, name }, { replace: true })}
+                      onClear={() => setFilters({ ...filters, name: '' }, { replace: true })}
+                    />
+                  </FlexItem>
+                  <FlexItem>
+                    <Button
+                      variant="primary"
+                      component={(props) => <Link {...props} to={getCreateSilenceUrl()} />}
+                    >
+                      {t('Create silence')}
+                    </Button>
+                  </FlexItem>
+                </Flex>
+                <SelectedFilters<SilenceFilters, SilenceFilterKey>
+                  filters={filters}
+                  defaults={emptySilenceFilters}
+                  labels={silenceFilterLabels}
+                  formatLabelText={(key, value) => {
+                    if (key === 'state') {
+                      return silenceStateLabel(value, t);
+                    }
+                    return key === 'scope' ? t(value) : value;
+                  }}
+                  onChange={setFilters}
                 />
-              </InnerScrollContainer>
-              {filteredSilences.length > 0 && (
+              </PanelMainBody>
+            </PanelMain>
+            <Divider />
+            <PanelMain>
+              <PanelMainBody style={{ paddingBlock: 'var(--pf-t--global--spacer--sm)' }}>
                 <TablePagination
                   itemCount={filteredSilences.length}
                   {...pagination}
-                  variant="bottom"
+                  variant="top"
+                  isCompact
+                  rightActions={
+                    <Flex alignItems={{ default: 'alignItemsCenter' }}>
+                      {selection.ids.size > 0 && (
+                        <FlexItem>
+                          <Tooltip content={t('Expiring silences is not available yet')}>
+                            <Button variant="secondary" isAriaDisabled>
+                              {t('Expire selected silences')} ({selection.ids.size})
+                            </Button>
+                          </Tooltip>
+                        </FlexItem>
+                      )}
+                      <FlexItem>
+                        <ManageColumnsButton onClick={() => setColumnsOpen(true)} />
+                      </FlexItem>
+                    </Flex>
+                  }
                 />
-              )}
-            </PanelMainBody>
-          </PanelMain>
-        </Panel>
-      </PageWithFilters>
-      {columnsOpen && (
-        <TableColumnsModal
-          isOpen
-          definitions={silenceColumns}
-          columns={columns}
-          defaults={defaultSilenceColumns}
-          required={requiredSilenceColumns}
-          onClose={() => setColumnsOpen(false)}
-          onSave={(next) => {
-            setParams((current) => {
-              const updated = new URLSearchParams(current);
-              updated.set(QueryParams.Columns, JSON.stringify(next));
-              if (!next.includes(column)) {
-                updated.delete(QueryParams.Sort);
-                updated.delete(QueryParams.SortDirection);
-              }
-              return updated;
-            });
-            setColumnsOpen(false);
-          }}
-        />
-      )}
-    </PageSection>
+                <Divider style={{ marginBlockStart: 'var(--pf-t--global--spacer--sm)' }} />
+                <InnerScrollContainer
+                  tabIndex={0}
+                  role="region"
+                  aria-label={t('Silences table scroll area')}
+                >
+                  <SilencesTable
+                    silences={pageSilences}
+                    firingAlertCountsAvailable={!!data}
+                    columns={columns}
+                    sort={sort}
+                    onSort={(column, direction) => setSort({ column, direction })}
+                    selected={selection.ids}
+                    onSelect={(ids, checked) =>
+                      setSelection((previous) => {
+                        const next = new Set(previous.ids);
+                        ids.forEach((id) => {
+                          if (checked) {
+                            next.add(id);
+                          } else {
+                            next.delete(id);
+                          }
+                        });
+                        return { ...previous, ids: next };
+                      })
+                    }
+                  />
+                </InnerScrollContainer>
+                {filteredSilences.length > 0 && (
+                  <TablePagination
+                    itemCount={filteredSilences.length}
+                    {...pagination}
+                    variant="bottom"
+                  />
+                )}
+              </PanelMainBody>
+            </PanelMain>
+          </Panel>
+        </PageWithFilters>
+        {columnsOpen && (
+          <TableColumnsModal
+            isOpen
+            definitions={silenceColumns}
+            columns={columns}
+            defaults={defaultSilenceColumns}
+            required={requiredSilenceColumns}
+            onClose={() => setColumnsOpen(false)}
+            onSave={(next) => {
+              setParams((current) => {
+                const updated = new URLSearchParams(current);
+                updated.set(QueryParams.Columns, JSON.stringify(next));
+                if (!next.includes(column)) {
+                  updated.delete(QueryParams.Sort);
+                  updated.delete(QueryParams.SortDirection);
+                }
+                return updated;
+              });
+              setColumnsOpen(false);
+            }}
+          />
+        )}
+      </PageSection>
+    </PageWithSidepanel>
   );
 }

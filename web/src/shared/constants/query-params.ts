@@ -16,6 +16,7 @@ export enum QueryParams {
   State = 'state',
   AlertRuleID = 'alertRuleID',
   AlertID = 'alertID',
+  SilenceID = 'silenceID',
   Tab = 'tab',
   Units = 'units',
   // Use openshift-namespace query parameter for dashboards page since grafana variables cannot have
