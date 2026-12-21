@@ -30,10 +30,11 @@ COPY pkg/ pkg/
 ENV GOOS=${TARGETOS:-linux}
 ENV GOARCH=${TARGETARCH}
 ENV GOEXPERIMENT=strictfipsruntime
+ENV GOFIPS140=certified
 ENV GOFLAGS=-mod=readonly
 ENV CGO_ENABLED=1
 
-RUN make build-backend
+RUN make build-backend BUILD_OPTS="-tags no_openssl"
 
 FROM registry.ci.openshift.org/ocp/5.0:base-rhel9
 
