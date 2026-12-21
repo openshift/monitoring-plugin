@@ -1,8 +1,9 @@
-import { Checkbox, DropdownItem, Label, LabelGroup, Tooltip } from '@patternfly/react-core';
+import { Checkbox, Label, LabelGroup } from '@patternfly/react-core';
 import { Table, Tbody, Td, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
-import { useHref, useLinkClickHandler } from 'react-router';
+import { Link, useLocation } from 'react-router';
 
+import { SilenceActions } from '@/features/alert-management-api/components/details/SilenceActions';
 import { SilencesTableHeader } from '@/features/alert-management-api/pages/silences-page/components/SilencesTableHeader';
 import {
   matcherText,
@@ -11,8 +12,7 @@ import {
   SilenceSort,
 } from '@/features/alert-management-api/pages/silences-page/utils/silences';
 import type { ManagedSilence } from '@/features/alert-management-api/types/types';
-import { getEditSilenceUrl } from '@/features/alert-management-api/utils/urls';
-import KebabDropdown from '@/shared/components/KebabDropdown';
+import { getSilenceDetailsSearch } from '@/features/alert-management-api/utils/urls';
 import { SeverityCounts } from '@/shared/components/SeverityCounts';
 import { SilenceStateWithTimestamp } from '@/shared/components/SilenceStateWithTimestamp';
 import { EmptyBox } from '@/shared/console/console-shared/src/components/empty-state/EmptyBox';
@@ -27,19 +27,6 @@ type SilencesTableProps = {
   onSelect: (ids: string[], checked: boolean) => void;
 };
 
-function EditSilenceItem({ silenceId }: { silenceId: string }) {
-  const { t } = useTranslation(process.env.I18N_NAMESPACE);
-  const editUrl = getEditSilenceUrl(silenceId);
-  const href = useHref(editUrl);
-  const onClick = useLinkClickHandler(editUrl);
-
-  return (
-    <DropdownItem to={href} onClick={onClick}>
-      {t('Edit silence')}
-    </DropdownItem>
-  );
-}
-
 export function SilencesTable({
   silences,
   firingAlertCountsAvailable,
@@ -50,6 +37,8 @@ export function SilencesTable({
   onSelect,
 }: SilencesTableProps) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
+
+  const { pathname, search, hash } = useLocation();
 
   const selectionColumn = {
     modifier: 'fitContent' as const,
@@ -68,6 +57,14 @@ export function SilencesTable({
 
   const cell = (silence: ManagedSilence, column: SilenceColumn) => {
     switch (column) {
+      case 'name':
+        return silence.id ? (
+          <Link to={{ pathname, search: getSilenceDetailsSearch(search, silence.id), hash }}>
+            {silence.name || silence.id}
+          </Link>
+        ) : (
+          silence.name || '—'
+        );
       case 'state':
         return <SilenceStateWithTimestamp silence={silence} />;
       case 'firingAlerts':
@@ -133,15 +130,7 @@ export function SilencesTable({
               </Td>
             ))}
             <Td isActionCell>
-              <KebabDropdown
-                ariaLabel={t('Actions for {{name}}', { name: silence.name })}
-                dropdownItems={[
-                  silence.id ? <EditSilenceItem key="edit" silenceId={silence.id} /> : null,
-                  <Tooltip key="expire" content={t('Expiring silences is not available yet')}>
-                    <DropdownItem isAriaDisabled>{t('Expire silence')}</DropdownItem>
-                  </Tooltip>,
-                ]}
-              />
+              <SilenceActions silence={silence} />
             </Td>
           </Tr>
         ))}
