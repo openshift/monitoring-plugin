@@ -108,7 +108,7 @@ function SilenceManagementEditPageContent({ id }: { id: string }) {
     !query.isLoading && !accessCheckLoading && useAlertsTenancy ? exactNamespace : undefined,
   );
 
-  const loaded = !query.isLoading && (!silence || (!accessCheckLoading && namespaceReady));
+  const loaded = !query.isPending && (!silence || (!accessCheckLoading && namespaceReady));
   const isExpired = !!silence && silenceState(silence) === SilenceStates.Expired;
 
   return (
