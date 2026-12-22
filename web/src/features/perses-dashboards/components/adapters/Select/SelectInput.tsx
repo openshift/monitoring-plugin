@@ -1,17 +1,22 @@
 import { TextInputGroup, TextInputGroupMain } from '@patternfly/react-core';
-import { forwardRef } from 'react';
+import type { ReactNode } from 'react';
+import { forwardRef, useState } from 'react';
 
-import type { SingleSelectProps } from '@/features/perses-dashboards/components/adapters/Select/PatternFlySelect';
+import type { PersesSelectProps } from '@/features/perses-dashboards/components/adapters/Select/PatternFlySelect';
+import { SelectChips } from '@/features/perses-dashboards/components/adapters/Select/SelectChips';
 import { optionId } from '@/features/perses-dashboards/components/adapters/Select/SelectToggle';
 import type { SelectState } from '@/features/perses-dashboards/components/adapters/Select/SelectToggle';
 
 export const SelectInput = forwardRef<
   HTMLInputElement,
-  SingleSelectProps & {
+  PersesSelectProps & {
     id: string;
     state: SelectState;
+    focusControl: () => void;
+    selectedContent: ReactNode;
   }
->(function SelectInput({ id, state, ...props }, ref) {
+>(function SelectInput({ id, state, focusControl, selectedContent, ...props }, ref) {
+  const [focused, setFocused] = useState(false);
   return (
     <TextInputGroup isPlain isDisabled={props.disabled}>
       <TextInputGroupMain
@@ -48,9 +53,27 @@ export const SelectInput = forwardRef<
           state.changeText(text);
           if (!state.isOpen) state.changeOpen(true);
         }}
-        onBlur={props.onBlur}
-        onFocus={props.onFocus}
-      />
+        onBlur={(event) => {
+          setFocused(false);
+          props.onBlur?.(event);
+        }}
+        onFocus={(event) => {
+          setFocused(true);
+          props.onFocus?.(event);
+        }}
+      >
+        {props.multiple &&
+          (props.chips ? (
+            <SelectChips
+              {...props}
+              state={state}
+              expanded={state.isOpen || focused}
+              focusControl={focusControl}
+            />
+          ) : (
+            state.values.length > 0 && selectedContent
+          ))}
+      </TextInputGroupMain>
     </TextInputGroup>
   );
 });

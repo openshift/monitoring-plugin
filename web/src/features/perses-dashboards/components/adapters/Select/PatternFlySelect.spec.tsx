@@ -61,11 +61,6 @@ describe('PatternFlySelect', () => {
     expect(defaultComponents.Select).toHaveBeenCalled();
   });
 
-  it('leaves multi-select on the default Select', () => {
-    render(<PatternFlySelect label="Job" items={items} multiple />);
-    expect(screen.getByTestId('default-select')).toBeTruthy();
-  });
-
   it.each([true, false])('honors controlled initial open=%s over defaultOpen', (open) => {
     render(
       <PatternFlySelect
