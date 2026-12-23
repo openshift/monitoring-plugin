@@ -202,7 +202,9 @@ func TestACMProxySecurityHeadersAfterContinue(t *testing.T) {
 	require.NoError(t, err)
 	resp, err := server.Client().Do(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() {
+		require.NoError(t, resp.Body.Close())
+	}()
 
 	require.True(t, continued.Load(), "proxy did not forward 100 Continue")
 	require.Equal(t, http.StatusCreated, resp.StatusCode)

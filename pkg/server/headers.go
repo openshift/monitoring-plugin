@@ -42,7 +42,9 @@ func (w *securityHeaderWriter) FlushError() error {
 }
 
 func (w *securityHeaderWriter) Flush() {
-	_ = w.FlushError()
+	if err := w.FlushError(); err != nil {
+		log.WithError(err).Debug("failed to flush HTTP response")
+	}
 }
 
 func securityHeadersMiddleware(next http.Handler) http.Handler {
