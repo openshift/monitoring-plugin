@@ -209,6 +209,7 @@ func TestProxyHandlerStripsUpstreamSecurityHeaders(t *testing.T) {
 
 	upstreamAddr := upstream.Listener.Addr().String()
 	transport := reverseProxy.Transport.(*http.Transport).Clone()
+	transport.Proxy = nil
 	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, upstreamAddr)
 	}

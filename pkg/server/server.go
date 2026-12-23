@@ -476,10 +476,13 @@ func loadKubeConfig() (*rest.Config, error) {
 	return cfg, nil
 }
 
+func newProxyHandler(cfg *Config, k8sclient *dynamic.DynamicClient, kind monitoring.KindType) http.Handler {
+	return securityHeadersMiddleware(setupProxyRoutes(cfg, k8sclient, kind))
+}
+
 func startProxy(cfg *Config, k8sclient *dynamic.DynamicClient, tlsConfig *tls.Config, timeout time.Duration, kind monitoring.KindType, port monitoring.ProxyPort) {
-	proxyRouter := setupProxyRoutes(cfg, k8sclient, kind)
 	proxyServer := &http.Server{
-		Handler:      securityHeadersMiddleware(proxyRouter),
+		Handler:      newProxyHandler(cfg, k8sclient, kind),
 		Addr:         fmt.Sprintf(":%d", port),
 		TLSConfig:    tlsConfig,
 		ReadTimeout:  timeout,

@@ -2,12 +2,18 @@ package server
 
 import (
 	"context"
+	"encoding/pem"
 	"mime"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
+	"net/textproto"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/require"
@@ -157,8 +163,7 @@ func TestACMProxyRouterHasSecurityHeaders(t *testing.T) {
 				AlertmanagerUrl:  closedUpstreamURL,
 				ThanosQuerierUrl: closedUpstreamURL,
 			}
-			proxyRouter := setupProxyRoutes(cfg, nil, kind)
-			handler := securityHeadersMiddleware(proxyRouter)
+			handler := newProxyHandler(cfg, nil, kind)
 
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v2/status", nil))
@@ -166,4 +171,50 @@ func TestACMProxyRouterHasSecurityHeaders(t *testing.T) {
 			requireSecurityHeaders(t, rec.Result().Header)
 		})
 	}
+}
+
+func TestACMProxySecurityHeadersAfterContinue(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusContinue)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer upstream.Close()
+
+	caFile := filepath.Join(t.TempDir(), "ca.crt")
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw})
+	require.NoError(t, os.WriteFile(caFile, cert, 0600))
+	cfg := &Config{CertFile: caFile, AlertmanagerUrl: upstream.URL}
+	server := httptest.NewTLSServer(newProxyHandler(cfg, nil, monitoring.AlertManagerKind))
+	defer server.Close()
+
+	var continued atomic.Bool
+	trace := &httptrace.ClientTrace{
+		Got1xxResponse: func(code int, _ textproto.MIMEHeader) error {
+			if code == http.StatusContinue {
+				continued.Store(true)
+			}
+			return nil
+		},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, server.URL+"/api/v2/alerts", strings.NewReader("[]"))
+	require.NoError(t, err)
+	resp, err := server.Client().Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	require.True(t, continued.Load(), "proxy did not forward 100 Continue")
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	requireSecurityHeaders(t, resp.Header)
+}
+
+func TestSecurityHeadersOnFlush(t *testing.T) {
+	handler := securityHeadersMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, http.NewResponseController(w).Flush())
+	}))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://localhost/", nil))
+	require.True(t, rec.Flushed)
+	requireSecurityHeaders(t, rec.Result().Header)
 }
