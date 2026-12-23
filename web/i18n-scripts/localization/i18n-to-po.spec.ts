@@ -94,6 +94,23 @@ describe('buildTemplateCatalog', () => {
 });
 
 describe('processFile', () => {
+  it('round-trips a translation under its stable key with the English text in the PO', async () => {
+    const key = 'Source column tooltip';
+    const source = 'Defines how the alert rule is managed.';
+    const root = buildFixture({ englishNamespaces: { ns: { [key]: source } } });
+    const { poPath, result } = await runProcessFile(root, 'ns', 'ja');
+    expect(result.status).toBe('created');
+    const parsed = po.parse(fs.readFileSync(poPath));
+    const entry = parsed.translations['']?.[key];
+    if (!entry) throw new Error('Missing stable message ID');
+    expect(entry.comments?.extracted).toContain(source);
+    expect(entry.msgstr).toEqual(['']);
+    entry.msgstr = ['アラートルールの管理方法を定義します。'];
+    const { gettextToI18next } = await import('i18next-conv');
+    const imported = await gettextToI18next('ja', po.compile(parsed));
+    expect(JSON.parse(imported)).toEqual({ [key]: entry.msgstr[0] });
+  });
+
   it('picks up existing translations from locales/zh/ when exporting for zh-cn', async () => {
     const root = buildFixture({
       englishNamespaces: { ns: { a: 'A', b: 'B' } },
@@ -377,13 +394,14 @@ describe('module import safety', () => {
   });
 });
 
-describe('CLI', () => {
+const CLI_TIMEOUT_MS = 30_000;
+
+describe('CLI', { timeout: CLI_TIMEOUT_MS + 5_000 }, () => {
   const webDir = path.join(__dirname, '..', '..');
   const tsNodeBin = path.join(webDir, 'node_modules', '.bin', 'ts-node');
   const tsconfigPath = path.join(__dirname, 'tsconfig.json');
   const realScriptPath = path.join(__dirname, 'i18n-to-po.ts');
 
-  const CLI_TIMEOUT_MS = 30_000;
   const SIBLING_MODULES = [
     'i18n-to-po.ts',
     'validate-po-output.ts',
@@ -393,7 +411,7 @@ describe('CLI', () => {
   ];
 
   function runCli(args: string[], cwd: string = webDir, scriptPath: string = realScriptPath) {
-    const result = spawnSync(tsNodeBin, ['--project', tsconfigPath, scriptPath, ...args], {
+    const result = spawnSync(tsNodeBin, ['-T', '--project', tsconfigPath, scriptPath, ...args], {
       cwd,
       env: { ...process.env, NODE_OPTIONS: '--no-experimental-require-module' },
       encoding: 'utf8',
@@ -467,6 +485,17 @@ describe('CLI', () => {
     expect(result.status).not.toBe(0);
     expect(result.stdout).toMatch(/Invalid -l/);
   });
+
+  it.each([['--dry-run'], ['unexpected'], ['-f'], ['--files', '--help'], ['--language', 'fr']])(
+    'rejects extra argument %s before writing',
+    (...extra) => {
+      const { root, scriptPath } = makeCliFixture({ englishCatalog: { a: 'A' } });
+      const result = runCli(['-f', 'ns', '-l', 'es', ...extra], root, scriptPath);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/Unrecognized argument|requires a value|only once/);
+      expect(fs.existsSync(path.join(root, 'po-files'))).toBe(false);
+    },
+  );
 
   it('fails a missing export, preserves its old PO and still exports later files', () => {
     const { root, scriptPath } = makeCliFixture({ englishCatalog: { a: 'A' } });

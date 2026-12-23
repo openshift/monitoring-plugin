@@ -482,16 +482,16 @@ describe('validatePoOutput', () => {
   });
 });
 
-describe('CLI', () => {
+const CLI_TIMEOUT_MS = 30_000;
+
+describe('CLI', { timeout: CLI_TIMEOUT_MS + 5_000 }, () => {
   const webDir = path.join(__dirname, '..', '..');
   const tsNodeBin = path.join(webDir, 'node_modules', '.bin', 'ts-node');
   const tsconfigPath = path.join(__dirname, 'tsconfig.json');
   const scriptPath = path.join(__dirname, 'validate-po-output.ts');
 
-  const CLI_TIMEOUT_MS = 30_000;
-
   function runCli(args: string[]) {
-    const result = spawnSync(tsNodeBin, ['--project', tsconfigPath, scriptPath, ...args], {
+    const result = spawnSync(tsNodeBin, ['-T', '--project', tsconfigPath, scriptPath, ...args], {
       cwd: webDir,
       encoding: 'utf8',
       timeout: CLI_TIMEOUT_MS,

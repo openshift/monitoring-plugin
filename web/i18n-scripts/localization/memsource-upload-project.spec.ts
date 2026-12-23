@@ -1,7 +1,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { po } from 'gettext-parser';
+import { type GetTextTranslation, po } from 'gettext-parser';
 import { run, TEMPLATE_UID, UploadProjectResult } from './memsource-upload-project';
 
 const fsHooks = vi.hoisted(() => ({ beforeOpenSync: undefined as (() => void) | undefined }));
@@ -35,10 +35,19 @@ afterEach(() => {
   }
 });
 
-function writePoFile(filePath: string, entries: Record<string, string>): void {
-  const context: Record<string, { msgid: string; msgstr: string[] }> = {};
+function writePoFile(
+  filePath: string,
+  entries: Record<string, string>,
+  english: Record<string, string>,
+): void {
+  const context: Record<string, GetTextTranslation> = {};
   for (const [msgid, msgstr] of Object.entries(entries)) {
-    context[msgid] = { msgid, msgstr: [msgstr] };
+    const source = english[msgid];
+    const entry: GetTextTranslation = { msgid, msgstr: [msgstr] };
+    if (source !== undefined && source !== msgid) {
+      entry.comments = { extracted: `English: ${JSON.stringify(source)}` };
+    }
+    context[msgid] = entry;
   }
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(
@@ -78,7 +87,7 @@ function buildFixture({
   const poDir = path.join(root, 'po-files');
   for (const [lang, namespaces] of Object.entries(poFiles)) {
     for (const [ns, entries] of Object.entries(namespaces)) {
-      writePoFile(path.join(poDir, lang, `${ns}.po`), entries);
+      writePoFile(path.join(poDir, lang, `${ns}.po`), entries, englishCatalogs[ns] ?? {});
     }
   }
 
@@ -282,6 +291,33 @@ describe('memsource-upload-project: zero and mixed pending translations', () => 
 });
 
 describe('memsource-upload-project: unexpected/stale files', () => {
+  it.each([
+    { change: 'key', english: { Close: 'Close' } },
+    { change: 'source', english: { Open: 'Open this dashboard' } },
+  ])('rejects a stale $change with matching counts before login', async ({ english }) => {
+    const fixture = buildFixture({
+      languages: ['es'],
+      englishCatalogs: { ns: { Open: 'Open' } },
+      poFiles: { es: { ns: { Open: '' } } },
+    });
+    fs.writeFileSync(path.join(fixture.localesDir, 'en', 'ns.json'), JSON.stringify(english));
+    const calls = queueFetch([]);
+    await expect(run({ name: 'Proj', ...fixture })).rejects.toThrow(/Stale PO content/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('rejects stale translations with unchanged pending counts before login', async () => {
+    const fixture = buildFixture({
+      languages: ['es'],
+      englishCatalogs: { ns: { Open: 'Open', Close: 'Close' } },
+      existingTranslations: { es: { ns: { Open: 'Abrir' } } },
+      poFiles: { es: { ns: { Open: 'Anterior', Close: '' } } },
+    });
+    const calls = queueFetch([]);
+    await expect(run({ name: 'Proj', ...fixture })).rejects.toThrow(/Stale PO content/);
+    expect(calls).toHaveLength(0);
+  });
+
   it('never reads or uploads a PO file for a namespace or language outside the pending report', async () => {
     const fixture = buildFixture({
       languages: ['es'],
@@ -762,12 +798,13 @@ describe('module import safety', () => {
   });
 });
 
-describe('CLI', () => {
+const CLI_TIMEOUT_MS = 30_000;
+
+describe('CLI', { timeout: CLI_TIMEOUT_MS + 5_000 }, () => {
   const webDir = path.join(__dirname, '..', '..');
   const tsNodeBin = path.join(webDir, 'node_modules', '.bin', 'ts-node');
   const tsconfigPath = path.join(__dirname, 'tsconfig.json');
   const scriptPath = path.join(__dirname, 'memsource-upload-project.ts');
-  const CLI_TIMEOUT_MS = 30_000;
 
   function runCli(args: string[], options: { scriptPath?: string; env?: NodeJS.ProcessEnv } = {}) {
     const result = spawnSync(
@@ -777,7 +814,7 @@ describe('CLI', () => {
         cwd: webDir,
         encoding: 'utf8',
         timeout: CLI_TIMEOUT_MS,
-        env: options.env ?? process.env,
+        env: { ...(options.env ?? process.env), TS_NODE_TRANSPILE_ONLY: 'true' },
       },
     );
 
@@ -851,8 +888,11 @@ describe('CLI', () => {
     expect(result.stderr).toMatch(/--name requires a value/);
   });
 
-  it('rejects an empty inline name and duplicates across both forms', () => {
+  it('rejects an empty inline name', () => {
     expect(runCli(['--name=']).stderr).toMatch(/--name requires a value/);
+  });
+
+  it('rejects duplicates across both forms', () => {
     expect(runCli(['--name=-release', '--name', 'B']).stderr).toMatch(/--name may only/);
   });
 
@@ -870,6 +910,8 @@ describe('CLI', () => {
     for (const dep of [
       'memsource-upload-project.ts',
       'memsource-api.ts',
+      'i18n-to-po.ts',
+      'i18next-conv.d.ts',
       'check-pending-translations.ts',
       'validate-po-output.ts',
       'languages.ts',
@@ -913,7 +955,7 @@ describe('CLI', () => {
     const fixture = makeCliFixture({ ns: { a: 'A' } });
     const poDir = path.join(mkTempRoot(), 'po-files');
     for (const lang of ['ja', 'zh-cn', 'ko', 'fr', 'es']) {
-      writePoFile(path.join(poDir, lang, 'ns.po'), { a: '' });
+      writePoFile(path.join(poDir, lang, 'ns.po'), { a: '' }, { a: 'A' });
     }
     const tmp = mkTempRoot();
     const stub = path.join(tmp, 'interrupt.cjs');
@@ -944,7 +986,7 @@ describe('CLI', () => {
     const root = path.join(fixtureScriptPath, '..', '..', '..');
     const poDir = path.join(root, 'po-files');
     for (const lang of languages) {
-      writePoFile(path.join(poDir, lang, 'ns.po'), { a: '' });
+      writePoFile(path.join(poDir, lang, 'ns.po'), { a: '' }, { a: 'A' });
     }
 
     const responses: { status: number; body: unknown }[] = [
@@ -974,6 +1016,7 @@ describe('CLI', () => {
     const result = spawnSync(
       tsNodeBin,
       [
+        '-T',
         '-r',
         stubPath,
         '--project',

@@ -45,6 +45,39 @@ export function buildTemplateCatalog(
   return template;
 }
 
+export async function renderPo(localesDir: string, namespace: string, language: string) {
+  const file = `${namespace}.json`;
+  const english = readCatalogFile(path.join(localesDir, 'en', file));
+  const target = path.join(localesDir, localeDirFor(language), file);
+  const template = buildTemplateCatalog(
+    english,
+    fs.existsSync(target) ? readCatalogFile(target) : null,
+  );
+  const { i18nextToPo } = await import('i18next-conv');
+  const { po } = await import('gettext-parser');
+  const content = await i18nextToPo(language, JSON.stringify(template), {
+    language,
+    foldLength: 0,
+    ctxSeparator: '~',
+  });
+  const parsed = po.parse(content, { validation: true });
+  for (const [context, entries] of Object.entries(parsed.translations)) {
+    for (const [id, entry] of Object.entries(entries)) {
+      if (!id) continue;
+      const key = context ? `${id}~${context}` : id;
+      const source = english[key];
+      if (source !== undefined && source !== id) {
+        entry.comments = { ...entry.comments, extracted: `English: ${JSON.stringify(source)}` };
+      }
+    }
+  }
+  return {
+    content: po.compile(parsed, { foldLength: 0 }),
+    expectedTotal: Object.keys(english).length,
+    expectedUntranslated: Object.values(template).filter((value) => value === '').length,
+  };
+}
+
 export async function processFile(
   fileName: string,
   language: string,
@@ -71,36 +104,19 @@ export async function processFile(
       return { status: 'skipped', reason };
     }
 
-    const englishCatalog = readCatalogFile(i18nFile);
-    const expectedTotal = Object.keys(englishCatalog).length;
-
-    const existingTranslationsPath = path.join(
-      webRoot,
-      'locales',
-      localeDirFor(language),
-      `${fileName}.json`,
-    );
-    const existingCatalog = fs.existsSync(existingTranslationsPath)
-      ? readCatalogFile(existingTranslationsPath)
-      : null;
-
-    const templateCatalog = buildTemplateCatalog(englishCatalog, existingCatalog);
-    const expectedUntranslated = Object.values(templateCatalog).filter((v) => v === '').length;
-
     fs.mkdirSync(outputDir, { recursive: true });
-    const { i18nextToPo } = await import('i18next-conv');
     const { po } = await import('gettext-parser');
-    const poContent = await i18nextToPo(language, JSON.stringify(templateCatalog), {
+    const { content, expectedTotal, expectedUntranslated } = await renderPo(
+      path.join(webRoot, 'locales'),
+      fileName,
       language,
-      foldLength: 0,
-      ctxSeparator: '~',
-    });
+    );
 
     tmpOutputPath = path.join(
       outputDir,
       `.${path.basename(fileName)}.po.tmp-${process.pid}-${Date.now()}`,
     );
-    fs.writeFileSync(tmpOutputPath, poContent);
+    fs.writeFileSync(tmpOutputPath, content);
 
     const poResult = countPoFile(tmpOutputPath, po);
 
@@ -183,13 +199,18 @@ function parseArgs(argv: string[]): CliArgs {
     const arg = argv[i];
     if (arg === '-h' || arg === '--help') {
       args.help = true;
-    } else if (arg === '-f' || arg === '--files') {
-      i++;
-      const value = argv[i];
-      if (value !== undefined) args.files.push(value);
-    } else if (arg === '-l' || arg === '--language') {
-      i++;
-      args.language = argv[i];
+      continue;
+    }
+    if (arg !== '-f' && arg !== '--files' && arg !== '-l' && arg !== '--language') {
+      throw new Error('Unrecognized argument. Use -h for help.');
+    }
+    const value = argv[++i];
+    if (!value || value.startsWith('-')) throw new Error(`${arg} requires a value.`);
+    if (arg === '-f' || arg === '--files') {
+      args.files.push(value);
+    } else {
+      if (args.language) throw new Error('Specify the language only once.');
+      args.language = value;
     }
   }
   return args;

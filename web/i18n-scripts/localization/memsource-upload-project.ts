@@ -4,6 +4,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { computePendingReport, PendingReport } from './check-pending-translations';
+import { isDeepStrictEqual } from 'node:util';
+import { renderPo } from './i18n-to-po';
 import { validatePoOutput } from './validate-po-output';
 import {
   apiLangFor,
@@ -94,6 +96,21 @@ function assertNonBlank(value: string, label: string): void {
   }
 }
 
+async function verifyStagedFiles(plan: readonly PlannedUpload[], localesDir: string) {
+  const { po } = await import('gettext-parser');
+  const entries = (content: Buffer) => {
+    const { translations } = po.parse(content, { validation: true });
+    delete translations['']?.[''];
+    return translations;
+  };
+  for (const { lang, ns, filePath } of plan) {
+    const fresh = await renderPo(localesDir, ns, lang);
+    if (!isDeepStrictEqual(entries(fs.readFileSync(filePath)), entries(fresh.content))) {
+      throw new Error(`Stale PO content for ${lang}/${ns}.po. Regenerate PO files before upload.`);
+    }
+  }
+}
+
 export async function run(options: UploadProjectOptions): Promise<UploadProjectResult> {
   const { poDir, name, templateUid = TEMPLATE_UID, webRoot, localesDir, languages } = options;
 
@@ -143,6 +160,10 @@ export async function run(options: UploadProjectOptions): Promise<UploadProjectR
       );
     }
 
+    await verifyStagedFiles(
+      stagedPlan,
+      localesDir ?? path.join(webRoot ?? path.resolve(__dirname, '../..'), 'locales'),
+    );
     const token = await login();
 
     const existing = await findProjectByName(token, name);

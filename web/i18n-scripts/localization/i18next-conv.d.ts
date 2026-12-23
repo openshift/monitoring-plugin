@@ -1,6 +1,3 @@
-// Minimal ambient types for i18next-conv, which ships no .d.ts and has no published
-// @types package. Declares only the function and options this directory consumes
-// (i18nextToPo), not the full CLI/MO/gettext-to-JSON API surface.
 declare module 'i18next-conv' {
   export interface I18nextToPoOptions {
     language?: string;
@@ -8,6 +5,8 @@ declare module 'i18next-conv' {
     ctxSeparator?: string;
     project?: string;
   }
+
+  export function gettextToI18next(locale: string, body: Buffer): Promise<string>;
 
   export function i18nextToPo(
     locale: string,

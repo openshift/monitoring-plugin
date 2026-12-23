@@ -98,14 +98,20 @@ the email. Production mode sends to `localization-requests@redhat.com` with a co
 `team-observability-ui@redhat.com`. Use the existing download procedure above
 when translations are ready.
 
+PO files keep the i18next key as the message ID. When the English text
+differs, an extracted comment supplies the source text for translators.
+Before upload, the CLI compares staged entries with a fresh export from
+the current catalogs. Regenerate older PO files if this check fails.
+
 ### Recover from a failure
 
 - If export or validation fails, correct the catalogs and repeat the dry run.
 - If upload fails or is interrupted, inspect Memsource for the project name
   and any imported jobs before retrying. A project may already exist.
-- If mail submission fails after upload, keep the project. Check whether the
-  request was queued before manually sending the printed message. Avoid
-  rerunning the upload just to resend email.
+- If mail submission fails after upload, keep the project and check whether
+  the message was queued. If it was not, recreate the request using the logged
+  project URL. Use the production recipients above for production requests.
+  For live tests, send only to your test address. Do not repeat the upload.
 
 ### Individual tools
 
