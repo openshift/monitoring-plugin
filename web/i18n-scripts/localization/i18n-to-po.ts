@@ -201,6 +201,12 @@ function parseArgs(argv: string[]): CliArgs {
       args.help = true;
       continue;
     }
+    if (arg?.startsWith('--files=')) {
+      const file = arg.slice('--files='.length);
+      if (!file) throw new Error('--files requires a value.');
+      args.files.push(file);
+      continue;
+    }
     if (arg !== '-f' && arg !== '--files' && arg !== '-l' && arg !== '--language') {
       throw new Error('Unrecognized argument. Use -h for help.');
     }

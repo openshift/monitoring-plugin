@@ -486,16 +486,32 @@ describe('CLI', { timeout: CLI_TIMEOUT_MS + 5_000 }, () => {
     expect(result.stdout).toMatch(/Invalid -l/);
   });
 
-  it.each([['--dry-run'], ['unexpected'], ['-f'], ['--files', '--help'], ['--language', 'fr']])(
-    'rejects extra argument %s before writing',
-    (...extra) => {
-      const { root, scriptPath } = makeCliFixture({ englishCatalog: { a: 'A' } });
-      const result = runCli(['-f', 'ns', '-l', 'es', ...extra], root, scriptPath);
-      expect(result.status).toBe(1);
-      expect(result.stderr).toMatch(/Unrecognized argument|requires a value|only once/);
-      expect(fs.existsSync(path.join(root, 'po-files'))).toBe(false);
-    },
-  );
+  it('exports a hyphen-prefixed namespace with --files= alongside -f', () => {
+    const { root, scriptPath } = makeCliFixture({ englishCatalog: { a: 'A' } });
+    const en = path.join(root, 'locales', 'en');
+    fs.copyFileSync(path.join(en, 'ns.json'), path.join(en, '-ns.json'));
+
+    const result = runCli(['--files=-ns', '-f', 'ns', '-l', 'es'], root, scriptPath);
+
+    expect(result.status).toBe(0);
+    expect(fs.readdirSync(path.join(root, 'po-files', 'es')).sort()).toEqual(['-ns.po', 'ns.po']);
+  });
+
+  it.each([
+    ['--dry-run'],
+    ['--files='],
+    ['-f', '-l', 'es'],
+    ['unexpected'],
+    ['-f'],
+    ['--files', '--help'],
+    ['--language', 'fr'],
+  ])('rejects extra argument %s before writing', (...extra) => {
+    const { root, scriptPath } = makeCliFixture({ englishCatalog: { a: 'A' } });
+    const result = runCli(['-f', 'ns', '-l', 'es', ...extra], root, scriptPath);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/Unrecognized argument|requires a value|only once/);
+    expect(fs.existsSync(path.join(root, 'po-files'))).toBe(false);
+  });
 
   it('fails a missing export, preserves its old PO and still exports later files', () => {
     const { root, scriptPath } = makeCliFixture({ englishCatalog: { a: 'A' } });
