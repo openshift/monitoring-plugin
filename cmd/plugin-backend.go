@@ -3,15 +3,36 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
+	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/sirupsen/logrus"
 
 	server "github.com/openshift/monitoring-plugin/pkg/server"
 )
+
+// endpointPropagationDelay keeps the listeners accepting new connections
+// after SIGTERM while Kubernetes removes the pod from the Service
+// endpoints; kube-proxy, the routers and the console backend need a few
+// seconds to catch up, and requests still routed to this pod during that
+// window must not be refused.
+const endpointPropagationDelay = 5 * time.Second
+
+// shutdownGracePeriod bounds the HTTP server drain after SIGTERM. Together
+// with endpointPropagationDelay it stays just under the deployment's
+// termination grace period (30 seconds by default) so in-flight requests
+// get most of the server's 30 seconds request timeout to finish before the
+// kubelet sends SIGKILL. Requests running longer are cut off, including
+// requests past a larger (or absent) configured plugin timeout; raise
+// terminationGracePeriodSeconds in CMO/COO if a longer drain is needed.
+const shutdownGracePeriod = 20 * time.Second
 
 var (
 	portArg             = flag.Int("port", 9443, "server port to listen on\nports 9444 and 9445 reserved for other use")
@@ -89,7 +110,24 @@ func main() {
 		log.Infof("TLS curves: %q", tlsCurvePrefs)
 	}
 
-	srv, err := server.CreateServer(context.Background(), &server.Config{
+	// Cancel the server context on SIGINT/SIGTERM to shut the HTTP server
+	// down gracefully instead of letting the signal terminate the process.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// The server's background workers (k8s informers, cert reloaders, the
+	// relabeled-rules worker) must outlive the signal: the listeners keep
+	// serving through endpointPropagationDelay and the drain, and stopping
+	// the informers then would serve alert-management reads from a frozen
+	// cache. serverCtx is therefore a separate context, cancelled only
+	// after the drain finishes. During startup it is tied to the signal
+	// context via AfterFunc so a SIGTERM still aborts the informer cache
+	// sync; the tie is detached once the server is up.
+	serverCtx, cancelServer := context.WithCancel(context.Background())
+	defer cancelServer()
+	detach := context.AfterFunc(ctx, cancelServer)
+
+	srv, err := server.CreateServer(serverCtx, &server.Config{
 		Port:                port,
 		CertFile:            cert,
 		PrivateKeyFile:      key,
@@ -107,12 +145,63 @@ func main() {
 	})
 
 	if err != nil {
+		// A SIGTERM during startup cancels serverCtx through the
+		// AfterFunc tie and fails the informer cache sync in
+		// CreateServer; that is an orderly exit, not a crash.
+		if ctx.Err() != nil {
+			log.WithError(err).Info("received shutdown signal during startup, exiting")
+			return
+		}
 		panic(err)
 	}
 
-	if err = srv.StartHTTPServer(); err != nil {
+	// The server is up: a SIGTERM no longer stops the workers directly,
+	// the drain goroutine cancels serverCtx when the drain finishes.
+	detach()
+
+	// The goroutine drains in-flight requests when the context is cancelled;
+	// StartHTTPServer returns as soon as Shutdown is called, so main has to
+	// wait on shutdownDone for the drain to finish before exiting.
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+
+		<-ctx.Done()
+		// Restore default signal handling so a second SIGINT/SIGTERM
+		// terminates the process instead of waiting for the drain.
+		stop()
+
+		log.Info("received shutdown signal, draining in-flight requests")
+
+		// Keep accepting connections while the endpoint removal
+		// propagates to kube-proxy and routers; closing the listeners
+		// right away refuses requests still being routed to this pod.
+		time.Sleep(endpointPropagationDelay)
+
+		start := time.Now()
+
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGracePeriod)
+		defer cancel()
+
+		err := srv.Shutdown(shutdownCtx)
+		// Stop the background workers only after the drain so
+		// alert-management reads keep coming from live caches while
+		// the listeners were still serving.
+		cancelServer()
+		if err != nil {
+			log.WithError(err).Error("HTTP server shutdown did not complete, in-flight requests were dropped")
+			os.Exit(1)
+		}
+		log.Infof("HTTP server shut down gracefully in %s", time.Since(start).Round(time.Millisecond))
+	}()
+
+	// http.ErrServerClosed is returned by StartHTTPServer once Shutdown has
+	// been called; it is the expected exit path, not an error.
+	if err = srv.StartHTTPServer(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}
+
+	<-shutdownDone
 }
 
 func mergeEnvValue(key string, arg string) string {
