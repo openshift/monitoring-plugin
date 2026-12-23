@@ -2,6 +2,8 @@
  * Perses-to-PatternFly 6 token mapping
  */
 
+@import '@perses-dev/design-tokens/css/tokens';
+
 [data-perses-mode] {
   /* ==================== */
   /* Background tokens    */
@@ -26,9 +28,33 @@
   --perses-text-on-solid: var(--pf-t--global--text--color--inverse);
 
   /* ==================== */
-  /* Border token         */
+  /* Border tokens        */
   /* ==================== */
   --perses-border-default: var(--pf-t--global--border--color--default);
+  --perses-border-control: var(--pf-t--global--border--color--control--default);
+
+  /* ==================== */
+  /* Focus ring tokens    */
+  /* ==================== */
+  --perses-focus-ring-color: var(--pf-t--global--focus-ring--color--default);
+  --perses-focus-ring-width: var(--pf-t--global--focus-ring--width--offset);
+  --perses-focus-ring-offset: var(--pf-t--global--focus-ring--position--offset);
+
+  /* ==================== */
+  /* Tooltip tokens       */
+  /* ==================== */
+  --perses-tooltip-bg: var(--pf-t--global--background--color--inverse--default);
+  --perses-tooltip-text: var(--pf-t--global--text--color--inverse);
+
+  /* =============================== */
+  /* Status tokens — default (gray)  */
+  /* =============================== */
+  --perses-status-bg-default: var(--pf-t--global--color--nonstatus--gray--default);
+  --perses-status-bg-default-hover: var(--pf-t--global--color--nonstatus--gray--hover);
+  --perses-status-text-default: var(--pf-t--global--text--color--nonstatus--on-gray--default);
+  --perses-status-border-default: var(--pf-t--global--border--color--nonstatus--gray--default);
+  --perses-status-icon-default: var(--pf-t--global--icon--color--nonstatus--on-gray--default);
+  --perses-status-solid-default: var(--pf-t--global--text--color--subtle);
 
   /* ============================== */
   /* Status tokens — primary (brand) */
