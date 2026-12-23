@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "lib": ["es2021"]
+  },
+  "include": ["*.ts"],
+  "ts-node": {
+    "files": true
+  }
+}
