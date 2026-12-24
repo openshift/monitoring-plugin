@@ -21,6 +21,32 @@ import (
 	"k8s.io/client-go/rest"
 )
 
+// --- namespaceCache ---
+
+func TestNamespaceCacheInvalidate(t *testing.T) {
+	c := newNamespaceCache(time.Minute)
+
+	c.set([]string{"ns-a"})
+	names, ok := c.get()
+	if !ok || len(names) != 1 || names[0] != "ns-a" {
+		t.Fatalf("expected cached ns-a, got %v (hit: %t)", names, ok)
+	}
+
+	c.invalidate()
+	if _, ok := c.get(); ok {
+		t.Fatal("expected cache miss after invalidate")
+	}
+
+	c.set([]string{"ns-b"})
+	names, ok = c.get()
+	if !ok || len(names) != 1 || names[0] != "ns-b" {
+		t.Fatalf("expected cached ns-b after refill, got %v (hit: %t)", names, ok)
+	}
+
+	var nilCache *namespaceCache
+	nilCache.invalidate()
+}
+
 // --- parseAlertmanagerResponse ---
 
 func TestParseAlertmanagerResponse_ValidAlerts(t *testing.T) {

@@ -1,6 +1,9 @@
 package management
 
 import (
+	"context"
+	"fmt"
+
 	osmv1 "github.com/openshift/api/monitoring/v1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 
@@ -10,6 +13,24 @@ import (
 
 func notAllowedGitOpsEdit() error {
 	return &NotAllowedError{Message: "This alert is managed by GitOps; edit it in Git."}
+}
+
+// writableRelabeledRule resolves an alert-rule ID for a write, refusing
+// entries whose same-ID copies carry different effective labels: the
+// content-based ID ignores group defaults, so such copies are not
+// interchangeable and an ID-scoped change cannot safely represent their
+// different labels. Restore is exempt because it only removes the plugin's
+// own ID-scoped drop stamps and writes no PrometheusRule; GET omits the
+// writable ID for these entries so they normally never reach a write path.
+func (c *client) writableRelabeledRule(ctx context.Context, alertRuleId string) (k8s.CachedRule, error) {
+	rule, found := c.k8sClient.RelabeledRules().GetEntry(ctx, alertRuleId)
+	if !found {
+		return k8s.CachedRule{}, &NotFoundError{Resource: "AlertRule", Id: alertRuleId}
+	}
+	if rule.AmbiguousClone {
+		return k8s.CachedRule{}, &ConflictError{Message: fmt.Sprintf("cannot write alert rule %s: the same rule content is defined by several PrometheusRules with different group labels, so the change cannot be tied to one of them; edit the PrometheusRule that should change", alertRuleId)}
+	}
+	return rule, nil
 }
 func notAllowedGitOpsRemove() error {
 	return &NotAllowedError{Message: "This alert is managed by GitOps; remove it in Git."}

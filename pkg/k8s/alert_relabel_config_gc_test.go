@@ -18,6 +18,7 @@ import (
 type mockARCInterface struct {
 	arcs      map[string]*osmv1.AlertRelabelConfig
 	deleted   []string
+	updates   int
 	listErr   error
 	deleteErr error
 	updateErr error
@@ -46,6 +47,7 @@ func (m *mockARCInterface) Create(_ context.Context, arc osmv1.AlertRelabelConfi
 }
 
 func (m *mockARCInterface) Update(_ context.Context, arc osmv1.AlertRelabelConfig) error {
+	m.updates++
 	if m.updateErr != nil {
 		return m.updateErr
 	}
@@ -53,12 +55,12 @@ func (m *mockARCInterface) Update(_ context.Context, arc osmv1.AlertRelabelConfi
 	return nil
 }
 
-func (m *mockARCInterface) Delete(_ context.Context, ns, name string) error {
+func (m *mockARCInterface) Delete(_ context.Context, arc osmv1.AlertRelabelConfig) error {
 	if m.deleteErr != nil {
 		return m.deleteErr
 	}
-	m.deleted = append(m.deleted, ns+"/"+name)
-	delete(m.arcs, ns+"/"+name)
+	m.deleted = append(m.deleted, arc.Namespace+"/"+arc.Name)
+	delete(m.arcs, arc.Namespace+"/"+arc.Name)
 	return nil
 }
 

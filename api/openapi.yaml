@@ -341,7 +341,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Conflict (e.g. concurrent update)
+          description: >-
+            Conflict. The rule's labels, including group defaults, cannot be
+            distinguished from another rule with the same alertname, so
+            labels, classification, and drop/restore updates refuse to touch
+            the relabel configuration. Such conflicts follow from the rule's
+            labels and are not resolved by retrying the same request. A
+            concurrent update to the underlying resources can also return
+            409.
           content:
             application/json:
               schema:
@@ -545,6 +552,9 @@ components:
     AlertingRule:
       type: object
       required:
+        - alertingRuleEnabled
+        - alertComponent
+        - alertLayer
         - state
         - name
         - query
@@ -558,6 +568,39 @@ components:
         - lastEvaluation
         - type
       properties:
+        alertingRuleEnabled:
+          type: boolean
+          description: >-
+            Whether the rule's labels, including alertname, are retained by the
+            current platform alert relabel configuration. alertingRuleEnabled:
+            false means alerts are suppressed by platform alert relabeling.
+            Prometheus continues evaluating the rule; this flag does not disable
+            rule evaluation. This status is independent of whether the rule has
+            active alerts. The status reflects the rule's own labels: each
+            alert is filtered by its own labels, including labels derived from
+            the expression such as instance or pod. An alert whose labels
+            satisfy a keep configuration can therefore still be returned for a
+            rule whose alertingRuleEnabled is false.
+            User workload rules are always enabled because platform alert
+            relabeling does not apply to them.
+        alertComponent:
+          type: string
+          description: >-
+            Component the rule's alerts are classified into, derived from the
+            rule labels via the shared component matcher tables and the
+            openshift_io_alert_rule_component override label when valid.
+            Unmatched rules are classified as "others". Static classification
+            only: dynamic _from overrides are resolved per alert on the alerts
+            endpoint, not on rules.
+        alertLayer:
+          type: string
+          description: >-
+            Layer the rule's alerts are classified into: "cluster" or
+            "namespace". Derived from the component match when a matcher
+            applies, or from rule source metadata otherwise. The fallback uses
+            the source marker, the owning PrometheusRule namespace, or the
+            prometheus source label. A valid openshift_io_alert_rule_layer
+            override takes precedence.
         state:
           type: string
         name:
@@ -936,7 +979,8 @@ components:
           nullable: true
           description: >
             When false, drops the alert rule via an AlertRelabelConfig Drop
-            action — the rule no longer appears in Prometheus query results.
+            action: alert instances are suppressed from this API and
+            Alertmanager, while Prometheus keeps evaluating the rule.
             When true, restores a previously dropped rule.
             Only supported for platform alert rules.
         classification:
@@ -962,7 +1006,8 @@ components:
           nullable: true
           description: >
             When false, drops the alert rule via an AlertRelabelConfig Drop
-            action — the rule no longer appears in Prometheus query results.
+            action: alert instances are suppressed from this API and
+            Alertmanager, while Prometheus keeps evaluating the rule.
             When true, restores a previously dropped rule.
             Only supported for platform alert rules.
         classification:

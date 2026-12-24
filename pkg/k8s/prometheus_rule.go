@@ -46,6 +46,20 @@ func prometheusRuleListWatchForAllNamespaces(clientset *monitoringv1client.Clien
 	return cache.NewListWatchFromClient(clientset.MonitoringV1().RESTClient(), "prometheusrules", "", fields.Everything())
 }
 
+// onRuleChange registers handler to run whenever the informer observes a
+// PrometheusRule being added, updated or deleted. Registration after the
+// informer has synced first replays the current store contents to the
+// handler, which is harmless for invalidation-style handlers.
+func (prm *prometheusRuleManager) onRuleChange(handler func()) error {
+	_, err := prm.informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc:    func(_ interface{}) { handler() },
+		UpdateFunc: func(_, _ interface{}) { handler() },
+		DeleteFunc: func(_ interface{}) { handler() },
+	})
+
+	return err
+}
+
 func (prm *prometheusRuleManager) List() ([]monitoringv1.PrometheusRule, error) {
 	prs := prm.informer.GetStore().List()
 

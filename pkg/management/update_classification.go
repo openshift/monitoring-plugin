@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"regexp"
-	"sort"
 	"strings"
 
 	osmv1 "github.com/openshift/api/monitoring/v1"
@@ -63,10 +62,11 @@ func (c *client) UpdateAlertRuleClassification(ctx context.Context, req UpdateRu
 	}
 
 	// Find the base rule to locate its PrometheusRule namespace
-	rule, found := c.k8sClient.RelabeledRules().Get(ctx, req.RuleId)
-	if !found {
-		return &NotFoundError{Resource: "AlertRule", Id: req.RuleId}
+	entry, err := c.writableRelabeledRule(ctx, req.RuleId)
+	if err != nil {
+		return err
 	}
+	rule := entry.Rule
 
 	if !req.ComponentSet && !req.LayerSet && !req.ComponentFromSet && !req.LayerFromSet {
 		return nil
@@ -189,14 +189,25 @@ func (c *client) applyClassificationViaARC(
 
 	if len(nextChanges) == 0 && len(existingRuleDrops) == 0 {
 		if found {
-			if err := c.k8sClient.AlertRelabelConfigs().Delete(ctx, arcNamespace, arcName); err != nil {
+			if err := c.k8sClient.AlertRelabelConfigs().Delete(ctx, *existingArc); err != nil {
 				return fmt.Errorf("failed to delete AlertRelabelConfig %s/%s: %w", arcNamespace, arcName, err)
 			}
 		}
 		return nil
 	}
 
-	relabelConfigs := buildRelabelConfigs(originalRule.Alert, original, alertRuleId, nextChanges)
+	// The stamp must pin the ID to the alerts Prometheus actually fires,
+	// which carry group defaults merged into the rule labels. Building it
+	// from rule-level labels alone could widen it to same-alertname peers.
+	stampLabels := k8s.StampEligibleLabels(k8s.EffectiveRuleLabels(ruleGroupLabels(pr, originalRule), originalRule.Labels))
+	stamp, err := k8s.BuildRuleStamp(originalRule.Alert, stampLabels, alertRuleId)
+	if err != nil {
+		return &ValidationError{Message: err.Error()}
+	}
+	if err := c.validateStampAgainstPeers(ctx, stamp, originalRule.Alert, alertRuleId, arcNamespace, arcName); err != nil {
+		return err
+	}
+	relabelConfigs := append([]osmv1.RelabelConfig{stamp}, buildLabelChangeConfigs(alertRuleId, nextChanges)...)
 	relabelConfigs = appendPreservedRuleDrops(relabelConfigs, existingRuleDrops)
 
 	return upsertAlertRelabelConfig(c.k8sClient, ctx, arcNamespace, arcName, prName, originalRule.Alert, alertRuleId, found, existingArc, relabelConfigs)
@@ -284,13 +295,8 @@ func getExistingRuleDrops(arc *osmv1.AlertRelabelConfig, alertRuleId string) []o
 		return nil
 	}
 	var out []osmv1.RelabelConfig
-	escaped := regexp.QuoteMeta(alertRuleId)
 	for _, rc := range arc.Spec.Configs {
-		if rc.Action != "Drop" {
-			continue
-		}
-		if len(rc.SourceLabels) == 1 && rc.SourceLabels[0] == k8s.AlertRuleLabelId &&
-			(rc.Regex == alertRuleId || rc.Regex == escaped) {
+		if k8s.IsRuleIDDrop(rc, alertRuleId) {
 			out = append(out, rc)
 		}
 	}
@@ -314,32 +320,10 @@ nextDrop:
 	return configs
 }
 
-func buildRelabelConfigs(alertName string, originalLabels map[string]string, alertRuleId string, changes []labelChange) []osmv1.RelabelConfig {
+// buildLabelChangeConfigs builds relabel configs that apply label overrides,
+// scoped to the rule's ID stamp.
+func buildLabelChangeConfigs(alertRuleId string, changes []labelChange) []osmv1.RelabelConfig {
 	var configs []osmv1.RelabelConfig
-
-	var keys []string
-	for k := range originalLabels {
-		if k == "namespace" {
-			continue
-		}
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	source := []osmv1.LabelName{managementlabels.AlertNameLabel}
-	values := []string{alertName}
-	for _, k := range keys {
-		source = append(source, osmv1.LabelName(k))
-		values = append(values, originalLabels[k])
-	}
-	pat := "^" + regexp.QuoteMeta(strings.Join(values, ";")) + "$"
-	configs = append(configs, osmv1.RelabelConfig{
-		SourceLabels: source,
-		Regex:        pat,
-		TargetLabel:  k8s.AlertRuleLabelId,
-		Replacement:  alertRuleId,
-		Action:       "Replace",
-	})
-
 	for _, change := range changes {
 		switch change.action {
 		case "Replace":
@@ -357,7 +341,6 @@ func buildRelabelConfigs(alertName string, originalLabels map[string]string, ale
 			})
 		}
 	}
-
 	return configs
 }
 
@@ -407,6 +390,23 @@ func upsertAlertRelabelConfig(
 	}
 	if _, err := k8sClient.AlertRelabelConfigs().Create(ctx, *arc); err != nil {
 		return fmt.Errorf("failed to create AlertRelabelConfig %s/%s: %w", arc.Namespace, arc.Name, err)
+	}
+	return nil
+}
+
+// ruleGroupLabels returns the labels of the PrometheusRule group containing
+// rule. rule must point into pr, as returned by getOriginalPlatformRuleFromPR.
+// Group labels are merged into the labels Prometheus serves on the alert.
+func ruleGroupLabels(pr *monitoringv1.PrometheusRule, rule *monitoringv1.Rule) map[string]string {
+	if pr == nil || rule == nil {
+		return nil
+	}
+	for gi := range pr.Spec.Groups {
+		for ri := range pr.Spec.Groups[gi].Rules {
+			if &pr.Spec.Groups[gi].Rules[ri] == rule {
+				return pr.Spec.Groups[gi].Labels
+			}
+		}
 	}
 	return nil
 }

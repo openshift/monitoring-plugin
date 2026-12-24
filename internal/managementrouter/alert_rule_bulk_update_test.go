@@ -19,6 +19,7 @@ import (
 	"github.com/openshift/monitoring-plugin/pkg/k8s"
 	"github.com/openshift/monitoring-plugin/pkg/management"
 	"github.com/openshift/monitoring-plugin/pkg/management/testutils"
+	"github.com/openshift/monitoring-plugin/pkg/managementlabels"
 )
 
 // buFixture holds all mocks and the router under test for bulk-update tests.
@@ -534,6 +535,7 @@ func TestBulkUpdateAlertRules_RestoreToggle(t *testing.T) {
 		arc := &osmv1.AlertRelabelConfig{}
 		arc.Namespace = namespace
 		arc.Name = name
+		arc.Annotations = map[string]string{managementlabels.ARCAnnotationAlertRuleIDKey: platformId}
 		arc.Spec.Configs = []osmv1.RelabelConfig{
 			{
 				SourceLabels: []osmv1.LabelName{"openshift_io_alert_rule_id"},
