@@ -28,7 +28,7 @@ const metadataLabels = new Set([
   'openshift_io_alert_rule_classification_managed_by',
 ]);
 
-const instanceLabels = (labels: Record<string, string>) =>
+export const nonMetadataLabelEntries = (labels: Record<string, string>) =>
   Object.entries(labels).filter(([name]) => !metadataLabels.has(name));
 
 const labelsMatch = (labels: [string, string][], candidate: Record<string, string>) =>
@@ -39,7 +39,9 @@ const deduplicateAlerts = (alerts: PrometheusAlert[]) => {
 
   alerts.forEach((alert) => {
     const key = JSON.stringify(
-      instanceLabels(alert.labels).sort(([first], [second]) => first.localeCompare(second)),
+      nonMetadataLabelEntries(alert.labels).sort(([first], [second]) =>
+        first.localeCompare(second),
+      ),
     );
 
     // prioritize alert from alertmanager since it will have accurate silence information
@@ -58,7 +60,7 @@ const deduplicateAlerts = (alerts: PrometheusAlert[]) => {
     (alert) =>
       alert.labels[ALERT_BACKEND_LABEL] === 'alertmanager' ||
       alertmanagerAlerts.filter((candidate) =>
-        labelsMatch(instanceLabels(alert.labels), candidate.labels),
+        labelsMatch(nonMetadataLabelEntries(alert.labels), candidate.labels),
       ).length !== 1,
   );
 };
@@ -84,7 +86,7 @@ export const combineAlertsAndRules = (
     const candidates = ruleId
       ? (rulesById.get(ruleId) ?? [])
       : (rulesByName.get(alert.labels.alertname) ?? []).filter((rule) =>
-          labelsMatch(instanceLabels(rule.labels), alert.labels),
+          labelsMatch(nonMetadataLabelEntries(rule.labels), alert.labels),
         );
 
     const source = alert.labels[ALERT_SOURCE_LABEL];
