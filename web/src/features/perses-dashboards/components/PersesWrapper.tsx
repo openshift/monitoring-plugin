@@ -23,6 +23,8 @@ import {
   SnackbarProvider,
   typography,
 } from '@perses-dev/components';
+import { ComponentsProvider } from '@perses-dev/components/next';
+import { defaultIcons } from '@perses-dev/components/next/primitives/defaults';
 import {
   DashboardProvider,
   DatasourceStoreProvider,
@@ -52,6 +54,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { StringParam, useQueryParam } from 'use-query-params';
 
+import { patternFlyComponents } from '@/features/perses-dashboards/components/adapters';
 import { consoleFetchFn } from '@/features/perses-dashboards/utils/console-fetch-fn';
 import { OcpDatasourceApi } from '@/features/perses-dashboards/utils/datasource-api';
 import { CachedDatasourceAPI } from '@/features/perses-dashboards/utils/perses/datasource-cache-api';
@@ -457,7 +460,15 @@ export function PersesWrapper({ children, project }: PersesWrapperProps) {
   );
 
   // TODO: use the Perses ThemeProvider here instead of a plain div once it's available
-  return uiCustomizationEnabled ? <div data-perses-mode={theme}>{content}</div> : content;
+  return uiCustomizationEnabled ? (
+    <div data-perses-mode={theme}>
+      <ComponentsProvider components={patternFlyComponents} icons={defaultIcons}>
+        {content}
+      </ComponentsProvider>
+    </div>
+  ) : (
+    content
+  );
 }
 
 interface InnerWrapperProps {
