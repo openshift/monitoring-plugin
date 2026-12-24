@@ -23,7 +23,7 @@ import {
   SnackbarProvider,
   typography,
 } from '@perses-dev/components';
-import { ComponentsProvider } from '@perses-dev/components/next';
+import { ComponentsProvider, ThemeModeProvider } from '@perses-dev/components/next';
 import { defaultIcons } from '@perses-dev/components/next/primitives/defaults';
 import {
   DashboardProvider,
@@ -459,13 +459,12 @@ export function PersesWrapper({ children, project }: PersesWrapperProps) {
     </ThemeProvider>
   );
 
-  // TODO: use the Perses ThemeProvider here instead of a plain div once it's available
   return uiCustomizationEnabled ? (
-    <div data-perses-mode={theme}>
+    <ThemeModeProvider mode={theme}>
       <ComponentsProvider components={patternFlyComponents} icons={defaultIcons}>
         {content}
       </ComponentsProvider>
-    </div>
+    </ThemeModeProvider>
   ) : (
     content
   );
