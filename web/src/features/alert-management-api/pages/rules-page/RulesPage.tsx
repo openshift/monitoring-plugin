@@ -71,7 +71,7 @@ const CreateAlertRuleLink = (props: ComponentProps<typeof Link>) => (
 export function AlertRulesManagementPage() {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const { data, rulesQuery, alertsQuery, silencesQuery } = useAlertManagementData();
-  const isLoading = rulesQuery.isLoading || alertsQuery.isLoading || silencesQuery.isLoading;
+  const isPending = rulesQuery.isPending || alertsQuery.isPending || silencesQuery.isPending;
   const error = rulesQuery.error ?? alertsQuery.error;
   const [params, setParams] = useSearchParams();
 
@@ -122,7 +122,7 @@ export function AlertRulesManagementPage() {
     }
   }, [data, filteredRules.length, page, perPage, setPage]);
 
-  if (isLoading && !data) {
+  if (isPending && !data) {
     return <LoadingBox />;
   }
 

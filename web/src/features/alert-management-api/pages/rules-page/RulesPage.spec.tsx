@@ -56,13 +56,13 @@ vi.mock('@/features/alert-management-api/hooks/useAlertManagementData', async (i
         ? { rules: state.rules }
         : undefined,
     alertsQuery: {
-      isLoading: state.alertsLoading,
+      isPending: state.alertsLoading,
       isError: state.alertsError,
       error: state.alertsError ? new Error('Alerts forbidden') : null,
     },
-    silencesQuery: { isLoading: state.silencesLoading, isError: state.silencesError },
+    silencesQuery: { isPending: state.silencesLoading, isError: state.silencesError },
     rulesQuery: {
-      isLoading: state.loading,
+      isPending: state.loading,
       isError: state.error,
       data: state.loading ? undefined : {},
       error: state.error ? new Error('Forbidden') : null,
@@ -856,7 +856,7 @@ it('displays the classification received from the Alerts API for a rule without 
   }
   state.rules = processAlertManagementData(rulesResponse, alertsResponse, {
     data: [],
-    isLoading: false,
+    isPending: false,
   })!.rules.filter(({ name }) => name === ruleName);
 
   renderPage();

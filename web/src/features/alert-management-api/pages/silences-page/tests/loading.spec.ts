@@ -54,7 +54,7 @@ it.each([401, 403])('shows access denied for an initial HTTP %s error', (status)
 
 it('hides the table during initial silence loading', () => {
   query.data = undefined;
-  query.isLoading = true;
+  query.isPending = true;
   mount();
 
   expect(
@@ -67,7 +67,7 @@ it.each(['rules', 'alerts'] as const)(
   'renders silences while %s loads and fills in the counts when it resolves',
   (endpoint) => {
     managementQueries[endpoint].data = undefined;
-    managementQueries[endpoint].isLoading = true;
+    managementQueries[endpoint].isPending = true;
 
     const view = mount('?page=2&perPage=2');
 
@@ -77,7 +77,7 @@ it.each(['rules', 'alerts'] as const)(
     expect(screen.queryByText('Error loading firing alert counts')).toBeNull();
 
     managementQueries[endpoint].data = {};
-    managementQueries[endpoint].isLoading = false;
+    managementQueries[endpoint].isPending = false;
     rerenderPage(view);
 
     expect(screen.queryByText('Unavailable')).toBeNull();

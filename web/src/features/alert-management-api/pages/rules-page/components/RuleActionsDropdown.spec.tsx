@@ -1,10 +1,19 @@
 /** @vitest-environment jsdom */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
+import {
+  getGetAlertsQueryKey,
+  getGetRulesQueryKey,
+} from '@/shared/clients/alert-management-api/generated/api';
 import { AlertSource } from '@/shared/types/types';
 
 const alertManagementFetch = vi.hoisted(() => vi.fn());
@@ -139,6 +148,87 @@ it('blocks confirmation rather than silently narrowing the review when a rule di
 });
 
 it.each(['succeeds', 'fails'])(
+  'keeps Actions blocked while paused, then the refresh %s after reconnect',
+  async (outcome) => {
+    let finishRules!: (data: string) => void;
+    let finishAlerts!: () => void;
+    const rules = new Promise<string>((resolve) => {
+      finishRules = resolve;
+    });
+    const alerts = new Promise<string>((resolve, reject) => {
+      finishAlerts = () => {
+        if (outcome === 'fails') {
+          reject(new Error('Alerts refresh failed'));
+        } else {
+          resolve('new alerts');
+        }
+      };
+    });
+    alertManagementFetch.mockImplementationOnce(async () => {
+      onlineManager.setOnline(false);
+      return { rules: [] };
+    });
+    const { queryClient, unmount } = renderActions({
+      selectedRuleIds: new Set([cpuId]),
+      filteredRules: [cpu],
+      onRulesDisabled: vi.fn(),
+    });
+    const rulesKey = getGetRulesQueryKey();
+    const alertsKey = getGetAlertsQueryKey();
+    const unsubscribe = [
+      new QueryObserver(queryClient, {
+        queryKey: rulesKey,
+        initialData: 'old rules',
+        staleTime: Infinity,
+        queryFn: () => rules,
+      }).subscribe(() => {}),
+      new QueryObserver(queryClient, {
+        queryKey: alertsKey,
+        initialData: 'old alerts',
+        staleTime: Infinity,
+        retry: false,
+        queryFn: () => alerts,
+      }).subscribe(() => {}),
+    ];
+
+    try {
+      fireEvent.click(await openActions());
+      fireEvent.click(screen.getByRole('button', { name: 'Disable 1 alert rule' }));
+      await screen.findByText('No alert rules were confirmed disabled');
+      fireEvent.click(screen.getByText('Close'));
+      expect(queryClient.getQueryState(rulesKey)?.fetchStatus).toBe('paused');
+      expect(queryClient.getQueryState(alertsKey)?.fetchStatus).toBe('paused');
+      const actions = screen.getByRole('button', { name: /^Actions/ });
+      expect(actions.getAttribute('aria-disabled')).toBe('true');
+
+      await act(async () => {
+        onlineManager.setOnline(true);
+        finishRules('new rules');
+      });
+      expect(queryClient.getQueryData(rulesKey)).toBe('new rules');
+      expect(actions.getAttribute('aria-disabled')).toBe('true');
+
+      await act(async () => finishAlerts());
+      if (outcome === 'fails') {
+        expect(queryClient.getQueryData(alertsKey)).toBe('old alerts');
+        expect(actions.getAttribute('aria-disabled')).toBe('true');
+        expect(
+          screen.getByText('Refresh this page before using alert rule actions again.'),
+        ).toBeDefined();
+      } else {
+        expect(queryClient.getQueryData(alertsKey)).toBe('new alerts');
+        expect(actions.getAttribute('aria-disabled')).toBeNull();
+      }
+    } finally {
+      unsubscribe.forEach((stop) => stop());
+      unmount();
+      queryClient.clear();
+      onlineManager.setOnline(true);
+    }
+  },
+);
+
+it.each(['succeeds', 'fails'])(
   'blocks the Actions menu until an uncertain-result refresh %s',
   async (outcome) => {
     alertManagementFetch.mockResolvedValue({ rules: [] });
@@ -161,6 +251,8 @@ it.each(['succeeds', 'fails'])(
         }
       };
     });
+    queryClient.setQueryData(getGetRulesQueryKey(), 'old rules');
+    queryClient.setQueryData(getGetAlertsQueryKey(), 'old alerts');
     const invalidate = vi
       .spyOn(queryClient, 'invalidateQueries')
       .mockReturnValueOnce(rulesRefresh)

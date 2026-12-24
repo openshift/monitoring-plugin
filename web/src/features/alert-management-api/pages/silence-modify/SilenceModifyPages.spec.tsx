@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   query: {
     data: undefined as Silence[] | undefined,
     isLoading: false,
+    isPending: false,
     error: null as Error | null,
   },
 }));
@@ -119,7 +120,7 @@ beforeEach(() => {
   mocks.namespace = 'team-a';
   mocks.tenancy = true;
   mocks.accessLoading = false;
-  mocks.query = { data: undefined, isLoading: false, error: null };
+  mocks.query = { data: undefined, isLoading: false, isPending: false, error: null };
 });
 
 it.each([
@@ -149,7 +150,9 @@ it('creates without defaults and invalidates the shared query on success', async
   expect(screen.getByRole('heading', { name: 'Create silence' })).toBeTruthy();
   expect(screen.getByTestId('defaults').textContent).toBe('{}');
   fireEvent.click(screen.getByText('Save'));
-  expect(invalidate).toHaveBeenCalledWith(['alert-management-api', 'cmo', 'silences']);
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: ['alert-management-api', 'cmo', 'silences'],
+  });
   await screen.findByRole('heading', { name: 'Silences' });
   expect(screen.getByTestId('location').textContent).toBe(
     '/monitoring/v2/management/silences?silenceID=saved-id',
@@ -223,13 +226,17 @@ it.each(['active', 'pending', 'expired'])('retains %s edit/recreate behavior', (
   expect(mocks.setNamespace).not.toHaveBeenCalled();
 });
 
-it('does not render an editor until the silence query finishes', () => {
-  mocks.query.isLoading = true;
-  mount('/monitoring/v2/management/silences/target/edit');
-  expect(screen.getByRole('progressbar')).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: 'Silence not found' })).toBeNull();
-  expect(mocks.form).not.toHaveBeenCalled();
-});
+it.each([true, false])(
+  'keeps the loading skeleton for a pending query when isLoading=%s',
+  (isLoading) => {
+    mocks.query.isLoading = isLoading;
+    mocks.query.isPending = true;
+    mount('/monitoring/v2/management/silences/target/edit');
+    expect(screen.getByRole('progressbar')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Silence not found' })).toBeNull();
+    expect(mocks.form).not.toHaveBeenCalled();
+  },
+);
 
 it('waits for edit access before switching namespaces or mounting the form', () => {
   mocks.query.data = [

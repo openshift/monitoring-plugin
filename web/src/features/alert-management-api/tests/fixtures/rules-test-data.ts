@@ -10,6 +10,6 @@ export const testRules = processAlertManagementData(
   getMockAlertsResponse(),
   {
     data: [],
-    isLoading: false,
+    isPending: false,
   },
 )!.rules;

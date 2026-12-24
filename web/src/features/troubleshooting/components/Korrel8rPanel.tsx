@@ -44,10 +44,11 @@ export default function Korrel8rPanel() {
 
   const search: Search = useSelector((state: State) => state.plugins?.tp?.get('search'));
 
-  const { data, isError, error, isFetching, isLoading, fetchStatus, refetch } = useKorrel8rGraph({
-    search,
-  });
-  const isCancelled = !!search?.queryStr && isLoading && fetchStatus === 'idle';
+  const { data, isError, error, isFetching, isPending, isEnabled, fetchStatus, refetch } =
+    useKorrel8rGraph({
+      search,
+    });
+  const isCancelled = isEnabled && isPending && fetchStatus === 'idle';
   const queryClient = useQueryClient();
 
   const startNodeId = useMemo(() => {

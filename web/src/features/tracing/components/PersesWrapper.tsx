@@ -231,10 +231,10 @@ export function PersesPanelPluginWrapper<
     Omit<ComponentProps<T['PanelComponent']>, 'queryResults'>,
 ) {
   const { plugin, noResults, ...otherProps } = props;
-  const { isFetching, isLoading, queryResults } = useDataQueriesContext();
+  const { isPending, isFetching, queryResults } = useDataQueriesContext();
 
   // queryResults is an empty array until the TempoTraceQuery plugin is loaded
-  if (isLoading || isFetching || queryResults.length === 0) {
+  if (isPending || isFetching || queryResults.length === 0) {
     return <LoadingState />;
   }
 
@@ -293,10 +293,10 @@ export function PersesTracePanelWrapper(props: PersesTracePanelWrapperProps & Da
 }
 
 export function usePersesTraceData(): { loading: boolean; error?: unknown; hasTraceData: boolean } {
-  const { isLoading, isFetching, queryResults } = useDataQueriesContext();
+  const { isPending, isFetching, queryResults } = useDataQueriesContext();
 
   // queryResults is an empty array until the TempoTraceQuery plugin is loaded
-  const loading = isLoading || isFetching || queryResults.length === 0;
+  const loading = isPending || isFetching || queryResults.length === 0;
   const error = queryResults.find((d) => d.error)?.error;
   const hasTraceData = queryResults.some(
     ({ data }) =>

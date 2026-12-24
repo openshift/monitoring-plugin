@@ -44,9 +44,9 @@ export const useAlertManagementData = (refreshIntervalMs: number | false = false
     () =>
       processAlertManagementData(rulesQuery.data, alertsQuery.data, {
         data: silencesQuery.data,
-        isLoading: silencesQuery.isLoading,
+        isPending: silencesQuery.isPending,
       }),
-    [rulesQuery.data, alertsQuery.data, silencesQuery.data, silencesQuery.isLoading],
+    [rulesQuery.data, alertsQuery.data, silencesQuery.data, silencesQuery.isPending],
   );
 
   return { data, rulesQuery, alertsQuery, silencesQuery };
@@ -55,9 +55,9 @@ export const useAlertManagementData = (refreshIntervalMs: number | false = false
 export const processAlertManagementData = (
   rulesResponse: GetRulesResponse | undefined,
   alertsResponse: GetAlertsResponse | undefined,
-  silencesQuery: Pick<UseQueryResult<Silence[], Error>, 'data' | 'isLoading'>,
+  silencesQuery: Pick<UseQueryResult<Silence[], Error>, 'data' | 'isPending'>,
 ): AlertManagementData | undefined => {
-  if (!rulesResponse || !alertsResponse || silencesQuery.isLoading) {
+  if (!rulesResponse || !alertsResponse || silencesQuery.isPending) {
     return undefined;
   }
 

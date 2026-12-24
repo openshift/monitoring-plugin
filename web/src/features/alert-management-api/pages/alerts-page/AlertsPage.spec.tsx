@@ -35,26 +35,26 @@ vi.mock('@/shared/hooks/useMonitoring', () => ({
 const addToast = vi.hoisted(() => vi.fn());
 const rulesQuery = vi.hoisted(() => ({
   data: {} as object | undefined,
-  isLoading: false,
+  isPending: false,
   isError: false,
   error: null as Error | null,
 }));
 const alertsQuery = vi.hoisted(() => ({
   data: {} as object | undefined,
-  isLoading: false,
+  isPending: false,
   isError: false,
   error: null as Error | null,
 }));
 const silencesQuery = vi.hoisted(() => ({
   data: {} as object | undefined,
-  isLoading: false,
+  isPending: false,
   isError: false,
 }));
 
 afterEach(() => {
-  Object.assign(rulesQuery, { data: {}, isLoading: false, isError: false, error: null });
-  Object.assign(alertsQuery, { data: {}, isLoading: false, isError: false, error: null });
-  Object.assign(silencesQuery, { data: {}, isLoading: false, isError: false });
+  Object.assign(rulesQuery, { data: {}, isPending: false, isError: false, error: null });
+  Object.assign(alertsQuery, { data: {}, isPending: false, isError: false, error: null });
+  Object.assign(silencesQuery, { data: {}, isPending: false, isError: false });
 });
 
 vi.mock('@openshift-console/dynamic-plugin-sdk', () => ({
@@ -220,9 +220,9 @@ it.each([
 ])(
   'waits for all endpoints to settle (rules loading: %s, alerts loading: %s, silences loading: %s)',
   (rulesLoading, alertsLoading, silencesLoading) => {
-    Object.assign(rulesQuery, { data: undefined, isLoading: rulesLoading });
-    Object.assign(alertsQuery, { data: undefined, isLoading: alertsLoading });
-    Object.assign(silencesQuery, { data: undefined, isLoading: silencesLoading });
+    Object.assign(rulesQuery, { data: undefined, isPending: rulesLoading });
+    Object.assign(alertsQuery, { data: undefined, isPending: alertsLoading });
+    Object.assign(silencesQuery, { data: undefined, isPending: silencesLoading });
     render(
       <MemoryRouter>
         <AlertsPage />

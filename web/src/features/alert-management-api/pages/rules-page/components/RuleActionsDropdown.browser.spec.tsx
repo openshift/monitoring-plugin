@@ -5,7 +5,11 @@ import { render } from 'vitest-browser-react';
 
 import { RuleActionsDropdown } from '@/features/alert-management-api/pages/rules-page/components/RuleActionsDropdown';
 import { makeManagedRule } from '@/features/alert-management-api/tests/utils/object-factories';
-import type { BulkUpdateAlertRulesResponse } from '@/shared/clients/alert-management-api/generated/api';
+import {
+  type BulkUpdateAlertRulesResponse,
+  getGetAlertsQueryKey,
+  getGetRulesQueryKey,
+} from '@/shared/clients/alert-management-api/generated/api';
 import { alertManagementFetch } from '@/shared/clients/alert-management-api/transport';
 import { AlertSource } from '@/shared/types/types';
 
@@ -155,6 +159,8 @@ it('keeps Tab inside the dialog after Escape during a request and allows dismiss
 it('restores focus to Actions after dismissal without allowing activation during reconciliation', async () => {
   vi.mocked(alertManagementFetch).mockResolvedValueOnce({ rules: [] });
   const queryClient = new QueryClient();
+  queryClient.setQueryData(getGetRulesQueryKey(), { data: { groups: [] } });
+  queryClient.setQueryData(getGetAlertsQueryKey(), { data: { alerts: [] } });
   let finishRefresh!: () => void;
   const refresh = new Promise<void>((resolve) => {
     finishRefresh = resolve;

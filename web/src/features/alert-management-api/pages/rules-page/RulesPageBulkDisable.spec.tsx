@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
@@ -15,7 +15,7 @@ const addToast = vi.hoisted(() => vi.fn());
 
 vi.mock('@/shared/clients/alert-management-api/transport', () => ({ alertManagementFetch }));
 vi.mock('@/features/alert-management-api/hooks/useSilencesQuery', () => ({
-  useSilencesQuery: () => ({ data: [], isLoading: false, isError: false }),
+  useSilencesQuery: () => ({ data: [], isPending: false, isError: false }),
 }));
 
 vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
@@ -34,6 +34,26 @@ function fixtureRule(name: string) {
 
 beforeAll(() => {
   HTMLElement.prototype.scrollIntoView = vi.fn();
+});
+
+it('does not show an empty rules list while the initial requests are paused offline', () => {
+  onlineManager.setOnline(false);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { unmount } = render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <AlertRulesManagementPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  try {
+    expect(screen.getByRole('progressbar')).toBeDefined();
+    expect(screen.queryByText('No alert rules found')).toBeNull();
+  } finally {
+    unmount();
+    queryClient.clear();
+    onlineManager.setOnline(true);
+  }
 });
 
 it('reviews a cross-page selection and refreshes the rules after confirming Disable', async () => {

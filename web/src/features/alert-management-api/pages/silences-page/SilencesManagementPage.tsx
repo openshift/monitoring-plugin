@@ -150,7 +150,7 @@ export function SilencesManagementPage() {
     }, options);
   };
 
-  if (silencesQuery.isLoading && !silencesQuery.data) {
+  if (silencesQuery.isPending) {
     return <LoadingBox />;
   }
 
@@ -179,7 +179,7 @@ export function SilencesManagementPage() {
         selectedSilence && (
           <SilenceDetailsPanel
             silence={selectedSilence}
-            alertsLoading={alertsQuery.isLoading || rulesQuery.isLoading}
+            alertsLoading={alertsQuery.isPending || rulesQuery.isPending}
           />
         )
       }
