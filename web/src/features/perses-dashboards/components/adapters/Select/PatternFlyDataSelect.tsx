@@ -1,15 +1,15 @@
-import { FormGroup, Select, SelectList, SelectOption } from '@patternfly/react-core';
+import { Checkbox, FormGroup, Select, SelectList, SelectOption } from '@patternfly/react-core';
 import { forwardRef, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { SingleSelectProps } from '@/features/perses-dashboards/components/adapters/Select/PatternFlySelect';
+import type { PersesSelectProps } from '@/features/perses-dashboards/components/adapters/Select/PatternFlySelect';
 import {
   optionId,
   SelectToggle,
 } from '@/features/perses-dashboards/components/adapters/Select/SelectToggle';
 import { useSelectState } from '@/features/perses-dashboards/components/adapters/Select/useSelectState';
 
-export const PatternFlyDataSelect = forwardRef<HTMLElement, SingleSelectProps>(
+export const PatternFlyDataSelect = forwardRef<HTMLElement, PersesSelectProps>(
   function PatternFlyDataSelect(props, ref) {
     const { t } = useTranslation(process.env.I18N_NAMESPACE);
     const generatedId = useId();
@@ -23,7 +23,7 @@ export const PatternFlyDataSelect = forwardRef<HTMLElement, SingleSelectProps>(
     const control = (
       <Select
         isOpen={state.isOpen}
-        selected={state.value}
+        selected={props.multiple ? state.values : state.value}
         onOpenChange={state.changeOpen}
         variant={props.searchable ? 'typeahead' : 'default'}
         onOpenChangeKeys={[]}
@@ -46,10 +46,26 @@ export const PatternFlyDataSelect = forwardRef<HTMLElement, SingleSelectProps>(
             id={id}
             toggleRef={toggleRef}
             controlRef={controlRef}
+            focusControl={focusControl}
           />
         )}
       >
         <SelectList id={`${id}-list`}>
+          {state.selectAllVisible && (
+            <li
+              role="none"
+              className={`pf-v6-c-menu__list-item${state.activeValue === state.selectAllValue ? ' pf-m-focus' : ''}`}
+            >
+              <Checkbox
+                id={optionId(id, state.selectAllValue)}
+                component="label"
+                className="pf-v6-c-menu__item"
+                label={state.selectAllLabel}
+                isChecked={state.someSelected ? null : state.allSelected}
+                onChange={() => selectValue(state.selectAllValue)}
+              />
+            </li>
+          )}
           {state.visibleItems.length === 0 ? (
             <SelectOption isDisabled>
               {props.loading
@@ -63,7 +79,8 @@ export const PatternFlyDataSelect = forwardRef<HTMLElement, SingleSelectProps>(
                 id={optionId(id, item.value)}
                 value={item.value}
                 isDisabled={item.disabled}
-                isSelected={state.value === item.value}
+                hasCheckbox={props.multiple}
+                isSelected={state.values.includes(item.value)}
                 isFocused={state.activeValue === item.value}
               >
                 {props.renderItem?.(item) ?? item.label}

@@ -1,38 +1,43 @@
 import { setRef } from '@mui/material/utils';
-import { MenuToggle, Spinner } from '@patternfly/react-core';
+import { Button, MenuToggle, Spinner } from '@patternfly/react-core';
 import type { MenuToggleElement } from '@patternfly/react-core';
 import type { Ref } from 'react';
 import { forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { SingleSelectProps } from '@/features/perses-dashboards/components/adapters/Select/PatternFlySelect';
+import type { PersesSelectProps } from '@/features/perses-dashboards/components/adapters/Select/PatternFlySelect';
+import { SelectChips } from '@/features/perses-dashboards/components/adapters/Select/SelectChips';
 import { SelectInput } from '@/features/perses-dashboards/components/adapters/Select/SelectInput';
 import type { useSelectState } from '@/features/perses-dashboards/components/adapters/Select/useSelectState';
+import { isSingleSelect } from '@/features/perses-dashboards/components/adapters/Select/useSelectValues';
 
 import '@/features/perses-dashboards/components/adapters/Select/patternfly-select.css';
 
 export type SelectState = ReturnType<typeof useSelectState>;
-export const optionId = (id: string, value: string | number) =>
-  `${id}-option-${typeof value}-${encodeURIComponent(String(value))}`;
+export const optionId = (id: string, value: string | number | symbol) =>
+  typeof value === 'symbol'
+    ? `${id}-select-all`
+    : `${id}-option-${typeof value}-${encodeURIComponent(String(value))}`;
 
-export type SelectToggleProps = SingleSelectProps & {
+export type SelectToggleProps = PersesSelectProps & {
   state: SelectState;
   id: string;
   toggleRef: Ref<MenuToggleElement>;
   controlRef: Ref<HTMLElement>;
+  focusControl: () => void;
 };
 
 /**
  * Renders the button or typeahead input used to open a select menu.
  */
 export const SelectToggle = forwardRef<HTMLElement, SelectToggleProps>(function SelectToggle(
-  { state, id, toggleRef, controlRef, ...props },
+  { state, id, toggleRef, controlRef, focusControl, ...props },
   ref,
 ) {
   const { t } = useTranslation(process.env.I18N_NAMESPACE);
   const ariaLabel = props.label ? undefined : props['aria-label'];
   const labelledBy = props.label ? `${id}-label` : props['aria-labelledby'];
-  const typeahead = props.searchable;
+  const typeahead = props.searchable || (props.multiple && props.chips);
   const setControlRef = (element: HTMLElement | null) => {
     setRef(controlRef, element);
     setRef(ref, element);
@@ -43,12 +48,23 @@ export const SelectToggle = forwardRef<HTMLElement, SelectToggleProps>(function 
     if (!event.defaultPrevented) state.changeOpen(!state.isOpen);
   };
   const content =
-    (state.value === null || state.value === '') && props.placeholder !== undefined
+    (state.values.length === 0 || (!props.multiple && state.value === '')) &&
+    props.placeholder !== undefined
       ? props.placeholder
-      : (props.renderValue?.(state.value) ??
-        (state.selectedItem
-          ? (props.renderItem?.(state.selectedItem) ?? state.selectedItem.label)
-          : state.text));
+      : props.multiple === true
+        ? (props.renderValue?.([...state.values]) ??
+          state.selectedItems.map((item, index) => (
+            <span key={`${typeof item.value}-${item.value}`}>
+              {index > 0 && ', '}
+              {props.renderItem?.(item) ?? item.label}
+            </span>
+          )))
+        : isSingleSelect(props)
+          ? (props.renderValue?.(state.value) ??
+            (state.selectedItems[0]
+              ? (props.renderItem?.(state.selectedItems[0]) ?? state.selectedItems[0].label)
+              : state.text))
+          : null;
 
   return (
     <MenuToggle
@@ -86,7 +102,50 @@ export const SelectToggle = forwardRef<HTMLElement, SelectToggleProps>(function 
       autoFocus={!typeahead && props.autoFocus}
     >
       {props.searchable ? (
-        <SelectInput {...props} ref={setControlRef} id={id} state={state} />
+        <SelectInput
+          {...props}
+          ref={setControlRef}
+          id={id}
+          state={state}
+          focusControl={focusControl}
+          selectedContent={content}
+        />
+      ) : props.multiple && props.chips ? (
+        <div className="mcp-perses-select-content">
+          <SelectChips
+            {...props}
+            state={state}
+            expanded={state.isOpen}
+            focusControl={focusControl}
+          />
+          <Button
+            variant="plain"
+            ref={setControlRef}
+            id={id}
+            role="combobox"
+            aria-activedescendant={
+              state.isOpen && state.activeValue !== undefined
+                ? optionId(id, state.activeValue)
+                : undefined
+            }
+            aria-label={ariaLabel}
+            aria-labelledby={labelledBy}
+            aria-expanded={state.isOpen}
+            aria-controls={`${id}-list`}
+            aria-haspopup="listbox"
+            aria-busy={props.loading || undefined}
+            aria-invalid={props.status === 'error' || undefined}
+            aria-describedby={props['aria-describedby']}
+            isDisabled={props.disabled}
+            autoFocus={props.autoFocus}
+            onClick={changeOpen}
+            onKeyDown={state.onInputKeyDown}
+            onBlur={props.onBlur}
+            onFocus={props.onFocus}
+          >
+            {state.values.length === 0 ? props.placeholder : null}
+          </Button>
+        </div>
       ) : (
         content
       )}

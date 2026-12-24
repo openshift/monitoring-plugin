@@ -7,17 +7,13 @@ import { PatternFlyDataSelect } from '@/features/perses-dashboards/components/ad
 
 export type PersesSelectProps = ComponentProps<PersesComponents['Select']>;
 export type SingleSelectProps = Extract<PersesSelectProps, { multiple?: false }>;
+export type MultiSelectProps = Extract<PersesSelectProps, { multiple: true }>;
 
 const DefaultSelect = defaultComponents.Select;
-
-function isSingleSelect(props: PersesSelectProps): props is SingleSelectProps {
-  return props.multiple !== true;
-}
 
 export const PatternFlySelect = forwardRef<HTMLElement, PersesSelectProps>(
   function PatternFlySelect(props, ref) {
     if (
-      !isSingleSelect(props) ||
       !props.items ||
       props.virtualized ||
       props.clearable ||

@@ -15,3 +15,25 @@
 .mcp-perses-select.pf-m-typeahead.pf-m-small > :where(.pf-v6-c-menu-toggle__button) {
   padding-inline-end: var(--pf-t--global--spacer--control--horizontal--compact);
 }
+
+.mcp-perses-select :where(.pf-v6-c-text-input-group__main, .mcp-perses-select-content) {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mcp-perses-select :where(.mcp-perses-select-content, .mcp-perses-select-chips) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--xs);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mcp-perses-select :where(.pf-v6-c-label) {
+  max-width: 100%;
+}
+
+.mcp-perses-select :where(.mcp-perses-select-chips:not(:empty)) {
+  padding: var(--pf-t--global--spacer--sm);
+}
