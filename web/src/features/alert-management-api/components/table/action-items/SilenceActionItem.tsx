@@ -3,6 +3,7 @@ import type {
   PrometheusLabels,
 } from '@openshift-console/dynamic-plugin-sdk';
 import type { DropdownItemProps } from '@patternfly/react-core';
+import { useHref } from 'react-router';
 
 import { AlertActionItem } from '@/features/alert-management-api/components/table/action-items/AlertActionItem';
 import { useSilenceAlertNavigation } from '@/features/alert-management-api/hooks/useSilenceAlertNavigation';
@@ -31,6 +32,7 @@ export function SilenceActionItem({
 }: SilenceActionItemProps) {
   const { useAlertsTenancy, accessCheckLoading } = useMonitoring();
   const { navigateToSilence } = useSilenceAlertNavigation();
+  const href = useHref(getCreateSilenceUrl(labels));
   const { namespace } = labels;
 
   if (requireNamespace && useAlertsTenancy && !namespace) {
@@ -51,7 +53,7 @@ export function SilenceActionItem({
           : clusterAccessReview
       }
       isDisabled={accessCheckLoading}
-      to={getCreateSilenceUrl(labels)}
+      to={href}
       onClick={(event) => {
         if (
           event.ctrlKey ||
