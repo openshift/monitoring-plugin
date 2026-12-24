@@ -95,9 +95,9 @@ const rulesResponse = (...rules: RuleResponse[]): GetRulesResponse => ({
   },
 });
 const alertsResponse = (...alerts: PrometheusAlert[]): GetAlertsResponse => ({ data: { alerts } });
-const silencesQueryResult = (data: Silence[] | undefined, isLoading = false) => ({
+const silencesQueryResult = (data: Silence[] | undefined, isPending = false) => ({
   data,
-  isLoading,
+  isPending,
 });
 
 let queryClient: QueryClient;
@@ -297,15 +297,15 @@ it('keeps alerts and rules available when silences cannot be loaded', async () =
 });
 
 it.each([true, false])(
-  'only processes missing silence data after loading has finished (isLoading=%s)',
-  (isLoading) => {
+  'only processes missing silence data after the initial request settles (isPending=%s)',
+  (isPending) => {
     const data = processAlertManagementData(
       rulesResponse(makeRule()),
       alertsResponse(makeAlert()),
-      silencesQueryResult(undefined, isLoading),
+      silencesQueryResult(undefined, isPending),
     );
 
-    if (isLoading) {
+    if (isPending) {
       expect(data).toBeUndefined();
     } else {
       expect(data?.alerts).toHaveLength(1);

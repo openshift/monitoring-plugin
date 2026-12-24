@@ -156,7 +156,7 @@ it.each(['alerts', 'rules'] as const)(
   (endpoint) => {
     const silence = query.data[0];
     query.data = [{ ...silence, firingAlerts: undefined }];
-    Object.assign(managementQueries[endpoint], { data: undefined, isLoading: true });
+    Object.assign(managementQueries[endpoint], { data: undefined, isPending: true });
     const view = mount('?silenceID=0');
     expect(field('Name'), 'Metadata should not wait for unrelated requests').toContain('Alert0');
     expect(field('Firing alerts'), 'Pending counts should show the loading skeleton').toBe(
@@ -173,7 +173,7 @@ it.each(['alerts', 'rules'] as const)(
       'Do not show an empty result while loading',
     ).toBeNull();
 
-    Object.assign(managementQueries[endpoint], { data: {}, isLoading: false });
+    Object.assign(managementQueries[endpoint], { data: {}, isPending: false });
     query.data = [silence];
     rerenderPage(view);
     expect(

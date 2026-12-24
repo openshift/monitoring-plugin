@@ -71,13 +71,10 @@ export function AlertManagementAlertsPage() {
     { states: {} as Record<string, number>, severities: {} as Record<string, number> },
   );
 
-  const isLoading =
-    (rulesQuery.isLoading && !rulesQuery.data) ||
-    (alertsQuery.isLoading && !alertsQuery.data) ||
-    (silencesQuery.isLoading && !silencesQuery.data);
+  const isPending = rulesQuery.isPending || alertsQuery.isPending || silencesQuery.isPending;
   const error = rulesQuery.error ?? alertsQuery.error;
 
-  if (isLoading) {
+  if (isPending) {
     return <LoadingBox />;
   }
 

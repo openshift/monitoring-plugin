@@ -42,7 +42,7 @@ export const useFetchPersesDashboard = (project: string, dashboardName: string) 
   const [refreshInterval] = useQueryParam(QueryParams.RefreshInterval, NumberParam);
 
   const {
-    isLoading: persesDashboardLoading,
+    isPending: persesDashboardLoading,
     error: persesDashboardError,
     data: persesDashboard,
   } = useQuery({

@@ -51,13 +51,18 @@ export function RuleActionsDropdown({
       setRefreshState('refreshing');
     }
     const refreshed = await Promise.allSettled(
-      [getGetRulesQueryKey(), getGetAlertsQueryKey()].map((queryKey) =>
-        queryClient.invalidateQueries({ queryKey }, { throwOnError: true }),
-      ),
+      [getGetRulesQueryKey(), getGetAlertsQueryKey()].map(async (queryKey) => {
+        const query = uncertain ? queryClient.getQueryCache().find({ queryKey }) : undefined;
+        // Invalidation resolves immediately for a paused refetch. Await the actual fetch
+        // for reconciliation and let React Query handle rejection of its separate promise.
+        const invalidation = queryClient.invalidateQueries({ queryKey }, { throwOnError: !query });
+        await Promise.all([invalidation, query?.promise]);
+        return query?.state.isInvalidated === false;
+      }),
     );
     if (uncertain) {
       setRefreshState(
-        refreshed.some(({ status }) => status === 'rejected')
+        refreshed.some((result) => result.status === 'rejected' || !result.value)
           ? 'refreshRequired'
           : 'noRefreshRequired',
       );

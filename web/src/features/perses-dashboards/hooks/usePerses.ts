@@ -14,7 +14,7 @@ export const usePerses = (project?: string | number) => {
   const [refreshInterval] = useQueryParam(QueryParams.RefreshInterval, NumberParam);
 
   const {
-    isLoading: persesProjectsLoading,
+    isPending: persesProjectsLoading,
     error: persesProjectsError,
     data: persesProjects,
   } = useQuery({
@@ -25,7 +25,7 @@ export const usePerses = (project?: string | number) => {
   });
 
   const {
-    isLoading: persesDashboardsLoading,
+    isPending: persesDashboardsLoading,
     error: persesDashboardsError,
     data: persesDashboards,
   } = useQuery({
@@ -36,7 +36,7 @@ export const usePerses = (project?: string | number) => {
   });
 
   const {
-    isLoading: persesProjectDashboardsLoading,
+    isPending: persesProjectDashboardsLoading,
     error: persesProjectDashboardsError,
     data: persesProjectDashboards,
   } = useQuery({
@@ -55,8 +55,7 @@ export const usePerses = (project?: string | number) => {
     // All Dashboards - fallback to project dashboards when all dashboards query is disabled
     persesDashboards: persesDashboards ?? persesProjectDashboards ?? [],
     persesDashboardsError: persesDashboardsError ?? persesProjectDashboardsError,
-    persesDashboardsLoading:
-      persesDashboardsLoading || (!!project && persesProjectDashboardsLoading),
+    persesDashboardsLoading: project ? persesProjectDashboardsLoading : persesDashboardsLoading,
     // All Projects
     persesProjectsLoading,
     persesProjects: persesProjects ?? [],

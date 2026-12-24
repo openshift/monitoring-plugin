@@ -23,7 +23,7 @@ vi.mock('@openshift-console/dynamic-plugin-sdk', async () => ({
 const silenceQueryState = vi.hoisted(() => ({
   data: undefined as Silence[] | undefined,
   isFetching: false,
-  isLoading: false,
+  isPending: false,
   isError: false,
   error: null as Error | null,
   dataUpdatedAt: 0,
@@ -32,14 +32,14 @@ const silenceQueryState = vi.hoisted(() => ({
 const managementQueryState = vi.hoisted(() => ({
   rules: {
     data: {} as object | undefined,
-    isLoading: false,
+    isPending: false,
     isError: false,
     error: null as Error | null,
     dataUpdatedAt: 0,
   },
   alerts: {
     data: {} as object | undefined,
-    isLoading: false,
+    isPending: false,
     isError: false,
     error: null as Error | null,
     dataUpdatedAt: 0,
@@ -125,7 +125,7 @@ export const resetPageQueries = () => {
   for (const endpoint of Object.values(managementQueries)) {
     Object.assign(endpoint, {
       data: {},
-      isLoading: false,
+      isPending: false,
       isError: false,
       error: null,
       dataUpdatedAt: 0,
@@ -134,7 +134,7 @@ export const resetPageQueries = () => {
 
   addToast.mockClear();
   query.isFetching = false;
-  query.isLoading = false;
+  query.isPending = false;
   query.isError = false;
   query.error = null;
   query.dataUpdatedAt = 0;
