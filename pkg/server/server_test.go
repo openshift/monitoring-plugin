@@ -23,6 +23,8 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apiserver/pkg/server/dynamiccertificates"
+
+	"github.com/openshift/monitoring-plugin/pkg/management"
 )
 
 type httpClientConfig struct {
@@ -73,7 +75,7 @@ func TestCreateHTTPServer(t *testing.T) {
 		},
 	} {
 		t.Run("", func(t *testing.T) {
-			_, err := createHTTPServer(context.Background(), tc.cfg)
+			_, _, err := createHTTPServer(context.Background(), tc.cfg)
 			if tc.err {
 				require.Error(t, err)
 				return
@@ -83,6 +85,22 @@ func TestCreateHTTPServer(t *testing.T) {
 		})
 	}
 
+}
+
+func TestAlertMetricsFeatureRequiresKubeConfig(t *testing.T) {
+	features := make(map[Feature]bool, len(defaultFeatures)+1)
+	for feature, enabled := range defaultFeatures {
+		features[feature] = enabled
+	}
+	features[AlertMetrics] = true
+
+	// The alert metrics collector needs a Kubernetes client, so a broken
+	// KUBECONFIG must fail startup instead of silently disabling it.
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "kubeconfig"))
+
+	_, _, err := createHTTPServer(context.Background(), &Config{Features: features})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "cannot load kubernetes config")
 }
 
 // startTestServer is a helper that starts a server for testing and returns
@@ -161,6 +179,15 @@ func TestServerRunning(t *testing.T) {
 	resp, err := httpClient.Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
+
+	// The alert management API routes must not be mounted unless the
+	// alert-management-api feature is enabled.
+	req, err = http.NewRequestWithContext(ctx, http.MethodGet, serverURL+"/api/v1/alerting", nil)
+	require.NoError(t, err)
+	resp, err = httpClient.Do(req)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
 	require.NoError(t, resp.Body.Close())
 
 	// sanity check - make sure we cannot get to a bogus context path
@@ -630,4 +657,12 @@ func TestCertLoadLoggerDoesNotLeakPath(t *testing.T) {
 	_, err = dynamiccertificates.NewDynamicServingContentFromFiles("serving-cert", certFile, keyFile)
 	require.ErrorContains(t, err, dir)
 	require.NotContains(t, fmt.Sprint(certLoadLogger(err).Data), dir)
+}
+
+func TestMetricsRegistrationFailureFailsStartup(t *testing.T) {
+	ctx := context.Background()
+	managementClient := management.New(ctx, nil)
+	_, _, _, err := setupRoutes(ctx, &Config{}, managementClient, nil, nil, nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "failed to register alert management metrics")
 }

@@ -32,7 +32,12 @@ type client struct {
 	clusterMonitoringConfig   *clusterMonitoringConfigManager
 }
 
-func NewClient(ctx context.Context, config *rest.Config) (Client, error) {
+func NewClient(ctx context.Context, config *rest.Config, opts ...ClientOption) (Client, error) {
+	options := clientOptions{}
+	for _, opt := range opts {
+		opt(&options)
+	}
+
 	clientset, err := kubernetes.NewForConfig(config)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create clientset: %w", err)
@@ -72,10 +77,7 @@ func NewClient(ctx context.Context, config *rest.Config) (Client, error) {
 		return nil, fmt.Errorf("failed to create alert relabel config manager: %w", err)
 	}
 
-	c.alertingRuleManager, err = newAlertingRuleManager(ctx, osmv1clientset, config)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create alerting rule manager: %w", err)
-	}
+	c.alertingRuleManager = newAlertingRuleManager(osmv1clientset, config)
 
 	c.namespaceManager, err = newNamespaceManager(ctx, clientset)
 	if err != nil {
@@ -87,12 +89,27 @@ func NewClient(ctx context.Context, config *rest.Config) (Client, error) {
 		return nil, fmt.Errorf("failed to create cluster monitoring config manager: %w", err)
 	}
 
-	c.relabeledRulesManager, err = newRelabeledRulesManager(ctx, c.namespaceManager, c.alertRelabelConfigManager, monitoringv1clientset, clientset)
+	c.relabeledRulesManager, err = newRelabeledRulesManager(ctx, c.namespaceManager, c.alertRelabelConfigManager, monitoringv1clientset, clientset, options.orphanedARCCleanup)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create relabeled rules config manager: %w", err)
 	}
 
 	return c, nil
+}
+
+type clientOptions struct {
+	orphanedARCCleanup bool
+}
+
+// ClientOption configures optional behavior of the k8s client.
+type ClientOption func(*clientOptions)
+
+// WithOrphanedARCCleanup enables deleting AlertRelabelConfigs whose alert
+// rule no longer exists. The cleanup writes AlertRelabelConfigs, which the
+// alert-metrics-only deployment's service account may not do, so the option
+// is only set when the alert management API runs.
+func WithOrphanedARCCleanup() ClientOption {
+	return func(o *clientOptions) { o.orphanedARCCleanup = true }
 }
 
 func (c *client) TestConnection(_ context.Context) error {
