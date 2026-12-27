@@ -185,7 +185,7 @@ export interface AlertRuleSpec {
   labels?: AlertRuleSpecLabels;
   /** Annotations to attach to alerts produced by the rule. */
   annotations?: AlertRuleSpecAnnotations;
-  /** Duration to keep alert firing after the condition is no longer true. */
+  /** Duration to keep alert firing after the condition is no longer true. Supported for user-defined alert rules only; platform alert rule creates reject it with 400. */
   keepFiringFor?: string;
 }
 
@@ -317,6 +317,94 @@ export interface UpdateAlertRuleResult {
 export interface BulkUpdateAlertRulesResponse {
   /** Per-rule update results. */
   rules: UpdateAlertRuleResult[];
+}
+
+/**
+ * Preview creating a single alert rule. alertingRule is the desired rule. prometheusRule identifies the target PrometheusRule and is required for user-defined alert rules; omit it to preview a platform alert rule.
+ */
+export interface PreviewAlertRuleCreateRequest {
+  alertingRule: AlertRuleSpec;
+  prometheusRule?: PrometheusRuleTarget;
+}
+
+/**
+ * Label overrides for update preview.
+ */
+export type PreviewAlertRuleUpdateRequestLabels = { [key: string]: string | null };
+
+/**
+ * Preview updating a single alert rule. ruleId identifies the rule; at least one of labels, alertingRuleEnabled, or classification must be set. alertingRuleEnabled cannot be combined with labels or classification in the same request.
+ */
+export interface PreviewAlertRuleUpdateRequest {
+  /** Stable alert rule ID to preview an update for. */
+  ruleId: string;
+  /** Label overrides for update preview. */
+  labels?: PreviewAlertRuleUpdateRequestLabels;
+  /**
+   * Drop/restore toggle for update preview (platform rules only).
+   * @nullable
+   */
+  alertingRuleEnabled?: boolean | null;
+  classification?: AlertRuleClassificationUpdate;
+}
+
+/**
+ * External management source when the target is not writable.
+ */
+export type PreviewAlertRuleResponseManagedBy =
+  (typeof PreviewAlertRuleResponseManagedBy)[keyof typeof PreviewAlertRuleResponseManagedBy];
+
+export const PreviewAlertRuleResponseManagedBy = {
+  gitops: 'gitops',
+  operator: 'operator',
+} as const;
+
+export interface PreviewTargetResource {
+  apiVersion: string;
+  kind: string;
+  namespace?: string;
+  name: string;
+}
+
+export type RuleChangeOperation = (typeof RuleChangeOperation)[keyof typeof RuleChangeOperation];
+
+export const RuleChangeOperation = {
+  add: 'add',
+  replace: 'replace',
+  remove: 'remove',
+} as const;
+
+export interface RuleChange {
+  /** Semantic alert-rule field path (e.g. severity, labels.severity, for, rule). */
+  field: string;
+  operation: RuleChangeOperation;
+  /** Value before the change, for replace or remove operations. */
+  currentValue?: unknown;
+  /** Value after the change, for add or replace operations. */
+  newValue?: unknown;
+}
+
+/**
+ * Complete resulting Kubernetes object for this resource entry. Omitted when the resource would be deleted.
+ */
+export type PreviewResourceChangeDesiredObject = { [key: string]: unknown };
+
+export interface PreviewResourceChange {
+  resource: PreviewTargetResource;
+  changes: RuleChange[];
+  /** Complete resulting Kubernetes object for this resource entry. Omitted when the resource would be deleted. */
+  desiredObject?: PreviewResourceChangeDesiredObject;
+}
+
+export interface PreviewAlertRuleResponse {
+  /** Whether the Alerts Management API can persist this change. */
+  writable: boolean;
+  /** External management source when the target is not writable. */
+  managedBy?: PreviewAlertRuleResponseManagedBy;
+  /** Kubernetes resources that would be created or modified by this operation. A single alert operation may affect multiple resources. */
+  resources: PreviewResourceChange[];
+  /** Effective resulting alert rule after applying the requested change. Suitable for display without reconstructing from per-resource changes. */
+  desiredRule: AlertRuleSpec;
 }
 
 export interface ErrorResponse {
@@ -622,7 +710,7 @@ export const getBulkUpdateAlertRulesUrl = () => {
 };
 
 /**
- * Updates one or more alert rules by their stable IDs. Each rule is updated independently; per-rule status is returned in the response so partial success is visible to the caller. Supports label overrides, drop/restore toggles (platform rules only), and classification label updates. When both classification and labels are set for a rule, classification is applied first, then labels. These steps are not atomic: if the label update fails after classification succeeded, the classification change remains applied and the per-rule result reports failure.
+ * Updates one or more alert rules by their stable IDs. Each rule is updated independently; per-rule status is returned in the response so partial success is visible to the caller. Supports label overrides, drop/restore toggles (platform rules only), and classification label updates. Classification updates are rejected when the source rule or its PrometheusRule is GitOps-managed, or the rule's AlertRelabelConfig is externally managed. When both classification and labels are set for a rule, classification is applied first, then labels. These steps are not atomic: if the label update fails after classification succeeded, the classification change remains applied and the per-rule result reports failure.
  * @summary Bulk update alert rules
  */
 export const bulkUpdateAlertRules = async (
@@ -950,12 +1038,230 @@ export const useCreateAlertRule = <
   return useMutation(useCreateAlertRuleMutationOptions(options));
 };
 
+export const getPreviewAlertRuleCreateUrl = () => {
+  return `/rules/preview/create`;
+};
+
+/**
+ * Calculates the changes required to create one alert rule without modifying cluster resources. Provide alertingRule with the desired rule and prometheusRule identifying the target PrometheusRule; prometheusRule is required for user-defined alert rules and omitted for platform alert rules. Works for externally managed resources — the response indicates whether the API can persist the change (writable) and lists the required changes.
+ * @summary Preview creating a single alert rule
+ */
+export const previewAlertRuleCreate = async (
+  previewAlertRuleCreateRequest: PreviewAlertRuleCreateRequest,
+  options?: Parameters<typeof alertManagementFetch>[1],
+): Promise<PreviewAlertRuleResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return alertManagementFetch<PreviewAlertRuleResponse>(getPreviewAlertRuleCreateUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(previewAlertRuleCreateRequest),
+  });
+};
+
+export const getPreviewAlertRuleCreateMutationKey = () => ['previewAlertRuleCreate'] as const;
+
+export const usePreviewAlertRuleCreateMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewAlertRuleCreate>>,
+    TError,
+    PreviewAlertRuleCreateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof alertManagementFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewAlertRuleCreate>>,
+  TError,
+  PreviewAlertRuleCreateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPreviewAlertRuleCreateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewAlertRuleCreate>>,
+    PreviewAlertRuleCreateMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return previewAlertRuleCreate(data, requestOptions);
+  };
+
+  const customOptions = alertManagementMutationOptions({ ...mutationOptions, mutationFn });
+
+  return customOptions;
+};
+
+export type PreviewAlertRuleCreateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewAlertRuleCreate>>
+>;
+export type PreviewAlertRuleCreateMutationBody = PreviewAlertRuleCreateRequest;
+export type PreviewAlertRuleCreateMutationError = ErrorType<ErrorResponse>;
+export type PreviewAlertRuleCreateMutationVariables = { data: PreviewAlertRuleCreateRequest };
+
+/**
+ * @summary Preview creating a single alert rule
+ */
+export const usePreviewAlertRuleCreate = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewAlertRuleCreate>>,
+    TError,
+    PreviewAlertRuleCreateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof alertManagementFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof previewAlertRuleCreate>>,
+  TError,
+  PreviewAlertRuleCreateMutationVariables,
+  TContext
+> => {
+  return useMutation(usePreviewAlertRuleCreateMutationOptions(options));
+};
+
+export const getPreviewAlertRuleUpdateUrl = () => {
+  return `/rules/preview/update`;
+};
+
+/**
+ * Calculates the changes required to update one alert rule without modifying cluster resources. Provide ruleId plus at least one of labels, alertingRuleEnabled, or classification. Works for externally managed resources — the response indicates whether the API can persist the change (writable) and lists the required changes. Classification updates are rejected when the source rule or its PrometheusRule is GitOps-managed, or the rule's AlertRelabelConfig is externally managed; previews report those cases as writable: false.
+ * @summary Preview updating a single alert rule
+ */
+export const previewAlertRuleUpdate = async (
+  previewAlertRuleUpdateRequest: PreviewAlertRuleUpdateRequest,
+  options?: Parameters<typeof alertManagementFetch>[1],
+): Promise<PreviewAlertRuleResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return alertManagementFetch<PreviewAlertRuleResponse>(getPreviewAlertRuleUpdateUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(previewAlertRuleUpdateRequest),
+  });
+};
+
+export const getPreviewAlertRuleUpdateMutationKey = () => ['previewAlertRuleUpdate'] as const;
+
+export const usePreviewAlertRuleUpdateMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewAlertRuleUpdate>>,
+    TError,
+    PreviewAlertRuleUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof alertManagementFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewAlertRuleUpdate>>,
+  TError,
+  PreviewAlertRuleUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPreviewAlertRuleUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewAlertRuleUpdate>>,
+    PreviewAlertRuleUpdateMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return previewAlertRuleUpdate(data, requestOptions);
+  };
+
+  const customOptions = alertManagementMutationOptions({ ...mutationOptions, mutationFn });
+
+  return customOptions;
+};
+
+export type PreviewAlertRuleUpdateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewAlertRuleUpdate>>
+>;
+export type PreviewAlertRuleUpdateMutationBody = PreviewAlertRuleUpdateRequest;
+export type PreviewAlertRuleUpdateMutationError = ErrorType<ErrorResponse>;
+export type PreviewAlertRuleUpdateMutationVariables = { data: PreviewAlertRuleUpdateRequest };
+
+/**
+ * @summary Preview updating a single alert rule
+ */
+export const usePreviewAlertRuleUpdate = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewAlertRuleUpdate>>,
+    TError,
+    PreviewAlertRuleUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof alertManagementFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof previewAlertRuleUpdate>>,
+  TError,
+  PreviewAlertRuleUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(usePreviewAlertRuleUpdateMutationOptions(options));
+};
+
 export const getUpdateAlertRuleUrl = (ruleId: string) => {
   return `/rules/${encodeURIComponent(String(ruleId))}`;
 };
 
 /**
- * Updates one alert rule by its stable ID. Supports label overrides, drop/restore toggles (platform rules only), and classification label updates. Same mutation semantics as BulkUpdateAlertRules for a single ID. When both classification and labels are set, classification is applied first, then labels. These steps are not atomic: if the label update fails after classification succeeded, the classification change remains applied and the request returns an error.
+ * Updates one alert rule by its stable ID. Supports label overrides, drop/restore toggles (platform rules only), and classification label updates. Classification updates are rejected when the source rule or its PrometheusRule is GitOps-managed, or the rule's AlertRelabelConfig is externally managed. Same mutation semantics as BulkUpdateAlertRules for a single ID. When both classification and labels are set, classification is applied first, then labels. These steps are not atomic: if the label update fails after classification succeeded, the classification change remains applied and the request returns an error.
  * @summary Update a single alert rule
  */
 export const updateAlertRule = async (
