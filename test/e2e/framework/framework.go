@@ -36,6 +36,7 @@ type Framework struct {
 	PluginURL   string
 	BearerToken string
 	httpClient  *http.Client
+	config      *rest.Config
 }
 
 type CleanupFunc func() error
@@ -112,6 +113,7 @@ func New() (*Framework, error) {
 		Osmv1clientset:        osmv1clientset,
 		PluginURL:             pluginURL,
 		BearerToken:           bearerToken,
+		config:                config,
 	}
 
 	return f, nil
@@ -144,6 +146,65 @@ func (f *Framework) CreatePlatformNamespace(ctx context.Context, name string) (s
 // CreateUserNamespace creates a namespace which is monitored by the user-defined monitoring stack.
 func (f *Framework) CreateUserNamespace(ctx context.Context, name string) (string, CleanupFunc, error) {
 	return f.createNamespace(ctx, name, false)
+}
+
+// GrantPlatformAlertsRead binds the plugin ServiceAccount to the roles its
+// collector needs to read platform alerts: the kube-rbac-proxy in front of
+// prometheus-k8s authorizes prometheuses/api (granted by the
+// cluster-monitoring-view ClusterRole) and the one in front of
+// alertmanager-main authorizes alertmanagers/api (granted by the
+// monitoring-alertmanager-view Role in openshift-monitoring). Without these
+// bindings the collector's ServiceAccount requests are forbidden and the
+// effective-alert metric silently lacks platform series.
+func (f *Framework) GrantPlatformAlertsRead(ctx context.Context) (CleanupFunc, error) {
+	const bindingName = "monitoring-plugin-platform-alerts-e2e"
+
+	subject := rbacv1.Subject{
+		Kind:      rbacv1.ServiceAccountKind,
+		Name:      k8s.PluginServiceAccountName,
+		Namespace: k8s.ClusterMonitoringNamespace,
+	}
+
+	crb := &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: bindingName},
+		Subjects:   []rbacv1.Subject{subject},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: rbacv1.GroupName,
+			Kind:     "ClusterRole",
+			Name:     "cluster-monitoring-view",
+		},
+	}
+	if _, err := f.Clientset.RbacV1().ClusterRoleBindings().Create(ctx, crb, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		return nil, fmt.Errorf("failed to bind cluster-monitoring-view to the plugin service account: %w", err)
+	}
+
+	rb := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      bindingName,
+			Namespace: k8s.ClusterMonitoringNamespace,
+		},
+		Subjects: []rbacv1.Subject{subject},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: rbacv1.GroupName,
+			Kind:     "Role",
+			Name:     "monitoring-alertmanager-view",
+		},
+	}
+	if _, err := f.Clientset.RbacV1().RoleBindings(k8s.ClusterMonitoringNamespace).Create(ctx, rb, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		return nil, fmt.Errorf("failed to bind monitoring-alertmanager-view to the plugin service account: %w", err)
+	}
+
+	return func() error {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), namespaceCleanupTimeout)
+		defer cancel()
+		if err := f.Clientset.RbacV1().RoleBindings(k8s.ClusterMonitoringNamespace).Delete(cleanupCtx, bindingName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+		if err := f.Clientset.RbacV1().ClusterRoleBindings().Delete(cleanupCtx, bindingName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+		return nil
+	}, nil
 }
 
 func (f *Framework) createNamespace(ctx context.Context, name string, isClusterMonitoringNamespace bool) (string, CleanupFunc, error) {
